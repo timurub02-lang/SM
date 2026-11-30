@@ -16,7 +16,7 @@ import {applyPremiumStages,nextPremiumPreview,ledgerKey,type PremiumLedger} from
 export const splitWorkspaceEnabled=(employee?:Employee)=>process.env.CRM_SPLIT_READS==='1'&&!!employee&&!canReviewOrders(employee)&&['operator','department_head'].includes(employee.role);
 const decode=(row:{data:string;version:number})=>({...JSON.parse(row.data),version:row.version});
 // These fields are needed only by the independently loaded card, never by list selectors.
-const orderProjection="json_remove(o.data,'$.operatorComments','$.comment','$.logisticComment','$.waybillComment')";
+const orderProjection="json_remove(o.data,'$.operatorComments','$.comment','$.waybillComment')";
 const clientProjection="json_remove(data,'$.legacyOrderHistory','$.importFields')";
 const orderQuery=(where:string,projection=true)=>snapshotOrdersQuery.replace('o.data',projection?orderProjection+' AS data':'o.data').replace(' ORDER BY o.id DESC',` WHERE ${where} ORDER BY o.id DESC`);
 // Evaluate current rights only for the selected page/card. Expanding a whole department

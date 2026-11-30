@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {decodeCrmSnapshot} from '../lib/crm-state-delta.ts';
 import {compactCrmState} from '../lib/compact-crm-state.ts';
-import {filteredOrderList} from '../lib/crm-order-list.ts';
+import {filteredOrderList,searchResultTabs} from '../lib/crm-order-list.ts';
 import {filteredClientList} from '../lib/crm-client-list.ts';
 import {authSchema} from '../lib/auth-schema.ts';
 import {hashPassword} from '../lib/auth-crypto.ts';
@@ -101,6 +101,7 @@ try{
   const snapshot=(await get('/api/crm?transport=compact-v1',cookie)).data,employee=snapshot.employees.find(e=>e.id===snapshot.currentEmployeeId);
   for(const q of [{view:'orders',filter:'all',query:''},{view:'orders',filter:'all',query:'o-c-060'},{view:'orders',filter:'sent',query:''},{view:'confirm',filter:'all',query:''},{view:'rework',filter:'all',query:''}]){
    const expected=filteredOrderList(snapshot,employee,{...q,showNextPremium:false}),page=(await get('/api/crm?'+new URLSearchParams({list:'orders',...q,page:'0'}),cookie)).data;
+   if(q.query)assert.deepEqual(page.searchTabs,searchResultTabs(expected,q.view,Date.now(),snapshot.settings.orderPolicy));
    assert.deepEqual(page.rows,expected.slice(0,50));assert.equal(page.total,expected.length);
    assert.deepEqual(page.clients,snapshot.clients.filter(c=>page.rows.some(o=>o.clientId===c.id)));
   }

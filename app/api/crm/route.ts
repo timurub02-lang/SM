@@ -30,7 +30,7 @@ import {nextOrderId} from '@/lib/order-number';
 import {initCrmReadIndexes} from '@/lib/crm-read-indexes';
 import {filteredClientList} from '@/lib/crm-client-list';
 import {maintenanceHealthy} from '@/lib/crm-maintenance';
-import {filteredOrderList,orderListViews,orderSortKeys} from '@/lib/crm-order-list';
+import {filteredOrderList,orderListViews,orderSortKeys,searchResultTabs} from '@/lib/crm-order-list';
 import {cachedCrmState} from '@/lib/crm-state-cache';
 import {crmSnapshotResponse} from '@/lib/crm-snapshot-response';
 import {compactCrmState} from '@/lib/compact-crm-state';
@@ -208,7 +208,7 @@ async function handleGET(request:Request){
    }
    if(scoped&&preparedModelsEnabled()&&(['accrued','premium_paid'].includes(q.filter)||q.next==='1')&&(!state.financialReadModel||['pending','error'].includes(state.financialReadModel.status)))return Response.json({error:'Финансовые расчёты готовятся. Повторите загрузку.',readModel:state.financialReadModel},{status:503});
    const all=filteredOrderList(state,user.employee,{...q,manualSort:q.manualSort==='1',showNextPremium:q.next==='1'},responseStartedAt),page=Math.min(q.page,Math.max(0,Math.ceil(all.length/50)-1)),selected=all.slice(page*50,(page+1)*50),rows=scoped?await hydrateWorkspaceOrders(db(),state,selected,user.employee):selected,ids=new Set(rows.map(o=>o.clientId));
-   const response=await conditionalJson(request,{rows,clients:compactCrmState(state).clients.filter(c=>ids.has(c.id)),total:all.length,page,...(scoped?{financialReadModel:state.financialReadModel,employees:state.employees.map(({id,name,login})=>({id,name,login}))}:{})});
+   const response=await conditionalJson(request,{rows,...(q.query.trim()?{searchTabs:searchResultTabs(all,q.view,responseStartedAt,state.settings.orderPolicy)}:{}),clients:compactCrmState(state).clients.filter(c=>ids.has(c.id)),total:all.length,page,...(scoped?{financialReadModel:state.financialReadModel,employees:state.employees.map(({id,name,login})=>({id,name,login}))}:{})});
    if(scoped)response.headers.set('X-CRM-Cache-Until',String(orderListNextChange(state,responseStartedAt)));
    return timing.finish(response);
   }
