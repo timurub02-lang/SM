@@ -13,7 +13,7 @@ const send=(e,token=saved.secret,headers={})=>receiveCRMCallsIncoming(d,new Requ
 const first=event();assert.equal((await send(first,'wrong')).status,403);assert.equal((await send(first,saved.secret,{'idempotency-key':'wrong'})).status,400);
 assert.equal((await send({...first,result:{id:'other'}})).status,200);assert.equal((await d.prepare('SELECT COUNT(*) n FROM orders').first()).n,0);
 assert.equal((await send(first)).status,200);
-let order=JSON.parse((await d.prepare('SELECT data FROM orders').first()).data);assert.equal(order.manager,'op');assert.equal(order.status,'draft');assert.deepEqual(order.items,[]);assert.equal(order.comment,'Interested');
+let order=JSON.parse((await d.prepare('SELECT data FROM orders').first()).data);assert.match(order.id,/^CC-\d+$/);assert.equal(order.manager,'op');assert.equal(order.status,'draft');assert.deepEqual(order.items,[]);assert.equal(order.comment,'Interested');
 assert.equal(JSON.parse((await d.prepare('SELECT data FROM clients').first()).data).owner,'op');
 await Promise.all([send(first),send({...first,event_id:crypto.randomUUID()})]);
 assert.equal((await d.prepare('SELECT COUNT(*) n FROM orders').first()).n,1);
@@ -57,6 +57,7 @@ assert.equal(JSON.parse((await d.prepare("SELECT data FROM clients WHERE id='own
 await assert.rejects(()=>processCRMCallsIncoming(d,owned.call.id,undefined,staff),/прав/);
 const granted=await processCRMCallsIncoming(d,owned.call.id,undefined,{id:'E-74ee9a8f-99d',name:'Delegated head',role:'department_head'});
 assert.equal(granted.state,'imported');
+assert.match(granted.orderId,/^CC-\d+$/);
 assert.equal(JSON.parse((await d.prepare("SELECT data FROM clients WHERE id='owned'").first()).data).owner,'op');
 assert.equal((await d.prepare('SELECT state FROM sk_order_transfers WHERE id=?').bind('cc:'+owned.call.id).first()).state,'imported');
 await send(owned);await processCRMCallsIncoming(d,owned.call.id,undefined,{id:'admin',role:'admin'});
