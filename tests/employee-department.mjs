@@ -24,3 +24,16 @@ for(const department of ["1","2","3","4","5"]){
  assert.equal(employeeSchema.parse({...base,role:"operator",department}).department,department);
 }
 assert.throws(()=>employeeSchema.parse({...base,role:"operator",department:"6"}));
+
+const {openDatabase}=await import('../server/sqlite.ts');
+const {createDepartment,departmentDirectory}=await import('../lib/department-store.ts');
+const db=openDatabase(':memory:');
+await db.prepare('CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)').run();
+assert.equal(await createDepartment(db,'  nov '),'NOV_');
+await assert.rejects(()=>createDepartment(db,'Nov_'),/уже существует/);
+await assert.rejects(()=>createDepartment(db,'skp'),/уже существует/);
+await assert.rejects(()=>createDepartment(db,'  '),/Введите префикс/);
+assert.equal((await departmentDirectory(db)).NOV_,'NOV_');
+const newHead=employeeSchema.parse({...base,role:'department_head',department:'NOV_'});
+assert.equal(employeeForManager(newHead,{...base,role:'operator',department:'2'}).department,'NOV_');
+db.close();

@@ -1,11 +1,14 @@
 'use client';
+import {useDepartments} from './department-directory';
 import {OperatorSelect} from './operator-select';
 import {useState} from 'react';
 import {Search} from 'lucide-react';
-import {departments,stamp,type Employee} from '@/lib/crm';
+import {stamp,type Employee} from '@/lib/crm';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
-type Match={id:string;name:string;phone:string;ownerName:string;address?:string;city?:string;orderAddress?:string;purchaseCount:number;lastPurchaseAt?:string;department?:keyof typeof departments};
+type Match={id:string;name:string;phone:string;ownerName:string;address?:string;city?:string;orderAddress?:string;purchaseCount:number;lastPurchaseAt?:string;department?:string};
 export function IncomingClientLink({incomingId,phone,phoneOnly=false,busy,employees,onCreate,onLink}:{incomingId:string;phone?:string;phoneOnly?:boolean;busy:boolean;employees:Pick<Employee,"id"|"name"|"department"|"login">[];onCreate:(name:string,operatorId:string,baseType:string)=>Promise<boolean>;onLink?:(clientId:string,lookupPhone:string)=>Promise<boolean>}){
+ const departments=useDepartments();
+
  const [creating,setCreating]=useState(false),[name,setName]=useState(''),[department,setDepartment]=useState(''),[operator,setOperator]=useState(''),[baseType,setBaseType]=useState('M');
  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[matches,setMatches]=useState<Match[]>([]),[loading,setLoading]=useState(false),[error,setError]=useState(''),[searched,setSearched]=useState(false),[more,setMore]=useState(false);
  async function search(){setLoading(true);setError('');setMatches([]);setSearched(false);try{const response=await fetch('/api/incoming-clients?'+new URLSearchParams({incomingId,q:query}),{cache:'no-store'});const data=await response.json() as {error?:string;matches:Match[];more:boolean};if(!response.ok)throw Error(data.error||'Не удалось найти клиента');setMatches(data.matches);setMore(data.more);setSearched(true);}catch(e){setError(e instanceof Error?e.message:'Не удалось найти клиента');}finally{setLoading(false);}}

@@ -1,4 +1,5 @@
 "use client";
+import {useDepartments} from './department-directory';
 import type {CashPayroll} from '@/lib/premium-cash';
 import {Search} from 'lucide-react';
 import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
@@ -10,11 +11,13 @@ import {isCdekOrder} from '@/lib/cdek-remittance';
 import {premiumOrders} from '@/lib/premium-orders';
 import {isEmil} from '@/lib/partner-cash';
 import {premiumPeriods,periodForReceipt,currentPremiumPeriod} from '@/lib/premium-periods';
-import {money,departments,deliveryLabels,type Order,type Employee,type Client} from '@/lib/crm';
+import {money,deliveryLabels,type Order,type Employee,type Client} from '@/lib/crm';
 import {Table,TableHeader,TableBody,TableRow,TableHead,TableCell} from '@/components/ui/table';
 
 const dateLabel=(date:string)=>date.split('-').reverse().join('.');
 export function PremiumOrders({orders,employee,employees,clients,onOpen,onReload,onCashPayroll,fixedDepartment,extraViews}:{extraViews?:{id:string;label:string;content:ReactNode}[];fixedDepartment?:string;onCashPayroll?:(value:CashPayroll|null)=>void;orders:Order[];employee:Employee;employees:Employee[];clients:Client[];onOpen:(id:string)=>void;onReload:()=>Promise<unknown>}){
+ const departments=useDepartments();
+
  const [actionsTarget,setActionsTarget]=useState<HTMLDivElement|null>(null);
  const [view,setView]=useState<string>('calculation');
  const [current]=useState(()=>currentPremiumPeriod(new Date(Date.now()+3*3600000).toISOString().slice(0,10)));

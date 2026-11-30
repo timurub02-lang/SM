@@ -1,10 +1,13 @@
 "use client";
+import {useDepartments} from './department-directory';
 import {useEffect,useState} from 'react';
-import {money,departments,type Employee} from '@/lib/crm';
+import {money,type Employee} from '@/lib/crm';
 import type {premiumStatistics} from '@/lib/premium-statistics';
 import {Table,TableHeader,TableBody,TableRow,TableHead,TableCell} from '@/components/ui/table';
 type Report={readModel?:{status:string;message?:string;computedAt?:string};month:string;months:string[];periods:{id:string;status:string}[];rows:ReturnType<typeof premiumStatistics>};
 export function PremiumStatistics({employee,fixedDepartment}:{employee:Employee;fixedDepartment?:string}){
+ const departments=useDepartments();
+
  const [month,setMonth]=useState(''),[group,setGroup]=useState('all'),[data,setData]=useState<Report|null>(null),[error,setError]=useState('');
  useEffect(()=>{let active=true,pending=false,prepared=false;const controller=new AbortController();setData(null);setError('');
   const refresh=async()=>{if(pending||document.hidden||!navigator.onLine)return;pending=true;try{const r=await fetch('/api/premium/statistics?actorId='+encodeURIComponent(employee.id)+'&month='+month,{cache:'no-store',signal:controller.signal}),value=await r.json() as Report&{error?:string};prepared=!!value.readModel;if(!r.ok)throw Error(value.error||'Не удалось загрузить статистику');if(active){setData(value);setError('');}}catch(e){if(active){setData(null);setError(e instanceof Error?e.message:'Не удалось загрузить статистику');}}finally{pending=false;}};

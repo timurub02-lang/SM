@@ -1,3 +1,4 @@
+import {departmentIdSchema} from './department-directory.ts';
 import {defaultDepartmentAWeek,departmentAAccount,accountVersionSql,type RoutingAccount} from './cdek-accounts.ts';
 export type {RoutingAccount} from './cdek-accounts.ts';
 import {z} from 'zod';
@@ -5,7 +6,7 @@ import type {Order} from './crm.ts';
 const day=z.string().refine(v=>!v||/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v,'Проверьте дату');
 const weekdays=z.array(z.number().int().min(1).max(7)).max(7);
 const monday=day.refine(value=>new Date(value+'T00:00:00Z').getUTCDay()===1,'Выберите понедельник начала цикла');
-export const routingRuleSchema=z.object({id:z.string().min(1).max(80),name:z.string().trim().min(1).max(120),enabled:z.boolean(),slot:z.number().int().positive(),from:day,to:day,departments:z.array(z.enum(['1','2','3','4','5'])).max(5),products:z.array(z.string().trim().min(1).max(255)).max(200),weekdays,cycleDays:z.tuple([weekdays,weekdays]).optional(),period:z.enum(['day','week','month','rule']),maxCount:z.number().int().min(1).max(1000000).nullable(),maxAmount:z.number().positive().max(1000000000).nullable()}).refine(r=>!r.from||!r.to||r.from<=r.to,'Окончание раньше начала');
+export const routingRuleSchema=z.object({id:z.string().min(1).max(80),name:z.string().trim().min(1).max(120),enabled:z.boolean(),slot:z.number().int().positive(),from:day,to:day,departments:z.array(departmentIdSchema),products:z.array(z.string().trim().min(1).max(255)).max(200),weekdays,cycleDays:z.tuple([weekdays,weekdays]).optional(),period:z.enum(['day','week','month','rule']),maxCount:z.number().int().min(1).max(1000000).nullable(),maxAmount:z.number().positive().max(1000000000).nullable()}).refine(r=>!r.from||!r.to||r.from<=r.to,'Окончание раньше начала');
 export const routingSchema=z.object({departmentAWeek:z.array(z.number().int().positive()).length(7).optional(),cycleStart:monday.optional(),savedCycleStart:monday.optional(),cycleEnabled:z.boolean().optional(),cycleSlots:z.array(z.number().int().positive().nullable()).length(14).optional(),enabled:z.boolean(),revision:z.string().max(80),rules:z.array(routingRuleSchema).max(100)}).refine(c=>new Set(c.rules.map(r=>r.id)).size===c.rules.length,'Повторяются правила');
 export type RoutingConfig=z.infer<typeof routingSchema>;
 export type RoutingRule=z.infer<typeof routingRuleSchema>;

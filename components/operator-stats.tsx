@@ -1,4 +1,5 @@
 "use client";
+import {useDepartments} from './department-directory';
 import {useEffect,useState} from 'react';
 import {Tabs,TabsList,TabsTrigger} from './ui/tabs';
 import {ConfirmationStats} from './confirmation-stats';
@@ -8,8 +9,10 @@ import {Switch} from './ui/switch';
 import {BarChart3,ChevronLeft,ChevronRight} from 'lucide-react';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
 import {shiftStatsPeriod,buyoutStatsByDay,operatorStats,sortOperatorStats,type StatsSortKey, type operatorStatsSummary} from '../lib/operator-stats';
-import {money,statuses,departments,type Order,type State,type Employee} from '../lib/crm';
+import {money,statuses,type Order,type State,type Employee} from '../lib/crm';
 export function OperatorStats({state,actor,onOpenOrder,detailOpen}:{state:State;actor:Employee;onOpenOrder:(id:string)=>void;detailOpen:boolean}){
+ const departments=useDepartments();
+
  const shippedOnly=actor.role==='redemption';
  const [section,setSection]=useState(shippedOnly?'shipped':'created');
  const [byDay,setByDay]=useState(false);

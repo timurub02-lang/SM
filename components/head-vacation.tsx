@@ -1,11 +1,14 @@
+import {useDepartments} from './department-directory';
 import {CalendarDays,ChevronDown,Users} from 'lucide-react';
 import {useState} from 'react';
-import {departments,type Employee} from '@/lib/crm';
+import {type Employee} from '@/lib/crm';
 import {coversHead,moscowWorkDay} from '@/lib/head-vacation';
 import {Switch} from '@/components/ui/switch';
 
 type Save=(payload:Record<string,unknown>)=>Promise<boolean>;
 export function VacationForm({head,staff,busy,save}:{head:Employee;staff:Employee[];busy:boolean;save:Save}){
+ const departments=useDepartments();
+
  const [open,setOpen]=useState(false);
  const current=head.vacation;
  const options=staff.filter(x=>x.role==='department_head'&&x.department&&x.department!==head.department);
@@ -28,6 +31,8 @@ export function VacationForm({head,staff,busy,save}:{head:Employee;staff:Employe
  </form>}</section>;
 }
 export function VacationSwitches({actor,staff,busy,save}:{actor:Employee;staff:Employee[];busy:boolean;save:Save}){
+ const departments=useDepartments();
+
  return <>{staff.filter(head=>coversHead(actor,head)).map(head=>(
   <label key={head.id} className="vacation-coverage">
    <Users size={20} aria-hidden="true"/>

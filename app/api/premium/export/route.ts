@@ -1,3 +1,4 @@
+import {departmentIdSchema} from '@/lib/department-directory';
 import {authenticated} from '@/lib/api-auth';
 import {legacyBackgroundExport} from '@/lib/legacy-background-export';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
@@ -11,7 +12,7 @@ export const GET=authenticated(async(req:Request)=>{
  try{
   const q=new URL(req.url).searchParams,period=q.get('period')||'',calendar=premiumPeriods.find(p=>p.id===period);
   if(!calendar)return Response.json({error:'Выберите расчётный период'},{status:400});
-  if(q.has('scopeDepartment')&&!/^[1-5]$/.test(q.get('scopeDepartment')!))throw Error('Неверный отдел');
+  if(q.has('scopeDepartment')&&!departmentIdSchema.safeParse(q.get('scopeDepartment')).success)throw Error('Неверный отдел');
   const background=await legacyBackgroundExport(req,'premium',period+(q.get('scopeDepartment')?'@'+q.get('scopeDepartment'):''));if(background)return background;
   const s=await readPremiumState(period),actor=s.employees.find(e=>e.id===q.get('actorId'));
   if(!actor||!['admin','department_head'].includes(actor.role))return Response.json({error:'Недостаточно прав'},{status:403});

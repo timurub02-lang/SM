@@ -1,11 +1,14 @@
 'use client';
+import {useDepartments} from './department-directory';
 import {SettingsRulesTabs} from './settings-rules-tabs';
 import {useEffect,useState} from 'react';
 import {Pencil} from 'lucide-react';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
-import {departments} from '@/lib/crm';
+
 type Config={printBoth?:boolean;phones:string[];departments:Record<string,string>;revision:string};
 export function CallbackPhones({actorId}:{actorId:string}){
+ const departments=useDepartments();
+
  const [open,setOpen]=useState(false),[config,setConfig]=useState<Config|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{if(!open)return;let cancelled=false;setConfig(null);setError('');fetch('/api/callback-phones').then(async r=>{const d=await r.json() as Config&{error?:string};if(!r.ok)throw Error(d.error);if(!cancelled)setConfig(d);}).catch(e=>{if(!cancelled)setError(e.message);});return()=>{cancelled=true;};},[open]);
  async function save(){setBusy(true);setError('');try{const r=await fetch('/api/callback-phones',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...config,actorId})});const d=await r.json() as {error?:string};if(!r.ok)throw Error(d.error);setOpen(false);}catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить');}finally{setBusy(false);}}

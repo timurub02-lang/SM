@@ -85,6 +85,8 @@ import {cleanImportedAddress} from "@/lib/dadata";
 import {addressPartsSchema,orderAddressWarnings} from "@/lib/address";
 import {db} from "@/lib/db";
 import {getChatGPTUser} from "@/app/chatgpt-auth";
+import {departmentDirectory} from '@/lib/department-store';
+import {departments as builtinDepartments} from '@/lib/department-directory';
 import {canReturnFromPacking,canOperatorAmendMissed,canOperatorReachClient,markClientWaiting,deliveryChangedAfterHandoff,deliveryLabels,cdekReviewOnDeliveryChange,clientAssignment,draftDeadline,confirmationDeadline,reworkDeadlineFrom,validateReworkCall,hasActiveOrder,employeeForManager,canLogisticEditBasket,canLogisticEditOrder,canAdminEditReturnedCdekOrder,orderEditingLocked,clientAddressFromOrder,deliverySchema,applyRetention,sourceSheet,clientSheet,seed,orderDatesForTransition,clientSchema,itemsSchemaFor,employeeSchema,validateTransition,roles,type State,type Client,type Order,type Employee,type Event,type Status} from "@/lib/crm";
 import {z} from "zod";
 export const dynamic="force-dynamic";
@@ -900,6 +902,7 @@ async function handlePOST(request:Request){
   const existing=s.employees.find(e=>e.id===p.id);
   if(existing?.dismissedAt)throw Error("Оператор уволен. Финансовые условия изменяются в расчёте премии");
   const data=employeeForManager(employee,{...p.employee,sz:p.employee.sz??existing?.sz??false},existing);
+  if(data.department&&!Object.hasOwn(builtinDepartments,data.department)&&!Object.hasOwn(await departmentDirectory(d),data.department))throw Error('Выберите существующий отдел');
   if(existing?.role==='courier'&&data.role!=='courier'&&s.orders.some(o=>o.courier?.id===existing.id&&courierOutstanding(o)))throw Error('Сначала примите у курьера все деньги и возвраты');
   data.login=data.login.trim();
   if(s.employees.some(e=>e.login.toLowerCase()===data.login.toLowerCase()&&e.id!==p.id))throw Error("Такой логин уже существует");
