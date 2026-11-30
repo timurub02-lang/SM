@@ -1,6 +1,7 @@
 import {journalAuthor} from '@/lib/journal-author';
 import {cdekToken} from '@/lib/cdek';
 import {shipmentResult} from '@/lib/cdek-shipment';
+import {redemptionAuthorLabel} from '@/lib/redemption-author';
 import {archiveOrderDays} from '@/lib/redemption-archive';
 import {redemptionDayCounts} from '@/lib/redemption-day-counts';
 import {redemptionStats} from '@/lib/redemption-stats';
@@ -25,7 +26,8 @@ export const GET=authenticated(async req=>{try{
  let rows=all;if(allOrders)rows=all;else if(q.get('tab')==='operator')rows=all.filter(awaitingOperator);else if(returns)rows=all.filter((r:any)=>inRedemptionTab(r,'returns',dayOf()));else if(confirmation)rows=all.filter((r:any)=>inRedemptionTab(r,'confirm',dayOf()));else if(q.get('archive')||q.get('tab')==='archive'){const a=await d.prepare('SELECT data FROM redemption_archives WHERE day=?').bind(q.get('archive')||'').first<{data:string}>();const zones=new Map(all.map((r:any)=>[r.order_id,r.timeZone]));rows=JSON.parse(a?.data||'[]').map((r:any)=>({...r,timeZone:zones.get(r.order_id)||r.timeZone}));}
  else if(!q.get('id'))rows=all.filter((r:any)=>inRedemptionTab(r,'work',dayOf())&&(!awaitingOperator(r)||['admin','redemption'].includes(e.role)));
  const {headsAll,until}=redemptionHeadScope();
- rows=rows.filter((r:any)=>canSeeRedemption(e,r,headsAll)&&(!q.get('id')||r.order_id===q.get('id'))).map(({phone,...r}:any)=>r);
+ const authorLabel=await redemptionAuthorLabel(d);
+ rows=rows.filter((r:any)=>canSeeRedemption(e,r,headsAll)&&(!q.get('id')||r.order_id===q.get('id'))).map(({phone,...r}:any)=>({...r,author:authorLabel(r)}));
  if(q.get('id')&&rows.length){
   const order=await d.prepare('SELECT data FROM orders WHERE id=?').bind(q.get('id')).first<{data:string}>();
   const created=await d.prepare("SELECT data FROM events WHERE order_id=? AND json_extract(data,'$.text') LIKE 'Создан заказ%' ORDER BY at LIMIT 1").bind(q.get('id')).first<{data:string}>();
