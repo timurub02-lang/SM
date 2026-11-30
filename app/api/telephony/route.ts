@@ -1,4 +1,4 @@
-import {clientPhones} from '@/lib/client-call-targets';
+import {clientPhones,incoming800Phones} from '@/lib/client-call-targets';
 import {authenticated} from '@/lib/api-auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
@@ -19,9 +19,10 @@ async function allowed(){const user=await getChatGPTUser();return process.env.CR
 export const GET=authenticated(async(req:Request)=>{
  if(!await allowed())return Response.json({error:'Телефония недоступна для этой роли'},{status:403});
  const url=new URL(req.url);
- if(url.searchParams.has('mode')){try{const p=input.parse(Object.fromEntries(url.searchParams)),result=await clientPhones((await getChatGPTUser())!.employee!,p);return Response.json({phones:result.phones.map(({key,label})=>({key,label}))},{headers:{'Cache-Control':'no-store'}});}catch(e){return Response.json({error:e instanceof Error?e.message:'Не удалось получить номера'},{status:400});}}
+ if(url.searchParams.has('mode')){try{const p=input.parse(Object.fromEntries(url.searchParams)),actor=(await getChatGPTUser())!.employee!;
+ const result=url.searchParams.has('incoming800Id')?await incoming800Phones(actor,p,url.searchParams.get('incoming800Id')!):await clientPhones(actor,p);return Response.json({phones:result.phones.map(({key,label})=>({key,label}))},{headers:{'Cache-Control':'no-store'}});}catch(e){return Response.json({error:e instanceof Error?e.message:'Не удалось получить номера'},{status:400});}}
  const c=config(),actor=(await getChatGPTUser())!.employee!;
- const skWidget=await readSkWidgetConfig(actor,process.env.CRM_ORIGIN||url.origin);
+ const skWidget=await readSkWidgetConfig(actor,process.env.CRM_ORIGIN||url.origin,db());
  return Response.json({configured:!!process.env.CRM_PHONE_RESULT_KEY,phone:c.phone,callerId:c.callerId,testMode:false,lines:25,cps:5,...(skWidget?{skWidget}:{})},{headers:{'Cache-Control':'no-store'}});
 });
 export const POST=authenticated(async(req:Request)=>{
@@ -30,15 +31,17 @@ export const POST=authenticated(async(req:Request)=>{
   const body=z.record(z.string(),z.unknown()).parse(await req.json()),p=input.parse(body),c=config();
   const actor=(await getChatGPTUser())!.employee!;
   if(body.action==='skWidgetDial'){
-   const pilot=await readSkWidgetConfig(actor,process.env.CRM_ORIGIN||new URL(req.url).origin);
-   if(!pilot||!process.env.CRM_PHONE_RESULT_KEY||body.skUserId!==pilot.skUserId)return Response.json({error:'Скорозвон недоступен для этой учётной записи'},{status:403});
+   const pilot=await readSkWidgetConfig(actor,process.env.CRM_ORIGIN||new URL(req.url).origin,db());
+   const incoming800Id=typeof body.incoming800Id==='string'?body.incoming800Id:'';
+   if(!pilot?.skUserId||!process.env.CRM_PHONE_RESULT_KEY||body.skUserId!==pilot.skUserId||(incoming800Id?!pilot.incoming800:pilot.incomingOnly))return Response.json({error:'Скорозвон недоступен для этой учётной записи'},{status:403});
    const attempt=z.string().uuid().safeParse(body.attemptId);
    if((p.mode!=='client'&&p.mode!=='order'&&p.mode!=='incoming')||!p.phoneKey||!attempt.success)return Response.json({error:'Проверьте карточку и выбранный телефон'},{status:400});
-   const {phones,clientId}=await clientPhones(actor,p),selected=phones.find(n=>n.key===p.phoneKey);
+   const {phones,clientId}=incoming800Id?await incoming800Phones(actor,p,incoming800Id):await clientPhones(actor,p);
+   const selected=phones.find(n=>n.key===p.phoneKey);
    if(!selected) return Response.json({error:'Выбранный телефон больше недоступен'},{status:409});
    const id=attempt.data.replaceAll('-','');
    await initPhone(db());
-   try{await reserveSkCall(db(),id,actor,p,clientId);}catch{return Response.json({error:'Не удалось начать новую попытку. Проверьте историю и активные звонки.'},{status:409});}
+   try{await reserveSkCall(db(),id,actor,incoming800Id?{mode:'incoming',incomingId:incoming800Id}:p,clientId);}catch{return Response.json({error:'Не удалось начать новую попытку. Проверьте историю и активные звонки.'},{status:409});}
    return Response.json({id,number:'+'+selected.number},{headers:{'Cache-Control':'no-store'}});
   }
   if(body.action)return Response.json({error:'Неизвестный способ звонка'},{status:400});

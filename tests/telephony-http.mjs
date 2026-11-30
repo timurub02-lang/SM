@@ -66,6 +66,25 @@ try{
   assert.equal(done.status,'completed');assert.ok(done.ended_at);assert.equal(done.provider_at,null);
   assert.equal((await dial(body)).status,409);
   db.prepare('DELETE FROM phone_calls WHERE id=?').run(id);
+  // The general rollout is limited to the caller on an accessible, open 8-800 card.
+  writeFileSync(skConfigPath,JSON.stringify({origin:'https://phone.crm.test',incoming800:true,incoming800Users:{one:'101',two:'102'}}));
+  const scoped=await call('/api/telephony',{cookie:cookies.one});
+  assert.equal(scoped.data.skWidget.incomingOnly,true);
+  assert.equal((await dial({...body,attemptId:crypto.randomUUID()})).status,403);
+  await call('/api/telephony?mode=incoming&incomingId=missing',{cookie:cookies.one});
+  const put=db.prepare("INSERT INTO incoming_calls(id,client_id,assignee_id,at,phone,called_number) VALUES(?,?,?,datetime('now'),?,?)");
+  put.run('sk-free','c-one','one','+79990000001','');
+  put.run('sk-local','c-one','one','+79990000001','+79030000000');
+  db.prepare('INSERT INTO incoming_toll_free VALUES(?,?)').run('sk-free','+78005056055');
+  const ticketBody={...body,incoming800Id:'sk-free',attemptId:crypto.randomUUID()};
+  assert.notEqual((await dial({...ticketBody,incoming800Id:'sk-local'})).status,200);
+  assert.notEqual((await dial({...ticketBody,orderId:'o-two',skUserId:'102'},cookies.two)).status,200);
+  const answer=await dial(ticketBody);assert.equal(answer.status,200,answer.text);
+  assert.equal(db.prepare('SELECT incoming_id FROM phone_call_incoming WHERE call_id=?').get(answer.data.id).incoming_id,'sk-free');
+  assert.equal((await call('/api/telephony',{cookie:cookies.one,method:'PATCH',body:{action:'skWidgetStatus',id:answer.data.id,event:'answered-end'}})).status,200);
+  db.prepare('DELETE FROM phone_calls WHERE id=?').run(answer.data.id);
+  db.prepare("DELETE FROM incoming_calls WHERE id IN ('sk-free','sk-local')").run();
+  writeFileSync(skConfigPath,savedPilots);
  }
  assert.equal((await call('/api/phone-replacement')).status,401);
  assert.equal((await call('/api/phone-replacement',{cookie:cookies.one})).status,403);

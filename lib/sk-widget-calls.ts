@@ -5,22 +5,31 @@ import {readFile} from 'node:fs/promises';
 export type WidgetTarget = {mode:'client';clientId:string}|{mode:'order';orderId:string}|{mode:'incoming';incomingId:string};
 
 type PilotEmployee=Pick<Employee,'id'|'role'|'impersonation'>;
-export function skWidgetConfig(employee:PilotEmployee, crmOrigin:string, config:{origin?:string;pilots?:Record<string,unknown>}){
-  if(employee.impersonation||!['operator','department_head','admin'].includes(employee.role))return null;
+type WidgetSettings={origin?:string;pilots?:Record<string,unknown>;incoming800?:boolean;incoming800Users?:Record<string,unknown>};
+export function skWidgetConfig(employee:PilotEmployee, crmOrigin:string, config:WidgetSettings,activityUsers:Record<string,unknown>={}){
+  if(employee.impersonation)return null;
   try{
+    const pilotRole=['operator','department_head','admin'].includes(employee.role);
+    const incoming800=config.incoming800===true&&(pilotRole||['redemption','logistic','chief_logistic'].includes(employee.role));
+    if(!pilotRole&&!incoming800)return null;
     const origin=new URL(config.origin||'');
     if(origin.protocol!=='https:'||origin.origin!==config.origin||[crmOrigin,'https://crm.smanalytics.ru','https://smcrm.ru'].includes(origin.origin))return null;
     const pilots=config.pilots||{};
-    const skUserId=Object.hasOwn(pilots,employee.id)?pilots[employee.id]:null;
-    if(typeof skUserId!=='string'||!/^[1-9]\d{0,18}$/.test(skUserId))return null;
-    return {origin:origin.origin,skUserId};
+    const pilot=pilotRole&&Object.hasOwn(pilots,employee.id)?pilots[employee.id]:null;
+    if(typeof pilot==='string'&&/^[1-9]\d{0,18}$/.test(pilot))return {origin:origin.origin,skUserId:pilot,...(incoming800?{incoming800:true}:{})};
+    if(!incoming800)return null;
+    const users={...config.incoming800Users,...activityUsers};
+    const id=Object.hasOwn(users,employee.id)?String(users[employee.id]):'';
+    const unique=/^[1-9]\d{0,18}$/.test(id)&&Object.values(users).filter(v=>String(v)===id).length===1;
+    return {origin:origin.origin,skUserId:unique?id:'',incoming800:true,incomingOnly:true};
   }catch{return null;}
 }
 
-export async function readSkWidgetConfig(employee:PilotEmployee,crmOrigin:string){
+export async function readSkWidgetConfig(employee:PilotEmployee,crmOrigin:string,d:ActivityDb){
   try{
     const config=JSON.parse(await readFile(process.env.CRM_SK_WIDGET_CONFIG_PATH||'/etc/sm-crm-sk-widget.json','utf8'));
-    return skWidgetConfig(employee,crmOrigin,config);
+    const row=config.incoming800===true?await d.prepare("SELECT data FROM settings WHERE id='activity-sk-map'").first():null;
+    return skWidgetConfig(employee,crmOrigin,config,row?JSON.parse(row.data):{});
   }catch{return null;}
 }
 
