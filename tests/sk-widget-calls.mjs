@@ -9,6 +9,11 @@ const env={origin,pilots:{'operator-10':'21'}};
 assert.deepEqual(skWidgetConfig(operator,crm,env),{origin,skUserId:'21'});
 for(const role of ['courier','purchasing','logistic'])assert.equal(skWidgetConfig({...operator,role},crm,env),null);
 assert.equal(skWidgetConfig({...operator,impersonation:{}},crm,env),null);
+const lines={origin,incoming800:true};
+assert.deepEqual(skWidgetConfig(operator,crm,lines,{'operator-10':21}),{origin,skUserId:'21',incomingOnly:true,incoming800:true});
+assert.equal(skWidgetConfig(operator,crm,lines,{'operator-10':21,other:21}).skUserId,'');
+assert.equal(skWidgetConfig(operator,crm,lines).skUserId,'');
+assert.equal(skWidgetConfig({...operator,impersonation:{}},crm,lines),null);
 for(const config of [{}, {...env,pilots:{}}, {...env,pilots:'invalid'}, {...env,origin:crm},{...env,origin:'https://smcrm.ru'},{...env,origin:'https://phone.smcrm.ru/path'}])assert.equal(skWidgetConfig(operator,crm,config),null);
 
 const source=readFileSync(new URL('../public/sk-phone/phone.mjs',import.meta.url),'utf8');

@@ -4,8 +4,8 @@ import {createPortal} from 'react-dom';
 import {ChevronUp,Minus,Phone,X} from 'lucide-react';
 import type {WidgetTarget,SkCallUpdate} from '@/lib/sk-widget-calls';
 
-export type SkConfig={origin:string;skUserId:string};
-export type SkRequest={target:WidgetTarget;onPrepared?:(id:string)=>void;onCompleted?:()=>void};
+export type SkConfig={origin:string;skUserId:string;incomingOnly?:boolean;incoming800?:boolean};
+export type SkRequest={target:WidgetTarget;incoming800Id?:string;onPrepared?:(id:string)=>void;onCompleted?:()=>void};
 const channel='sm-sk-phone-v1';
 // Only the restore button follows the frontmost card's focus scope. Moving the iframe would reload the phone.
 function MinimizedPhone({status,restore}:{status:string;restore:()=>void}){
@@ -65,7 +65,7 @@ export function SkCallPanel({config,request,close}:{config:SkConfig;request:SkRe
     const timeout=window.setTimeout(()=>setStatus('Панель не ответила. Проверьте подключение или закройте окно.'),25000);
     void (async()=>{
       try{
-        const r=await fetch('/api/telephony?'+new URLSearchParams({...request.target}),{cache:'no-store',signal:abort.signal});
+        const r=await fetch('/api/telephony?'+new URLSearchParams({...request.target,...(request.incoming800Id?{incoming800Id:request.incoming800Id}:{})}),{cache:'no-store',signal:abort.signal});
         const data=await r.json() as {phones?:{key:string;label:string}[];error?:string};
         if(!r.ok||!data.phones?.length)throw Error(data.error||'У клиента нет доступного номера.');
         if(alive.current){setChoices(data.phones);setKey(data.phones[0].key);}
@@ -97,7 +97,7 @@ export function SkCallPanel({config,request,close}:{config:SkConfig;request:SkRe
     if(attempt.current||!ready||!key||!frame.current?.contentWindow)return;
     const id=crypto.randomUUID();attempt.current=id;setUsed(true);setProgress('Готовим вызов…');
     try{
-      const r=await fetch('/api/telephony',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request.target,phoneKey:key,action:'skWidgetDial',skUserId:config.skUserId,attemptId:id}),signal:AbortSignal.timeout(15000)});
+      const r=await fetch('/api/telephony',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request.target,incoming800Id:request.incoming800Id,phoneKey:key,action:'skWidgetDial',skUserId:config.skUserId,attemptId:id}),signal:AbortSignal.timeout(15000)});
       const data=await r.json() as {id:string;number:string;error?:string};
       if(!r.ok||data.id!==id.replaceAll('-','')||!/^\+7\d{10}$/.test(data.number))throw Error(data.error||'Не удалось подготовить звонок.');
       if(!alive.current||!frame.current?.contentWindow){await record(data.id,'unknown');return;}
