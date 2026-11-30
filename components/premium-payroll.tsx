@@ -1,4 +1,5 @@
 "use client";
+import {useDepartments} from './department-directory';
 import {PremiumOfficialPdf} from './premium-official-pdf';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {downloadExport} from '@/lib/download-export';
@@ -7,7 +8,7 @@ import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
 import {createPortal} from 'react-dom';
 import type {PayrollRow} from '@/lib/premium-ledger';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {money,departments,type Employee,type Order} from '@/lib/crm';
+import {money,type Employee,type Order} from '@/lib/crm';
 import {premiumCalculation,defaultPremiumRounding,type PremiumRounding,type PremiumSaved,type PremiumAdjustment} from '@/lib/premium-calculation';
 import {Table,TableHeader,TableBody,TableRow,TableHead,TableCell} from '@/components/ui/table';
 
@@ -15,6 +16,8 @@ const fields=[['salary','Окладная часть'],['vacation','Отпуск
 type FinanceReadModel={status:'ready'|'stale'|'pending'|'error';sourceRevision?:string;computedAt?:string;message?:string};
 type PayrollResponse={rounding?:PremiumRounding;departmentCounts?:Record<string,number>;readModel?:FinanceReadModel;calculatedPayroll?:PayrollRow[];adjustments:Record<string,PremiumSaved>;payroll:PayrollRow[]|null;lifecycle:{status:'open'|'frozen'|'paid';revision:string;activePeriod:string;source?:{name:string};signers:{id:string;name:string;department:string}[];signedIds:string[];administrativeIds?:string[];allSigned:boolean;frozenAt?:string;paidAt?:string}|null;error?:string};
 export function PremiumPayroll({orders,employee,employees,period,view,group,onGroupChange,onReload,onPeriodChange,actionsTarget,fixedDepartment}:{fixedDepartment?:string;actionsTarget?:HTMLDivElement|null;orders:Order[];employee:Employee;employees:Employee[];period:string;view:'calculation'|'employees';group:string;onGroupChange:(group:string)=>void;onReload:()=>Promise<unknown>;onPeriodChange:(period:string)=>void}){
+ const departments=useDepartments();
+
  const [rounding,setRounding]=useState<PremiumRounding>(defaultPremiumRounding);
  const [departmentCounts,setDepartmentCounts]=useState<Record<string,number>>({});
  const readEpoch=useRef(0);

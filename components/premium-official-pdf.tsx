@@ -1,9 +1,12 @@
 'use client';
+import {useDepartments} from './department-directory';
 import {useRef,useState} from 'react';
 import {Dialog,DialogContent,DialogHeader,DialogTitle} from '@/components/ui/dialog';
-import {money,departments} from '@/lib/crm';
+import {money} from '@/lib/crm';
 type Preview={revision:string;documents:{name:string;date:string;total:number}[];candidates:{id:string;name:string;alias:string;login:string;department:string;official:number;blocked:boolean}[];rows:{key:string;file:string;name:string;amount:number;employeeId:string|null;outsideCRM:boolean}[]};
 export function PremiumOfficialPdf({period,actorId,disabled,onSaved}:{period:string;actorId:string;disabled:boolean;onSaved:()=>void}){
+ const departments=useDepartments();
+
  const picker=useRef<HTMLInputElement>(null),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const [files,setFiles]=useState<{name:string;data:string}[]>([]),[preview,setPreview]=useState<Preview|null>(null),[choices,setChoices]=useState<Record<string,string>>({});
  async function request(body:unknown){const r=await fetch('/api/premium/official-pdf?actorId='+encodeURIComponent(actorId),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json() as Preview&{error?:string;updated:number;total:number};if(!r.ok)throw Error(data.error||'Ошибка загрузки');return data;}

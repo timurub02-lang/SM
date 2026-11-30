@@ -4,7 +4,7 @@ import {db} from '@/lib/db';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {z} from 'zod';
 const phone=z.string().trim().max(30).refine(v=>!v||(/^[+\d\s()-]+$/.test(v)&&v.replace(/\D/g,'').length>=10),'Проверьте номер телефона');
-const schema=z.object({actorId:z.string().min(1),phones:z.tuple([phone,phone]),printBoth:z.boolean().prefault(false),departments:z.object({'1':z.enum(['','1','2']),'2':z.enum(['','1','2']),'3':z.enum(['','1','2']),'4':z.enum(['','1','2']).prefault(''),'5':z.enum(['','1','2']).prefault('')}),revision:z.string()}).refine(p=>Object.values(p.departments).every(n=>!n||p.phones[Number(n)-1]),'Заполните назначенный отделу номер');
+const schema=z.object({actorId:z.string().min(1),phones:z.tuple([phone,phone]),printBoth:z.boolean().prefault(false),departments:z.object({'1':z.enum(['','1','2']),'2':z.enum(['','1','2']),'3':z.enum(['','1','2']),'4':z.enum(['','1','2']).prefault(''),'5':z.enum(['','1','2']).prefault('')}).catchall(z.enum(['','1','2'])),revision:z.string()}).refine(p=>Object.values(p.departments).every(n=>!n||p.phones[Number(n)-1]),'Заполните назначенный отделу номер');
 async function handleGET(){
  if(!await getChatGPTUser())return Response.json({error:'Требуется вход'},{status:401});
  const row=await db().prepare("SELECT data FROM settings WHERE id='callback-phones'").first<{data:string}>();

@@ -1,15 +1,18 @@
 'use client';
+import {useDepartments} from './department-directory';
 import {useEffect,useRef,useState} from 'react';
 import {Activity} from 'lucide-react';
 import {toast} from 'sonner';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
-import {departments,type Employee} from '../lib/crm';
+import {type Employee} from '../lib/crm';
 import type {ActivityRow,WorkSchedule} from '../lib/activity';
 type Incident={id:string;employeeId:string;startedAt:string;detectedAt:string;endedAt:string|null;reason:string};
 type Data={rows:ActivityRow[];schedules:Record<string,WorkSchedule>;health:{ok:boolean;message:string;checkedAt:string;lastSuccessAt?:string};incidents:Incident[];now:string};
 const when=(v:string)=>v?new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'Нет данных';
 const days=['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
 export function EmployeeActivity({actor}:{actor:Employee}){
+ const departments=useDepartments();
+
  const allowed=['admin','department_head'].includes(actor.role),[open,setOpen]=useState(false),[data,setData]=useState<Data|null>(null),[error,setError]=useState(''),[dept,setDept]=useState(actor.department||'1'),[schedule,setSchedule]=useState<WorkSchedule>({days:[1,2,3,4,5],start:'08:00',end:'17:00',breakMinutes:60}),[saving,setSaving]=useState(false),[revision,setRevision]=useState(0);
  const seen=useRef(new Set<string>()),first=useRef(true);
  useEffect(()=>{if(!allowed)return;let cancelled=false,inFlight=false;first.current=true;seen.current.clear();async function refresh(){if(inFlight)return;inFlight=true;try{const r=await fetch('/api/activity?actorId='+encodeURIComponent(actor.id),{cache:'no-store',signal:AbortSignal.timeout(15000)});const v=await r.json() as Data & {error?:string};if(!r.ok)throw Error(v.error||'Не удалось обновить активность');if(cancelled)return;setData(v);setError('');for(const i of v.incidents as Incident[]){if(!first.current&&!seen.current.has(i.id)&&!i.endedAt){const employee=v.rows.find((r:ActivityRow)=>r.id===i.employeeId);toast.warning(`${employee?.name||'Сотрудник'}: ${i.reason}`,{id:'activity:'+i.id});}seen.current.add(i.id);}first.current=false;}catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Нет связи с CRM');}finally{inFlight=false;}}void refresh();const timer=setInterval(refresh,60000);return()=>{cancelled=true;clearInterval(timer);};},[actor.id,allowed,revision]);

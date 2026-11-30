@@ -11,7 +11,7 @@ export async function legacyBackgroundExport(req:Request,kind:ExportKind,paramet
  while(Date.now()<deadline){
   const current=await authorizedExport(db(),actor,job.id);
   if(!current||current.state==='failed')return Response.json({error:'Не удалось подготовить выгрузку'},{status:400});
-  if(current.state==='ready')return new Response(await readExportFile(job.id,current.claim),{headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':`attachment; filename="${kind}-${parameter}.xlsx"`,'Cache-Control':'no-store'}});
+  if(current.state==='ready')return new Response(await readExportFile(job.id,current.claim),{headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':`attachment; filename="${kind}-${encodeURIComponent(parameter)}.xlsx"`,'Cache-Control':'no-store'}});
   await new Promise(resolve=>setTimeout(resolve,500));
  }
  return Response.json({error:'Выгрузка ещё готовится. Используйте кнопку Excel в CRM.',id:job.id},{status:503,headers:{'Retry-After':'5'}});

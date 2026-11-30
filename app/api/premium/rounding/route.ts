@@ -6,7 +6,7 @@ import {ledgerKey,type PremiumLedger} from '@/lib/premium-ledger';
 import {defaultPremiumRounding,roundsPremium} from '@/lib/premium-calculation';
 import type {Employee} from '@/lib/crm';
 import {z} from 'zod';
-const schema=z.object({actorId:z.string().optional(),revision:z.string().max(80),rounding:z.object({'1':z.boolean(),'2':z.boolean(),'3':z.boolean(),'4':z.boolean(),'5':z.boolean()}).strict()}).strict();
+const schema=z.object({actorId:z.string().optional(),revision:z.string().max(80),rounding:z.object({'1':z.boolean(),'2':z.boolean(),'3':z.boolean(),'4':z.boolean(),'5':z.boolean()}).catchall(z.boolean())}).strict();
 export const dynamic='force-dynamic';
 async function handle(req:Request){
  if(!await getChatGPTUser())return Response.json({error:'Требуется вход'},{status:401});

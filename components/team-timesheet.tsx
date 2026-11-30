@@ -1,10 +1,13 @@
 'use client';
+import {useDepartments} from './department-directory';
 import {useEffect,useState} from 'react';
-import {departments,type Employee} from '@/lib/crm';
+import {type Employee} from '@/lib/crm';
 import {premiumPeriods,periodForReceipt,workingDay} from '@/lib/premium-periods';
 import {timesheetDays,type TimesheetRow} from '@/lib/timesheet';
 type Staff=Pick<Employee,'id'|'name'|'login'|'department'>;
 export default function TeamTimesheet({actor}:{actor:Employee}){
+ const departments=useDepartments();
+
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const [period,setPeriod]=useState(()=>periodForReceipt(today)?.id||premiumPeriods[0].id),[department,setDepartment]=useState('all');
  const [staff,setStaff]=useState<Staff[]>([]),[rows,setRows]=useState<Record<string,TimesheetRow>>({}),[drafts,setDrafts]=useState<Record<string,Record<string,string>>>({});
