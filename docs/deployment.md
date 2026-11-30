@@ -504,3 +504,18 @@ Paid/signed snapshots are not rewritten. Archived employees remain available to
 payroll and are shown in gray. The fields are additive; there is no schema migration.
 Older releases do not enforce this workflow: after the first dismissal, avoid rolling
 back to an older release without reviewing deferred releases and financial attribution.
+
+## Payroll signing against imported history
+
+Signing reads the existing `premium-paid-history` registry and checks the current
+membership against its paid order IDs. A populated source-backed registry can
+satisfy the legacy-history prerequisite without changing the old global flag.
+Previously paid ledger membership, remittance conflicts and missing calculations
+remain blocking checks. The save transaction also guards the history snapshot.
+No migration, signature backfill or automatic payment occurs on deployment.
+
+Leader commission ignores links without an operator ID, so unassigned orders do
+not contribute to every unresolved legacy link. Signed/paid snapshots remain
+unchanged. Unsigned calculations refresh through the existing summary worker.
+Any explicitly agreed current-period compensation uses the existing extra-bonus
+adjustment; it is not carried into future periods.

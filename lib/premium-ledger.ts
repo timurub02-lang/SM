@@ -83,14 +83,17 @@ export function applyPremiumStages(ledger:PremiumLedger|null,orders:Order[],empl
  const stages=premiumStagesByKey(ledger,orders,employees,history);
  return orders.map(o=>({...o,premiumStage:stages.get(orderKey(o))}));
 }
-export function freezePeriod(ledger:PremiumLedger,period:string,orders:Order[],employees:Employee[],adjustments:Record<string,PremiumSaved>,actor:string,at:string){
+export function freezePeriod(ledger:PremiumLedger,period:string,orders:Order[],employees:Employee[],adjustments:Record<string,PremiumSaved>,actor:string,at:string,history:import('./premium-paid-history.ts').PaidHistory|null=null){
  const p=ledger.periods[period];if(period!==ledger.activePeriod||p?.status!=='open')throw Error('Можно зафиксировать только открытый текущий период');
  const membership=periodOrders(ledger,period,orders,employees),rows=ledgerRows(ledger,period,orders,employees,adjustments);
- if(!p.source&&!ledger.historyReconciled&&membership.some(r=>orders.some(o=>o.id===r.id&&o.legacyLv)))throw Error('Сначала сверьте ранее выплаченные заказы ЛВ');
+ const verifiedHistory=!!history?.source&&!!history.sha256&&!!history.orders.length;
+ if(!p.source&&!ledger.historyReconciled&&!verifiedHistory&&membership.some(r=>orders.some(o=>o.id===r.id&&o.legacyLv)))throw Error('Сначала сверьте ранее выплаченные заказы ЛВ');
  if(membership.some(r=>orders.some(o=>o.id===r.id&&hasRemittanceConflict(o))))throw Error('Есть заказы с несколькими перечислениями СДЭК. Требуется сверка.');
  if(rows.some(r=>r.result===null))throw Error('Не все суммы рассчитаны');
  if(new Set(membership.map(o=>o.externalId)).size!==membership.length)throw Error('Повтор заказа в ведомости');
  const paid=new Set(Object.values(ledger.periods).filter(v=>v.status==='paid').flatMap(v=>(v.orders||[]).map(o=>o.externalId)));
+ const historicalPaid=new Set(history?.orders.map(o=>o.externalId)||[]);
+ if(membership.some(o=>historicalPaid.has(o.externalId)&&!orders.find(r=>r.id===o.id)?.importedPayment))throw Error('Заказ уже оплачен в истории премий');
  if(membership.some(o=>paid.has(o.externalId)))throw Error('Заказ уже оплачен в другой ведомости');
  const departments=[...new Set(rows.map(r=>r.department))];
  const signers=payrollSigners(departments,employees);
