@@ -103,7 +103,7 @@ export async function processCRMCallsIncoming(d:Db,callId:string,now=new Date().
  }
  if(decision&&!transfer)throw Error('Заявка не найдена');
  if(decision&&JSON.parse(transfer.data).employeeId!==sender.id)throw Error('Сопоставление оператора изменилось. Сначала восстановите связь с передавшим сотрудником.');
- const clientId=existing?.id||'C-CC-'+p.contact.id,number=await nextOrderId(d,'crmcalls:'+callId);
+ const clientId=existing?.id||'C-CC-'+p.contact.id,number=await nextOrderId(d,'crmcalls:'+callId,'CC');
  const base:Client=existing||{id:clientId,name:p.contact.full_name.trim()||'Клиент из CRMCalls',phone:normalizePhone(p.contact.phone),linkedPhones:phones.filter(v=>v!==normalizePhone(p.contact.phone)),city:p.contact.city,address:p.contact.address,source:'CRMCalls',baseType:sender.baseAccess==='J'?'J':'M',sheet:'Т1',owner:'',assignedUntil:'',createdAt:now,version:1};
  const client:Client={...base,owner:sender.id,sheet:'К',returnSheet:base.returnSheet||(clientSheet(base)==='К'?'П':clientSheet(base))||'Т1',assignedUntil:'',assignmentStartedAt:base.owner===sender.id?base.assignmentStartedAt||now:now,trialUntil:undefined,trialReturnSheet:undefined,importRetentionUntil:undefined,address:base.address||p.contact.address};
  const policyRow=await d.prepare("SELECT data FROM settings WHERE id='order-policy'").first(),policy=policyRow?orderPolicySchema.parse(JSON.parse(policyRow.data).policy):defaultOrderPolicy;
