@@ -610,3 +610,6 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .sk-phone-tab small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: 12px; }
 .sk-phone-tab > svg:last-child { flex-shrink: 0; }
 .call-route-buttons:has(.sk-call-trigger){flex-wrap:wrap}
+
+.table-link b.order-name-aged,.table-link:hover b.order-name-aged{color:#b42318}
+.dark .table-link b.order-name-aged,.dark .table-link:hover b.order-name-aged{color:#ff8a80}
