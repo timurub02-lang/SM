@@ -22,7 +22,7 @@ export function premiumCalculation(orders:Order[],actor:Employee,employees:Emplo
   const saved=adjustments[employee.id]||defaultPremiumAdjustment(employee);
   const input={...saved,sz:employee.sz??saved.sz},terms=employee.leaderPremium;
   const volume=(amounts.get(employee.id)||0)/100;
-  const commission=terms?round(terms.links.reduce((sum,l)=>sum+round((amounts.get(l.operatorId||'')||0)/100*l.rate/100),0)):round(volume*employee.bonus/100);
+  const commission=terms?round(terms.links.reduce((sum,l)=>sum+(l.operatorId?round((amounts.get(l.operatorId)||0)/100*l.rate/100):0),0)):round(volume*employee.bonus/100);
   const second=period.endsWith('-2'),missingPrior=terms?.model==='udl_guarantee'&&second&&input.firstHalfBonus===null;
   const salary=terms?.model==='udl_guarantee'?(second?Math.max(terms.monthlyGuarantee,commission+(input.firstHalfBonus||0))-terms.firstPeriod:terms.firstPeriod):input.salary;
   const raw=round((terms?.model==='udl_guarantee'?salary:salary+commission)+input.vacation-input.official-input.debt-input.penalty+input.extra);

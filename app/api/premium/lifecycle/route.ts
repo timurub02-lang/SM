@@ -15,7 +15,7 @@ export const POST=authenticated(async(req:Request)=>{
   if(s.ledger.revision!==body.revision)return Response.json({error:'Ведомость изменилась. Обновите расчёт.'},{status:409});
   if(body.action==='freeze')throw Error('Отдельная фиксация не нужна. Сначала руководители подписывают расчёт, затем администратор закрывает период.');
   const at=new Date().toISOString();
-  const prepared=body.action==='sign'&&s.ledger.periods[body.period]?.status==='open'?freezePeriod(s.ledger,body.period,s.orders,s.employees,s.adjustments,actor.id,at):structuredClone(s.ledger);
+  const prepared=body.action==='sign'&&s.ledger.periods[body.period]?.status==='open'?freezePeriod(s.ledger,body.period,s.orders,s.employees,s.adjustments,actor.id,at,s.paidHistory):structuredClone(s.ledger);
   if(body.action==='sign'&&!prepared.periods[body.period]?.signatures[actor.id])prepared.periods[body.period]={...prepared.periods[body.period],rows:ledgerRows(prepared,body.period,s.orders,s.employees,s.adjustments)};
   const next=body.action==='reopen'?reopenPeriod(s.ledger,body.period,actor!.id,at,body.department):body.action==='sign'?signPeriod(prepared,body.period,actor!,at):payPeriod(s.ledger,body.period,actor!.id,at);
   if(next!==s.ledger)await savePremiumLedger(s,next,body.period);

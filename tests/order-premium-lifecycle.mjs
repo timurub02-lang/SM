@@ -93,3 +93,16 @@ assert.equal(cashAfterPayroll(-100,'a',forecastRows).remaining,-1300100);
 assert.equal(cashAfterPayroll(1300000,'a',forecastRows).remaining,0);
 assert.equal(cashAfterPayroll(0,'a',[...forecastRows,{department:'a',input:{sz:false},payout:null}]),null);
 assert.equal(cashAfterPayroll(0,'missing',forecastRows),null);
+
+// The imported paid-order registry is checked directly, not an obsolete global flag.
+const historicalLedger={revision:'history',activePeriod:'2026-10-2',initialPeriod:'2026-10-2',historyReconciled:false,periods:{'2026-10-2':{status:'open',signatures:{}}}};
+const importedOrder={...initial,legacyLv:{orderId:'legacy-new'}};
+const history={source:'verified-history.xlsx',sha256:'a'.repeat(64),orders:[{externalId:'legacy-paid',period:'2026-09-1'}]};
+const freezeHistory=(orders,source=history)=>freezePeriod(historicalLedger,'2026-10-2',orders,staff,{},head.id,'now',source);
+assert.throws(()=>freezeHistory([importedOrder],null));
+assert.throws(()=>freezeHistory([importedOrder],{...history,orders:[]}));
+assert.throws(()=>freezeHistory([{...importedOrder,legacyLv:{orderId:'legacy-paid'}}]),/истории/);
+const historyFrozen=freezeHistory([importedOrder]);
+assert.equal(signPeriod(historyFrozen,'2026-10-2',head,'now').periods['2026-10-2'].signatures.head.by,'head');
+assert.deepEqual(historicalLedger.periods['2026-10-2'].signatures,{});
+console.log('Signing validates imported paid history and preserves duplicate protection');

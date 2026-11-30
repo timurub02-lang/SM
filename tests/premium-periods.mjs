@@ -60,3 +60,12 @@ assert.deepEqual(ledgerRows(policyLedger,'2026-11-1',orders,[udlOperator],{}),[o
 periodEntry.status='paid';periodEntry.signatures={};
 assert.deepEqual(ledgerRows(policyLedger,'2026-11-1',orders,[udlOperator],{}),[oldRow],'paid sums stay fixed');
 console.log('Department rounding: defaults, override, fresh/unsigned/signed/paid and preview passed');
+
+// Unmatched legacy leader links must not collect commission on unassigned orders.
+const unassigned={...orders[0],id:'unassigned',manager:'',cdekRemittances:[{registry:'2',paymentDate:'2026-10-28',amountCents:10000000,collectedCents:10900000}]};
+const linkedHead={...leader,leaderPremium:{...leader.leaderPremium,links:[...leader.leaderPremium.links,{login:'missing',rate:5},{login:'another-missing',rate:7}]}};
+const clean=premiumCalculation(orders,admin,[op,linkedHead],'2026-11-1',{});
+const withUnassigned=premiumCalculation([...orders,unassigned],admin,[op,linkedHead],'2026-11-1',{});
+assert.equal(withUnassigned.rows.find(r=>r.employee.id==='head').commission,clean.rows.find(r=>r.employee.id==='head').commission);
+assert.equal(withUnassigned.rows.find(r=>r.employee.id==='op').commission,clean.rows.find(r=>r.employee.id==='op').commission);
+console.log('Unmatched leader links do not earn commission from unassigned orders');
