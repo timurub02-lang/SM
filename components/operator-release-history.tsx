@@ -1,0 +1,8 @@
+'use client';
+import {useEffect,useState} from 'react';
+export function OperatorReleaseHistory(){
+ const [rows,setRows]=useState<{id:string;name:string;at:string;reason:string}[]|null>(null),[error,setError]=useState(''),[query,setQuery]=useState('');
+ useEffect(()=>{let active=true;const load=async()=>{try{const r=await fetch('/api/operator-release-history',{cache:'no-store'});const data=await r.json() as {error?:string;clients:{id:string;name:string;at:string;reason:string}[]};if(!r.ok)throw Error(data.error||'Не удалось загрузить историю');if(active){setRows(data.clients);setError('');}}catch(e){if(active)setError(e instanceof Error?e.message:'Ошибка загрузки');}};void load();const timer=setInterval(load,60000);return()=>{active=false;clearInterval(timer);};},[]);
+ const visible=rows?.filter(r=>r.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
+ return <section className="stack" aria-label="Открепившиеся клиенты"><h2>Открепились · {rows?.length??'…'}</h2><p className="muted">История за последние 10 дней. После этого запись исчезает из списка. Клиенты участвуют в раздаче по обычным правилам.</p><input aria-label="Поиск открепившегося клиента" placeholder="ФИО клиента" value={query} onChange={e=>setQuery(e.target.value)}/>{error&&<p role="alert">{error}</p>}{!rows&&!error&&<p role="status">Загрузка…</p>}{visible?.map(r=><article className="panel" key={r.id} style={{padding:18}}><b>{r.name}</b><p>{new Date(r.at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК</p><p>{r.reason}</p></article>)}{visible?.length===0&&<p>За последние 10 дней открепившихся клиентов не найдено.</p>}</section>;
+}

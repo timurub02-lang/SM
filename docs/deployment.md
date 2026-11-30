@@ -519,3 +519,9 @@ not contribute to every unresolved legacy link. Signed/paid snapshots remain
 unchanged. Unsigned calculations refresh through the existing summary worker.
 Any explicitly agreed current-period compensation uses the existing extra-bonus
 adjustment; it is not carried into future periods.
+
+### Prokofyev released-client history
+
+Only operator E-51a2a15a-0a6 (including an administrator's existing impersonation session) has the read-only «Открепились» tab in «Мои клиенты». It shows immutable names, release times and reasons for ten rolling days; no phone/card/order actions are exposed. The authenticated GET endpoint derives the employee from the session, never request parameters. Distribution, retention and ownership rules are unchanged.
+
+Base initialization adds operator_release_history and an ownership-change trigger. A one-time backfill takes recent saved release metadata and available release notices, without editing clients, orders or finances. Reassignment does not remove history. The additive history table has no operational client reference and survives merges and application rollback; expiry is a read filter, not client deletion. Automatic retention events now also retain the former owner and release reason. No separate worker is required.
