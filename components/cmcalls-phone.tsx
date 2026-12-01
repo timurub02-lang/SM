@@ -39,6 +39,8 @@ export function CMCallsPhone({actorId}:{actorId:string}){
    const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop());
    if(run!==generation.current)return;
    const c=await request('connect');token.current=c.token;
+   let provisioned=false;for(let i=0;i<15&&run===generation.current;i++){const status=await request('heartbeat');if(status.provisioned){provisioned=true;break;}await new Promise(r=>setTimeout(r,700));}
+   if(!provisioned)throw Error('Новая АТС ещё не подготовила гарнитуру. Повторите подключение.');
    const {SimpleUser}=await import('sip.js/lib/platform/web');
    if(run!==generation.current){await disconnect();return;}
    const p=new SimpleUser('wss://'+location.host+c.ws,{

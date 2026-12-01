@@ -29,5 +29,7 @@ export async function cmBrowserSession(d:Db,id:string,action:string,token:string
   const c=await d.prepare('SELECT data FROM clients WHERE id=?').bind(active.client_id).first();const v=c?JSON.parse(c.data):null;
   if(v)client={id:active.client_id,name:v.name,phone:v.phone,address:v.address};
  }
- return {state:active?'busy':a?.state||'break',call:active,client,readiness:await cmReadiness(d,now)};
+ const hr=await d.prepare("SELECT data FROM settings WHERE id='cmcalls-adapter'").first();const h=hr?JSON.parse(hr.data):null;
+ const provisioned=!!h&&now-h.at>=0&&now-h.at<15000&&h.instanceId===process.env.CMCALLS_INSTANCE_ID&&h.provisioned?.includes(cmEndpoint(id));
+ return {provisioned,state:active?'busy':a?.state||'break',call:active,client,readiness:await cmReadiness(d,now)};
 }

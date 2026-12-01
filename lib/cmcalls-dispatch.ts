@@ -13,7 +13,7 @@ export async function initCMDispatch(d:Db){
  await d.prepare('CREATE TABLE IF NOT EXISTS cmcalls_browser_sessions(employee_id TEXT PRIMARY KEY,token TEXT NOT NULL,password TEXT NOT NULL,expires_at INTEGER NOT NULL)').run();
  await d.prepare('CREATE TABLE IF NOT EXISTS cmcalls_call_events(id TEXT PRIMARY KEY,call_id TEXT NOT NULL,data TEXT NOT NULL)').run();
 }
-export const cmHeartbeat=z.object({instanceId:z.uuid(),reachable:z.boolean(),trunkReady:z.boolean(),endpoints:z.array(z.string().regex(/^cm-[a-f0-9]{24}$/)).max(500),version:z.string().max(100)});
+export const cmHeartbeat=z.object({instanceId:z.uuid(),reachable:z.boolean(),trunkReady:z.boolean(),endpoints:z.array(z.string().regex(/^cm-[a-f0-9]{24}$/)).max(500),version:z.string().max(100),provisioned:z.array(z.string().regex(/^cm-[a-f0-9]{24}$/)).max(500).default([])});
 export async function cmReadiness(d:Db,now=Date.now()){
  const row=await d.prepare("SELECT data FROM settings WHERE id='cmcalls-adapter'").first();const h=row?JSON.parse(row.data):null;
  const connected=!!h&&h.instanceId===process.env.CMCALLS_INSTANCE_ID&&now-h.at>=0&&now-h.at<15000&&h.reachable===true;

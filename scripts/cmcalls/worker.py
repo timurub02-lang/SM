@@ -121,7 +121,9 @@ class Worker:
         output = subprocess.run(['/usr/sbin/asterisk', '-rx', 'pjsip show contacts'], capture_output=True, timeout=3, check=True).stdout.decode()
         endpoints = sorted(set(re.findall(r'Contact:\s+(cm-[a-f0-9]{24})/\S+\s+\S+\s+Avail\b', output)))
         trunk = bool(self.config.get('trunkEnabled') is True and re.search(r'Contact:\s+cmcalls-trunk/\S+\s+\S+\s+Avail\b', output))
-        return {'instanceId': self.instance, 'reachable': True, 'trunkReady': trunk, 'endpoints': endpoints, 'version': h['asteriskVersion']}
+        profiles = Path('/etc/asterisk/cmcalls-agents.conf')
+        provisioned = sorted(set(re.findall(r'^\[(cm-[a-f0-9]{24})\]$', profiles.read_text() if profiles.exists() else '', re.M)))
+        return {'provisioned': provisioned, 'instanceId': self.instance, 'reachable': True, 'trunkReady': trunk, 'endpoints': endpoints, 'version': h['asteriskVersion']}
 
     def sync_agents(self, agents):
         blocks = ['; Generated for enabled CMCalls employees only.']
