@@ -18,7 +18,7 @@ export function confirmByHead(o:Order,c:Client,e:Employee,staff:Employee[],at:st
  validateTransition(source,validationTo,c,'',o.status==='rework'?'department_head':'logistic');
  const missing=orderMissingField(o,c,'department_head');if(missing)throw Error(missing.label);
  const next:Order={...o,status:to,contact:'none',due:'',reason:'',extra:to==='extra',confirmedAt:o.confirmedAt||at,updatedAt:at,confirmationAuthor:{id:e.id,name:e.name,role:e.role,at}};
- for(const key of ['reworkDeadline','reworkHours','returnReason','returnKind','finalHandoffAt','noAnswerDeadline','extraCallbackAt','confirmationStartedAt','confirmationHours','contactAuthor','clientWaiting','packingWaybillAt'] as const)delete next[key];
+ for(const key of ['confirmationTimedOut','reworkDeadline','reworkHours','returnReason','returnKind','finalHandoffAt','noAnswerDeadline','extraCallbackAt','confirmationStartedAt','confirmationHours','contactAuthor','clientWaiting','packingWaybillAt'] as const)delete next[key];
  if(o.finalHandoffAt)next.refusalHandoffAt=o.refusalHandoffAt||o.finalHandoffAt;
  if(o.status==='rework'&&o.returnKind==='refusal'){next.round=o.round+1;next.refusalHandoffAt=o.refusalHandoffAt||o.finalHandoffAt||at;}
  if(to==='check')delete next.adminReviewedAt;

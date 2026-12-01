@@ -44,13 +44,15 @@ export async function reconcileOrderTimers(d:Db,orders:Order[],events:Event[]){
    const deadline=courierDue|| (draft?draftDeadline(o):confirmation?confirmationDeadline(o):o.reworkHours===null?undefined:(o.reworkDeadline||reworkDeadlineFrom(received,o.reworkHours??96)));
    const expired=!!deadline&&Date.now()>=Date.parse(deadline);
    if(!migrateCourier&&!initialize&&(!deadline||!expired&&(!!courierDue||draft||(confirmation?o.noAnswerDeadline===deadline:!!o.reworkDeadline))))continue;
-   const expiryReason=migrateCourier?(o.courier!.workReason||o.reason||"Передача работы от курьера"):courierDue?`Истёк срок подтверждения курьером: ${o.courier?.workHours??48} ч`:draft?`Истёк срок оформления до первой передачи логисту: ${o.draftHours??24} ч`:confirmation?(o.finalHandoffAt?`Истёк срок финального подтверждения: ${o.finalConfirmHours??24} ч`:`Истёк срок ${o.status==="extra"?"повторного":"первого"} подтверждения: ${o.confirmationHours??48} ч`):`Истёк срок доработки после возврата логистом: ${o.reworkHours??96} ч`;
+   const confirmationTimeout=confirmation&&!o.finalHandoffAt;
+   const expiryReason=migrateCourier?(o.courier!.workReason||o.reason||"Передача работы от курьера"):courierDue?`Истёк срок подтверждения курьером: ${o.courier?.workHours??48} ч`:draft?`Истёк срок оформления до первой передачи логисту: ${o.draftHours??24} ч`:confirmation?(o.finalHandoffAt?`Истёк срок финального подтверждения: ${o.finalConfirmHours??24} ч`:o.contact==="missed"?"Логист не дозвонился":"Истёк срок подтверждения"):`Истёк срок доработки после возврата логистом: ${o.reworkHours??96} ч`;
    const mutation=crypto.randomUUID();
    let next:Order & {_mutation:string}={...o,...(confirmation?{noAnswerDeadline:deadline}:{}),reworkDeadline:draft||confirmation?o.reworkDeadline:deadline,timerCalendar:"weekdays-v1",returnReason:o.returnReason||o.reason,_mutation:mutation,...(expired?{status:"refused",cancelledAt:o.cancelledAt||deadline,updatedAt:at,contact:"none",due:"",reason:expiryReason}:{})};
-   const backToOperator=migrateCourier||expired&&(!!courierDue||o.delivery==='moscow_courier'&&confirmation&&!o.finalHandoffAt);
+   const backToOperator=migrateCourier||expired&&(!!courierDue||confirmationTimeout);
    if(backToOperator){
     if(o.courier)next={...courierToOperator(o,expiryReason,policy,at),_mutation:mutation};
     else{next={...o,status:'rework',returnKind:'clarification',contact:'none',due:'',reason:expiryReason,returnReason:expiryReason,reworkHours:policy.reworkHours,reworkDeadline:reworkDeadlineFrom(at,policy.reworkHours),timerCalendar:'weekdays-v1',updatedAt:at,_mutation:mutation};delete next.noAnswerDeadline;}
+    if(confirmationTimeout&&!courierDue&&!migrateCourier)next.confirmationTimedOut=true;
    }else if(expired)cancelCourierWork(next,at);
    const e:Event={id:"EV-"+crypto.randomUUID(),clientId:o.clientId,orderId:o.id,at,actor:"Система",text:migrateCourier?"Заказ передан оператору из упразднённой очереди логиста · "+expiryReason:backToOperator?"Заказ передан оператору: "+expiryReason:expired?"Заказ отменён: "+expiryReason:!initialize?"Обновлены сроки заказа":`Включён таймер ${o.status==="extra"?"повторного":"первого"} подтверждения для существующего заказа: ${o.confirmationHours} ч`};
    const notices=(migrateCourier||expired)&&(next.courier||next.courierRecall)?await courierReminderStatements(d,o,next,e,mutation,(await d.prepare('SELECT data FROM employees').all()).results.map((r:{data:string})=>JSON.parse(r.data))):[];
