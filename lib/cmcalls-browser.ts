@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
 import type {ActivityDb as Db} from './activity-store.ts';
 import {cmEndpoint,initCMDispatch,cmReadiness} from './cmcalls-dispatch.ts';
 export async function initCMBrowser(d:Db){
@@ -30,6 +30,7 @@ export async function cmBrowserSession(d:Db,id:string,action:string,token:string
   if(v)client={id:active.client_id,name:v.name,phone:v.phone,address:v.address};
  }
  const hr=await d.prepare("SELECT data FROM settings WHERE id='cmcalls-adapter'").first();const h=hr?JSON.parse(hr.data):null;
- const provisioned=!!h&&now-h.at>=0&&now-h.at<15000&&h.instanceId===process.env.CMCALLS_INSTANCE_ID&&h.provisioned?.includes(cmEndpoint(id));
+ const lease=await d.prepare('SELECT password FROM cmcalls_browser_sessions WHERE employee_id=? AND token=?').bind(id,token).first();
+ const provisioned=!!lease&&!!h&&now-h.at>=0&&now-h.at<15000&&h.instanceId===process.env.CMCALLS_INSTANCE_ID&&h.provisioned?.[cmEndpoint(id)]===createHash('sha256').update(lease.password).digest('hex');
  return {provisioned,state:active?'busy':a?.state||'break',call:active,client,readiness:await cmReadiness(d,now)};
 }
