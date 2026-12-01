@@ -7,8 +7,7 @@ import {useRef,useState} from 'react';
 import {initials,stamp,hideClientPhone,type Client,type Employee,type IncomingRequest} from '@/lib/crm';
 import {PhoneIncoming,ChevronRight} from 'lucide-react';
 import {canOpenClientCard} from '@/lib/permissions';
-import {CallButton,Incoming800CallButton} from './browser-phone';
-import type {WidgetTarget} from '@/lib/sk-widget-calls';
+import {CallButton} from './browser-phone';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
 import {IncomingClientLink} from './incoming-client-link';
 
@@ -60,14 +59,6 @@ export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,e
   (employee.role==='department_head'&&!!item.clientId&&!item.sharedQueue&&
    (item.hasActiveOrder||(!item.closedAt&&free(item))));
 
- function tollFreeTarget(item:IncomingRequest):WidgetTarget|null{
-  if(!item.tollFree||item.spam||item.closedAt)return null;
-  const directlyAssigned=employee.role==='operator'&&item.assigneeId===employee.id;
-  if((!item.clientId||assignedCallback(item)||sharedCallback(item))&&(directlyAssigned||['admin','department_head'].includes(employee.role)))return {mode:'incoming',incomingId:item.id};
-  if(item.hasActiveOrder&&item.orderIds?.length)return {mode:'order',orderId:item.orderIds[0]};
-  if(item.clientId&&canOpenClientCard(employee,clients.find(c=>c.id===item.clientId)))return {mode:'client',clientId:item.clientId};
-  return null;
- }
  const inCategory=(i:IncomingRequest,category:string)=>category==='spam'?!!i.spam:!i.spam&&(category==='closed'?!!i.closedAt:!i.closedAt&&(category==='mine'?i.assigneeId===employee.id:category==='free'?free(i):category==='known'?!!i.clientId&&(!canSeeFree||!free(i)):!i.clientId));
  const shown=items.filter(i=>inCategory(i,tab)&&(['closed','spam'].includes(tab)||incomingIsMissed(i,now)===missedTab)).sort((a,b)=>Number(!!b.hasActiveOrder)-Number(!!a.hasActiveOrder));
  const categories=[...(employee.role==='department_head'?[{id:'mine',label:'Мои'}]:[]),{id:'known',label:'Наши клиенты'},...(canSeeFree?[{id:'free',label:'Свободный клиент'}]:[]),{id:'unknown',label:'Неизвестные клиенты'},...(employee.role==='admin'?[{id:'spam',label:'Возможный спам'}]:[]),{id:'closed',label:'Закрытые'}];
@@ -102,7 +93,7 @@ export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,e
    <button className="secondary" type="button" onClick={()=>setSettings(null)}>Закрыть</button>
   </div>}
   {tab==='spam'&&<p className="muted">Последние 100 обращений, отмеченных как спам. «Вернуть в работу» восстановит обращение, но неизвестному номеру при следующем звонке всё равно нужно нажать 1.</p>}
-  <div className="incoming-card-grid">{shown.map(item=>{const skTarget=tollFreeTarget(item);return <details className={'incoming-card'+(item.hasActiveOrder?' incoming-card-has-order':item.clientId&&item.clientOwnerId?' incoming-card-owned-no-order':'')} key={item.id} open={linkedIncoming===item.id?true:undefined} onToggle={e=>{if(!e.currentTarget.open&&linkedIncoming===item.id)setLinkedIncoming('');}}>
+  <div className="incoming-card-grid">{shown.map(item=><details className={'incoming-card'+(item.hasActiveOrder?' incoming-card-has-order':item.clientId&&item.clientOwnerId?' incoming-card-owned-no-order':'')} key={item.id} open={linkedIncoming===item.id?true:undefined} onToggle={e=>{if(!e.currentTarget.open&&linkedIncoming===item.id)setLinkedIncoming('');}}>
    <summary className="incoming-card-summary">
     <div className="incoming-card-top"><span>Входящий · {new Date(item.at).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})}</span><PhoneIncoming size={20}/></div>
     <div className="incoming-card-person"><span className="avatar">{item.clientId?initials(item.clientName||'Клиент'):'?'}</span><strong>{item.clientName||'Неизвестный клиент'}</strong></div>
@@ -126,18 +117,17 @@ export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,e
    </div>}
 
    <div className="action-buttons incoming-contact-actions">
-   {skTarget&&<Incoming800CallButton disabled={busy} request={{target:skTarget,incoming800Id:item.id,onPrepared:id=>calls.current.set(item.id,id),onCompleted:()=>afterCall(item)}}/>}
    {!item.spam&&!item.clientId&&!item.closedAt&&['admin','department_head'].includes(employee.role)&&<IncomingClientLink incomingId={item.id} phone={item.phone} busy={busy} employees={employees} onCreate={(name,operatorId,baseType)=>onCreate(item.id,name,operatorId,baseType)} phoneOnly={employee.role==='department_head'} onLink={async(clientId,lookupPhone)=>{const ok=await onLink(item.id,clientId,lookupPhone);if(ok){setTab('known');setLinkedIncoming(item.id);}return ok;}}/>}
    {!item.spam&&item.clientId&&(employee.role==='admin'||canOpenClientCard(employee,clients.find(c=>c.id===item.clientId))||!item.closedAt&&(employee.role==='department_head'||employee.role==='operator'&&(item.assigneeId===employee.id||item.clientOwnerId===employee.id)))&&<button type="button" className="secondary" disabled={busy} onClick={()=>onOpenClient(item.clientId!,item.closedAt?undefined:item.id)}>Карточка клиента</button>}
-   {!item.spam&&!item.closedAt&&(!item.clientId||assignedCallback(item)||sharedCallback(item))&&(['admin','department_head'].includes(employee.role)||employee.role==='operator'&&item.assigneeId===employee.id)&&<CallButton allowSk separateIncoming800={!!skTarget} client={clients.find(c=>c.id===item.clientId)} target={{mode:'incoming',incomingId:item.id}} onPrepared={id=>calls.current.set(item.id,id)} onCompleted={()=>afterCall(item)} disabled={busy}>Перезвонить</CallButton>}
-   {!item.spam&&item.clientId&&canOpenClientCard(employee,clients.find(c=>c.id===item.clientId))&&!item.hasActiveOrder&&!assignedCallback(item)&&!sharedCallback(item)&&<CallButton allowSk separateIncoming800={!!skTarget} client={clients.find(c=>c.id===item.clientId)} target={{mode:'client',clientId:item.clientId}} onPrepared={id=>calls.current.set(item.id,id)} onCompleted={()=>afterCall(item)} disabled={busy}>Перезвонить</CallButton>}
+   {!item.spam&&!item.closedAt&&(!item.clientId||assignedCallback(item)||sharedCallback(item))&&(['admin','department_head'].includes(employee.role)||employee.role==='operator'&&item.assigneeId===employee.id)&&<CallButton client={clients.find(c=>c.id===item.clientId)} target={{mode:'incoming',incomingId:item.id}} onPrepared={id=>calls.current.set(item.id,id)} onCompleted={()=>afterCall(item)} disabled={busy}>Перезвонить</CallButton>}
+   {!item.spam&&item.clientId&&canOpenClientCard(employee,clients.find(c=>c.id===item.clientId))&&!item.hasActiveOrder&&!assignedCallback(item)&&!sharedCallback(item)&&<CallButton client={clients.find(c=>c.id===item.clientId)} target={{mode:'client',clientId:item.clientId}} onPrepared={id=>calls.current.set(item.id,id)} onCompleted={()=>afterCall(item)} disabled={busy}>Перезвонить</CallButton>}
    </div>
    {canTransferIncoming(employee,item)&&<details className="incoming-transfer-fold" open={linkedIncoming===item.id?true:undefined}><summary>{incomingTransferLabel(employee,item)}</summary><IncomingTransfer key={item.id+':'+(item.clientOwnerId||'')} item={item} employee={employee} operators={employees} busy={busy} onTransfer={onTransfer}/></details>}
    {!item.spam&&(item.closedAt?<><span>Закрыто: {stamp(item.closedAt,'Europe/Moscow')} МСК · {item.closedBy}</span><p>{item.reason}</p>{item.orderId&&<button type="button" className="secondary" onClick={()=>onOpen(item.orderId!,item.id)}>Открыть {item.orderId}</button>}</>:<>
     {item.hasActiveOrder&&!delegated(item)?<><span>Действующие заказы</span><div className="action-buttons">{item.orderIds?.map(id=><button className="primary" key={id} onClick={()=>onOpen(id,item.id)}>Открыть {id}</button>)}</div>{!item.orderIds?.length&&<p>Заказ недоступен вашей роли. Обратитесь к администратору.</p>}</>:<details className="incoming-result-fold"><summary>Итог обращения / закрыть</summary><IncomingResult item={item} busy={busy} onSave={reason=>onClose(item.id,reason)}/></details>}
    </>)}
    </div>
-  </details>})}</div>
+  </details>)}</div>
   {!shown.length&&<p className="muted">{history?'Закрытых обращений пока нет.':missedTab?'В этой категории нет обращений в НД.':'Нет обращений, требующих действия.'}</p>}
   {history&&<small className="muted">Показаны последние 50 закрытых обращений, доступных вам.</small>}
  </div>;
