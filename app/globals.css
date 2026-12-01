@@ -646,3 +646,5 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .redemption-history-body summary { cursor: pointer; font-weight: 600; }
 .redemption-day-comments summary { cursor: pointer; }
 .redemption-day-comments p { margin: .25rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.client-save-bar{position:sticky;top:0;z-index:5;display:flex;justify-content:flex-end;align-self:stretch;padding:10px 0;background:var(--background,#f8fbfa);border-bottom:1px solid var(--border)}
