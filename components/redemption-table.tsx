@@ -116,7 +116,17 @@ export function RedemptionTable({employee,settings,setSettings,operatorQueue=fal
  }
  const trackHeading=canSelectTracks?<label className="redemption-track-mode" title="Включено — выделяются и копируются только треки"><span>Трек СДЭК</span><Switch aria-label="Выделять только треки" checked={tracksOnly} onCheckedChange={setTrackSelectionEnabled}/></label>:'Трек СДЭК';
  return <div className="stack redemption" ref={trackContainer}>{!incomingRequest&&<>
-  {!operatorQueue&&<div className="redemption-heading-row"><div className="tabs-line incoming-tabs" role="group" aria-label="Разделы таблицы выкупа">{tabs.map(t=><button type="button" key={t.id} data-state={(historyTab?'all':tab)===t.id?'active':'inactive'} aria-pressed={(historyTab?'all':tab)===t.id} onClick={()=>{setTab(t.id);setArchive('');}}>{t.label}</button>)}</div>{!archiveOrder&&data.stats?.length>0&&<div className="redemption-stats-group"><div className="tabs-line redemption-mini-stats" aria-label="Обработано заказов руководителями" title="За день: один заказ каждому руководителю. НД засчитывается только первым действием дня; другие действия — также поверх прежних."><span className="muted">Обработано · {dateLabel(actionDay)}</span>{data.stats.map((s:any)=><span key={s.id} className="redemption-stat"><span>{s.name}</span><b>{s.count}</b></span>)}</div></div>}</div>}
+  {!operatorQueue&&<div className="redemption-heading-row"><div className="tabs-line incoming-tabs" role="group" aria-label="Разделы таблицы выкупа">{tabs.map(t=><button type="button" key={t.id} data-state={(historyTab?'all':tab)===t.id?'active':'inactive'} aria-pressed={(historyTab?'all':tab)===t.id} onClick={()=>{setTab(t.id);setArchive('');}}>{t.label}</button>)}</div>{data.stats?.length>0&&(!archiveOrder||employee.role==='admin')&&<div className="redemption-stats-group">
+   {['department_head','redemption'].map(role=>{
+    const people=data.stats.filter((s:any)=>(s.role||'department_head')===role);
+    if(!people.length)return null;
+    const label=role==='redemption'?'Отдел выкупа':'РК';
+    return <div key={role} className="tabs-line redemption-mini-stats" aria-label={'Обработано заказов · '+label} title="За день каждый заказ засчитывается сотруднику один раз. НД засчитывается только первым действием дня.">
+     <span className="muted">Обработано · {dateLabel(actionDay)}{employee.role==='admin'?' · '+label:''}</span>
+     {people.map((s:any)=><span key={s.id} className="redemption-stat"><span>{s.name}</span><b>{s.count}</b></span>)}
+    </div>;
+   })}
+  </div>}</div>}
   {operatorQueue&&<small className="muted">На обработку — до 48 часов Пн–Пт, но не позже конца срока хранения. Укажите дату доставки или «На возврат». После срока заказ автоматически вернётся отделу выкупа.</small>}
   {historyTab&&<small className="muted">Введите короткий или полный номер заказа, чтобы увидеть его текущее состояние и историю по дням.</small>}
   {tab==='returns'&&<small className="muted">Введите возвратную накладную. Серые заказы ожидают проверки СДЭК и остаются здесь до подтверждения. После проверки заказ автоматически уйдёт в возврат логисту для приёма на склад.</small>}
