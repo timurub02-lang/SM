@@ -18,4 +18,8 @@ assert.equal((await d.prepare('SELECT count(*) n FROM orders').first()).n,5,'exi
 await d.prepare("INSERT INTO orders VALUES('SK-180000')").run();
 assert.equal(await nextOrderId(d,'crm-after-sk'),'SM-180001');
 assert.equal(await nextOrderId(d,'sk:next','SK'),'SK-180002');
+await d.prepare("INSERT INTO orders VALUES('CC-190000')").run();
+assert.equal(await nextOrderId(d,'cc:next','CC'),'CC-190001');
+assert.equal(await nextOrderId(d,'cc:next','CC'),'CC-190001');
+assert.equal(await nextOrderId(d,'crm-after-cc'),'SM-190002');
 d.close();console.log('Order numbering: LV maximum, ignored legacy IDs, parallel allocation, retry identity, later imports and no reuse passed');

@@ -37,6 +37,19 @@ try{
  assert.notEqual((await receiveIncoming800(d,event('after-close'))).requestId,receipts[0].requestId);
  assert.equal((await receiveIncoming800(d,event('withheld',''))).reason,'missing_caller');
  assert.equal((await receiveIncoming800(d,event('foreign','+12025550123'))).disposition,'review');
+ // A callback started on an ordinary line must acquire toll-free eligibility on a direct 8-800 repeat.
+ const existingPhone='+79990000007';
+ await d.prepare("INSERT INTO incoming_calls(id,phone,at,called_number) VALUES(?,?,?,?)")
+  .bind('prior-line',existingPhone,at,'+74950000000').run();
+ for(const route of ['megafon','mtt']){
+  const calledNumber=route==='megafon'?'+78000000001':'+78000000002';
+  const result=await receiveIncoming800(d,{...event('cross-'+route,existingPhone),route,calledNumber});
+  assert.equal(result.requestId,'prior-line');
+ }
+ const mixed=(await readIncoming(d,admin,[],[])).find(r=>r.id==='prior-line');
+ assert.equal(mixed.tollFree,true);
+ assert.equal(mixed.source,'Входящие · несколько источников');
+ assert.equal(mixed.callCount,3);
  await d.prepare("INSERT INTO incoming_phone_policy VALUES(?,'block','admin',?)").bind('+79990000002',at).run();
  assert.equal((await receiveIncoming800(d,event('blocked','+79990000002'))).disposition,'blocked');
  // The existing non-800 policy must still screen unknown numbers.

@@ -1,11 +1,14 @@
 'use client';
+import {useDepartments} from './department-directory';
 import {useState} from 'react';
-import {departments} from '@/lib/crm';
+
 import {retentionDays} from '@/lib/base-distribution';
 import type {BaseSettings} from '@/lib/base-policy';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
 type Operator={id:string;name:string;login:string;department:string;assignedClients:number};
 export function OperatorRetentionWeeks({actorId,config,revision,operators,stats,period,onClose,onSaved}:{actorId:string;config:BaseSettings;revision:string;operators:Operator[];stats:Record<string,{percent:number;coverage:number}>;period:{from:string;to:string};onClose:()=>void;onSaved:()=>void}){
+ const departments=useDepartments();
+
  const [department,setDepartment]=useState('all'),[changes,setChanges]=useState<Record<string,string>>({}),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const available=[...new Set(operators.map(o=>o.department||''))].sort();
  const visible=operators.filter(o=>department==='all'||(o.department||'')===department).sort((a,b)=>b.assignedClients-a.assignedClients||a.name.localeCompare(b.name,'ru'));

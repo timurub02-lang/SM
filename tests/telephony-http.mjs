@@ -27,13 +27,56 @@ try{
   const o={id:'o-'+id,clientId:c.id,manager:id,logistic:'',status:'draft',items:[],comment:'',reason:'',contact:'none',due:'',round:0,extra:false,createdAt:c.createdAt,updatedAt:c.createdAt,version:1};
   db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(o.id,c.id,JSON.stringify(o));
  }
- server=spawn(process.execPath,['--import',resolve('tests/fixtures/redemption-clock.mjs'),resolve('.next/standalone/server.js')],{env:{...process.env,CRM_PHONE_STAFF_ENABLED:'1',CRM_PHONE_RESULT_KEY:pbxKey,CRM_PHONE_RECORDINGS_DIR:join(dir,'recordings'),CRM_PHONE_USER:'pilot-test',CRM_PHONE_PASSWORD:'fixture-secret',CRM_PHONE_TEST_NUMBER:'79990000001',CRM_PHONE_CALLER_ID:'79000000000',CRM_PHONE_EMPLOYEE:'admin',CRM_RUNTIME:'miran',CRM_ORIGIN:origin,CRM_DATABASE_PATH:join(dir,'test.sqlite'),HOSTNAME:'127.0.0.1',PORT:port},stdio:['ignore','pipe','pipe','ipc']});
+ const skConfigPath=join(dir,'sk-widget.json');
+ writeFileSync(skConfigPath,JSON.stringify({origin:'https://phone.crm.test',cardCalls:true,cardUsers:{one:'101',two:'102'}}));
+ server=spawn(process.execPath,['--import',resolve('tests/fixtures/redemption-clock.mjs'),resolve('.next/standalone/server.js')],{env:{...process.env,CRM_SK_WIDGET_CONFIG_PATH:skConfigPath,CRM_PHONE_STAFF_ENABLED:'1',CRM_PHONE_RESULT_KEY:pbxKey,CRM_PHONE_RECORDINGS_DIR:join(dir,'recordings'),CRM_PHONE_USER:'pilot-test',CRM_PHONE_PASSWORD:'fixture-secret',CRM_PHONE_TEST_NUMBER:'79990000001',CRM_PHONE_CALLER_ID:'79000000000',CRM_PHONE_EMPLOYEE:'admin',CRM_RUNTIME:'miran',CRM_ORIGIN:origin,CRM_DATABASE_PATH:join(dir,'test.sqlite'),HOSTNAME:'127.0.0.1',PORT:port},stdio:['ignore','pipe','pipe','ipc']});
  server.stdout.on('data',x=>logs+=x);server.stderr.on('data',x=>logs+=x);
  let ready=false;for(let i=0;i<100;i++){try{await fetch(base+'/login');ready=true;break;}catch{await new Promise(r=>setTimeout(r,100));}}
  assert.ok(ready,'Server failed to start');
  async function call(path,{cookie,body,headers={},method}={}){const r=await fetch(base+path,{method:method||(body?'POST':'GET'),redirect:'manual',headers:{...(cookie?{cookie}:{}),...(body?{'Content-Type':'application/json',Origin:origin}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})});const text=await r.text();let data;try{data=JSON.parse(text);}catch{}return {status:r.status,data,headers:r.headers,text};}
  async function login(name,pw=password){return call('/api/auth/login',{body:{login:name,password:pw}});}
  const cookies={};for(const {id} of staff){const r=await login(id);assert.equal(r.status,200,r.text);cookies[id]=r.headers.get('set-cookie').split(';')[0];}
+
+ const phoneStatus=await call('/api/telephony',{cookie:cookies.one});
+ assert.equal(phoneStatus.status,200);
+ assert.ok(!('skWidget' in phoneStatus.data));
+ // A stale tab must never fall back to placing a call through the regular PBX.
+ const removedDial=await call('/api/telephony',{cookie:cookies.one,body:{mode:'client',clientId:'c-one',action:'skWidgetDial'}});
+ assert.equal(removedDial.status,400);
+ assert.equal((await call('/api/telephony?mode=client&clientId=c-one&incoming800Id=old',{cookie:cookies.one})).status,410);
+ assert.deepEqual(phoneStatus.data.skCardWidget,{origin:'https://phone.crm.test',skUserId:'101'});
+ const startCard=(cookie,body)=>call('/api/telephony',{cookie,body:{action:'skCardDial',attemptId:crypto.randomUUID(),...body}});
+ for(const [actor,target,expectedClient,expectedOrder,number] of [
+  ['one',{mode:'order',orderId:'o-one'},'c-one','o-one','+79990000001'],
+  ['two',{mode:'client',clientId:'c-two'},'c-two',null,'+79990000002'],
+ ]){
+  const cookie=cookies[actor],skUserId=actor==='one'?'101':'102';
+  const choices=await call('/api/telephony?'+new URLSearchParams(target),{cookie});
+  assert.equal(choices.status,200,choices.text);
+  assert.equal(choices.data.phones[0].label,'Основной');
+  assert.ok(!choices.text.includes(number.slice(1)));
+  const body={...target,skUserId,phoneKey:choices.data.phones[0].key};
+  assert.equal((await startCard(cookie,{...body,mode:'incoming',incomingId:'old'})).status,400);
+  assert.equal((await startCard(cookie,{...body,incoming800Id:'old'})).status,400);
+  assert.equal((await startCard(cookie,{...body,skUserId:'999'})).status,403);
+  assert.equal((await startCard(cookie,{...body,phoneKey:'stale'})).status,409);
+  if(target.mode==='order'){
+   assert.equal((await startCard(cookie,{...body,orderId:'o-two'})).status,403);
+   body.clientId='c-two'; // The order relationship determines the recipient.
+  }
+  const attempt=await startCard(cookie,{...body,number:'+79990000999'});
+  assert.equal(attempt.status,200,attempt.text);
+  assert.equal(attempt.data.number,number);
+  const {id}=attempt.data;
+  assert.equal((await startCard(cookie,body)).status,409);
+  for(const event of ['connected','answered-end']){
+   assert.equal((await call('/api/telephony',{method:'PATCH',cookie,body:{action:'skCardStatus',id,event}})).status,200);
+  }
+  const row=db.prepare('SELECT client_id,order_id,actor_id,status FROM phone_calls WHERE id=?').get(id);
+  assert.deepEqual({...row},{client_id:expectedClient,order_id:expectedOrder,actor_id:actor,status:'completed'});
+  db.prepare('DELETE FROM sk_widget_calls WHERE call_id=?').run(id);
+  db.prepare('DELETE FROM phone_calls WHERE id=?').run(id);
+ }
 
  assert.equal((await call('/api/phone-replacement')).status,401);
  assert.equal((await call('/api/phone-replacement',{cookie:cookies.one})).status,403);

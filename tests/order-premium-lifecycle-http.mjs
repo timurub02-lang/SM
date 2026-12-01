@@ -54,7 +54,9 @@ try{
  const period='2026-10-2';
  for(const id of ['head','head2'])db.prepare("UPDATE employees SET data=json_set(data,'$.leaderPremium',json(?)) WHERE id=?").run(JSON.stringify({model:'salary_bonus',fixedPerPeriod:100,links:[]}),id);
  for(const id of ['o-one','o-two'])db.prepare("UPDATE orders SET data=json_set(data,'$.status','redeemed','$.delivery','russian_post','$.paymentReceivedAt','2026-10-25T10:00:00Z','$.paymentReceivedAmount',1000) WHERE id=?").run(id);
- const initial={revision:'initial',initialPeriod:period,activePeriod:period,historyReconciled:true,periods:{[period]:{status:'open',signatures:{}}}};
+ const history={source:'verified.xlsx',sha256:'a'.repeat(64),orders:[{externalId:'already-paid',period:'2026-09-1'}]};
+ db.prepare('INSERT INTO settings(id,data) VALUES(?,?)').run('premium-paid-history',JSON.stringify(history));
+ const initial={revision:'initial',initialPeriod:period,activePeriod:period,historyReconciled:false,periods:{[period]:{status:'open',signatures:{}}}};
  db.prepare('INSERT INTO settings(id,data) VALUES(?,?)').run('premium-ledger',JSON.stringify(initial));
  const draft={salary:0,vacation:0,official:0,debt:12.34,penalty:0,extra:0,sz:false,firstHalfBonus:null,revision:'debt'};
  db.prepare('INSERT INTO settings(id,data) VALUES(?,?)').run('premium-draft:'+period+':one',JSON.stringify({...draft,debt:0,official:10}));
@@ -78,14 +80,16 @@ try{
  assert.equal((await act('one','freeze')).status,403);
  assert.equal((await act('head','freeze')).status,403);
  assert.equal((await act('admin','freeze')).status,400);
+ db.prepare("UPDATE orders SET data=json_set(data,'$.legacyLv',json(?)) WHERE id='o-one'").run(JSON.stringify({orderId:'legacy-one'}));
  assert.equal((await act('head','sign')).status,200);
+ for(const who of ['head','admin']){const signed=await call('/api/premium?period='+period,{cookie:cookies[who]});assert.equal(signed.status,200,signed.text);assert(signed.data.lifecycle.signedIds.includes('head'),'Signature visible to '+who);}
  assert.equal((await act('admin','pay')).status,400);
  const blockedEdit=await call('/api/premium?period='+period,{cookie:cookies.admin,body:{employeeId:'one',employeeVersion:1,revision:'',adjustment:{salary:0,vacation:0,official:0,debt:0,penalty:0,extra:0,sz:false,firstHalfBonus:null}}});
  assert.equal(blockedEdit.status,409,blockedEdit.text);
  assert.equal((await act('one','sign')).status,403);
  assert.equal((await act('head','pay')).status,403);
  assert.equal((await act('head','sign','stale')).status,409);
- const late={...JSON.parse(db.prepare("SELECT data FROM orders WHERE id='o-one'").get().data),id:'late',paymentReceivedAt:'2026-10-25T12:00:00Z'};
+ const late={...JSON.parse(db.prepare("SELECT data FROM orders WHERE id='o-one'").get().data),id:'late',legacyLv:undefined,paymentReceivedAt:'2026-10-25T12:00:00Z'};
  db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(late.id,late.clientId,JSON.stringify(late));
  assert.equal((await stages()).late,undefined);
  assert.equal((await act('head','sign')).status,200);

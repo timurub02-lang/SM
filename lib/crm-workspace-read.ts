@@ -1,3 +1,4 @@
+import {managesWorkDepartment} from './head-vacation.ts';
 import {canReviewOrders} from './order-review-access.ts';
 import {readPaidHistory} from './premium-paid-history.ts';
 import {preparedModelsEnabled} from './crm-read-model.ts';
@@ -15,7 +16,7 @@ import {applyPremiumStages,nextPremiumPreview,ledgerKey,type PremiumLedger} from
 export const splitWorkspaceEnabled=(employee?:Employee)=>process.env.CRM_SPLIT_READS==='1'&&!!employee&&!canReviewOrders(employee)&&['operator','department_head'].includes(employee.role);
 const decode=(row:{data:string;version:number})=>({...JSON.parse(row.data),version:row.version});
 // These fields are needed only by the independently loaded card, never by list selectors.
-const orderProjection="json_remove(o.data,'$.operatorComments','$.comment','$.logisticComment','$.waybillComment')";
+const orderProjection="json_remove(o.data,'$.operatorComments','$.comment','$.waybillComment')";
 const clientProjection="json_remove(data,'$.legacyOrderHistory','$.importFields')";
 const orderQuery=(where:string,projection=true)=>snapshotOrdersQuery.replace('o.data',projection?orderProjection+' AS data':'o.data').replace(' ORDER BY o.id DESC',` WHERE ${where} ORDER BY o.id DESC`);
 // Evaluate current rights only for the selected page/card. Expanding a whole department
@@ -31,7 +32,7 @@ async function workspaceScope(d:ActivityDb,e:Employee){
  if(!['operator','department_head'].includes(e.role))throw Error('Рабочая область недоступна');
  await initCrmReadIndexes(d);await initIncoming(d);
  const staff:Employee[]=(await d.prepare('SELECT data,version FROM employees ORDER BY id').all()).results.map(decode);
- const owners=e.role==='operator'?[e.id]:staff.filter(x=>x.role==='operator'&&!!e.department&&x.department===e.department).map(x=>x.id);
+ const owners=e.role==='operator'?[e.id]:staff.filter(x=>x.role==='operator'&&managesWorkDepartment(e,x.department,staff)).map(x=>x.id);
  const shared:string[]=e.role==='department_head'?(await d.prepare('SELECT DISTINCT client_id FROM incoming_calls WHERE shared_queue=1 AND spam=0 AND closed_at IS NULL AND client_id IS NOT NULL').all()).results.map((r:{client_id:string})=>r.client_id):[];
  const args=[JSON.stringify(owners),JSON.stringify(shared)];
  // UNION lets SQLite use the manager and client indexes before decoding any order JSON.
@@ -49,7 +50,7 @@ async function premiumStages(d:ActivityDb,state:State){
  const ledger:PremiumLedger|null=row?JSON.parse(row.data):null;
  // Membership uses external IDs across departments; keep the existing financial rule intact.
  // shortcut: global redeemed-order metadata remains until the premium read model replaces this calculation.
- const fields=['id','manager','status','testOnly','priorPremiumPaid','legacyLv','importedPayment','delivery','paymentReceivedAt','paymentReceipt','paymentReceivedAmount','cdekRemittances','cdekHistoryRecovery'];
+ const fields=['id','manager','premiumManager','status','testOnly','priorPremiumPaid','legacyLv','importedPayment','delivery','paymentReceivedAt','paymentReceipt','paymentReceivedAmount','cdekRemittances','cdekHistoryRecovery'];
  const premium:Order[]=ledger?(await d.prepare(`SELECT json_object(${fields.map(key=>`'${key}',json_extract(data,'$.${key}')`).join(',')}) AS data FROM orders WHERE json_extract(data,'$.status')='redeemed' ORDER BY id DESC`).all()).results.map((r:{data:string})=>JSON.parse(r.data)):state.orders;
  const preview=nextPremiumPreview(ledger,premium,state.employees);
  const stages=new Map(applyPremiumStages(ledger,[...premium,...state.orders.filter(o=>o.status!=='redeemed')],state.employees,await readPaidHistory(d)).map(o=>[o.id,o.premiumStage]));

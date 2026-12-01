@@ -1,9 +1,12 @@
 'use client';
+import {useDepartments} from './department-directory';
 import {OperatorSelect} from './operator-select';
 import {useState} from 'react';
-import {clientSheet,money,departments as departmentNames,type Client} from '@/lib/crm';
+import {clientSheet,money,type Client} from '@/lib/crm';
 type Operator={id:string;name:string;login:string;department:string;baseAccess:string};
 export function ReleasedClients({base,rows,operators,actorId,onOpen,onDone}:{base:'M'|'J';rows:{client:Client;readyDate:string;stats:{purchases:number;purchaseAmount:number;returns:number}}[];operators:Operator[];actorId:string;onOpen:(c:Client)=>void;onDone:()=>void}){
+ const departmentNames=useDepartments();
+
  const [selected,setSelected]=useState<string[]>([]),[department,setDepartment]=useState(''),[operator,setOperator]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const available=operators.filter(o=>!o.baseAccess||o.baseAccess==='both'||o.baseAccess===base),departments=[...new Set(available.map(o=>o.department))].sort();
  const clients=rows.filter(r=>selected.includes(r.client.id));

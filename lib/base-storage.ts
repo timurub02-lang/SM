@@ -1,8 +1,10 @@
+import {initOperatorReleaseHistory} from './operator-release-history.ts';
 import {initBaseMovements} from './base-movements.ts';
 import type {ActivityDb as Db} from './activity-store.ts';
 export const workingClientsQuery="SELECT data,version FROM clients WHERE id IN (SELECT id FROM clients WHERE COALESCE(json_extract(data,'$.owner'),'')<>'' UNION SELECT client_id FROM orders UNION SELECT ?) ORDER BY id";
 export async function initBaseStorage(d:Db){
  await initBaseMovements(d);
+ await initOperatorReleaseHistory(d);
  await d.prepare("CREATE INDEX IF NOT EXISTS idx_clients_owned ON clients(id) WHERE COALESCE(json_extract(data,'$.owner'),'')<>''").run();
  await d.prepare('CREATE TABLE IF NOT EXISTS client_phone_index(phone TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE)').run();
  // The update trigger removes by client_id; backfill otherwise scans the growing table for every client.

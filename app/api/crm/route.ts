@@ -1,3 +1,4 @@
+import {managesWorkDepartment,coversHead} from '@/lib/head-vacation';
 import {canReviewOrders,reviewRole} from '@/lib/order-review-access';
 import {needsHandoffReview,confirmByHead,canHeadRequestEdit} from '@/lib/head-confirmation';
 import {orderFormSchema,primaryOrderFormChange} from '@/lib/order-form-save';
@@ -29,7 +30,7 @@ import {nextOrderId} from '@/lib/order-number';
 import {initCrmReadIndexes} from '@/lib/crm-read-indexes';
 import {filteredClientList} from '@/lib/crm-client-list';
 import {maintenanceHealthy} from '@/lib/crm-maintenance';
-import {filteredOrderList,orderListViews,orderSortKeys} from '@/lib/crm-order-list';
+import {filteredOrderList,orderListViews,orderSortKeys,searchResultTabs} from '@/lib/crm-order-list';
 import {cachedCrmState} from '@/lib/crm-state-cache';
 import {crmSnapshotResponse} from '@/lib/crm-snapshot-response';
 import {compactCrmState} from '@/lib/compact-crm-state';
@@ -84,6 +85,8 @@ import {cleanImportedAddress} from "@/lib/dadata";
 import {addressPartsSchema,orderAddressWarnings} from "@/lib/address";
 import {db} from "@/lib/db";
 import {getChatGPTUser} from "@/app/chatgpt-auth";
+import {departmentDirectory} from '@/lib/department-store';
+import {departments as builtinDepartments} from '@/lib/department-directory';
 import {canReturnFromPacking,canOperatorAmendMissed,canOperatorReachClient,markClientWaiting,deliveryChangedAfterHandoff,deliveryLabels,cdekReviewOnDeliveryChange,clientAssignment,draftDeadline,confirmationDeadline,reworkDeadlineFrom,validateReworkCall,hasActiveOrder,employeeForManager,canLogisticEditBasket,canLogisticEditOrder,canAdminEditReturnedCdekOrder,orderEditingLocked,clientAddressFromOrder,deliverySchema,applyRetention,sourceSheet,clientSheet,seed,orderDatesForTransition,clientSchema,itemsSchemaFor,employeeSchema,validateTransition,roles,type State,type Client,type Order,type Employee,type Event,type Status} from "@/lib/crm";
 import {z} from "zod";
 export const dynamic="force-dynamic";
@@ -144,7 +147,7 @@ async function responseState(user:Awaited<ReturnType<typeof identity>>,fanout=fa
  const clientReminders=await personalClientReminders(db(),state,user.employee);
  if(list==='tasks'){await initReminders();return {...visible,incoming,tasks:[...clientReminderTasks(clientReminders,state),...(user.employee.role==='admin'?await adminNotificationTasks(db()):[]),...employeeTasks(state,user.employee),...incoming.filter(i=>!i.closedAt&&!i.spam).map(i=>({kind:'incoming' as const,id:'task:incoming:'+i.id,incomingId:i.id,clientId:i.clientId,title:!i.clientId?'Неизвестный клиент перезвонил':'Клиент перезвонил — свяжитесь с ним',text:i.clientName+' · '+i.assigneeName,at:i.at}))],reminders:await employeeReminders(state,user.employee)};}
  if(list==='mine')return {...visible,clientReminders,clientWork:await readClientWork(db(),user.employee)};
- const incomingOperators=['admin','department_head'].includes(user.employee.role)?state.employees.filter(e=>e.role==='operator').map(({id,name,department,login})=>({id,name,department,login})):[];
+ const incomingOperators=['admin','department_head'].includes(user.employee.role)?state.employees.filter(e=>e.role==='operator').map(({id,name,alias,department,login})=>({id,name,alias,department,login})):[];
  return {...visible,redemptionResults:await readRedemptionSummaries(db(),visible.orders.map(o=>o.id)),redemptionStatuses:(await redemptionConfig(db())).statuses,incoming,incomingOperators,clientReminders,clientWork:await readClientWork(db(),user.employee),...(includeTasks?{tasks:[...clientReminderTasks(clientReminders,state),...(user.employee.role==='admin'?await adminNotificationTasks(db()):[]),...employeeTasks(state,user.employee),...incoming.filter(i=>!i.closedAt&&!i.spam).map(i=>({kind:'incoming' as const,id:'task:incoming:'+i.id,incomingId:i.id,clientId:i.clientId,title:!i.clientId?'Неизвестный клиент перезвонил':'Клиент перезвонил — свяжитесь с ним',text:i.clientName+' · '+i.assigneeName,at:i.at}))],reminders:await employeeReminders(state,user.employee)}:{}),currentEmployeeId:user.employee.id,personalAuth:true};
 }
 const listSchema=z.object({manualSort:z.enum(['0','1']).default('0'),clientSort:z.enum(['default','name','amount','release']).default('default'),sort:z.enum(orderSortKeys).default('stageDate'),direction:z.enum(['asc','desc']).default('desc'),list:z.enum(['orders','mine']),view:z.enum(['mine',...orderListViews]),filter:z.string().max(80).default('all'),query:z.string().max(150).default(''),next:z.enum(['0','1']).default('0'),timeZone:z.string().max(100).default('Europe/Moscow').refine(value=>{try{new Intl.DateTimeFormat('en',{timeZone:value});return true;}catch{return false;}}),clientWorkFilter:z.enum(['all','needed','planned','done']).default('all'),page:z.coerce.number().int().min(0).max(100000).default(0)});
@@ -205,7 +208,7 @@ async function handleGET(request:Request){
    }
    if(scoped&&preparedModelsEnabled()&&(['accrued','premium_paid'].includes(q.filter)||q.next==='1')&&(!state.financialReadModel||['pending','error'].includes(state.financialReadModel.status)))return Response.json({error:'Финансовые расчёты готовятся. Повторите загрузку.',readModel:state.financialReadModel},{status:503});
    const all=filteredOrderList(state,user.employee,{...q,manualSort:q.manualSort==='1',showNextPremium:q.next==='1'},responseStartedAt),page=Math.min(q.page,Math.max(0,Math.ceil(all.length/50)-1)),selected=all.slice(page*50,(page+1)*50),rows=scoped?await hydrateWorkspaceOrders(db(),state,selected,user.employee):selected,ids=new Set(rows.map(o=>o.clientId));
-   const response=await conditionalJson(request,{rows,clients:compactCrmState(state).clients.filter(c=>ids.has(c.id)),total:all.length,page,...(scoped?{financialReadModel:state.financialReadModel,employees:state.employees.map(({id,name,login})=>({id,name,login}))}:{})});
+   const response=await conditionalJson(request,{rows,...(q.query.trim()?{searchTabs:searchResultTabs(all,q.view,responseStartedAt,state.settings.orderPolicy)}:{}),clients:compactCrmState(state).clients.filter(c=>ids.has(c.id)),total:all.length,page,...(scoped?{financialReadModel:state.financialReadModel,employees:state.employees.map(({id,name,login})=>({id,name,login}))}:{})});
    if(scoped)response.headers.set('X-CRM-Cache-Until',String(orderListNextChange(state,responseStartedAt)));
    return timing.finish(response);
   }
@@ -265,7 +268,7 @@ async function handlePOST(request:Request){
  const applyFormCost=(next:Order)=>{const cost=form?.find(c=>c.action==='saveManualDeliveryCost');if(cost?.action==='saveManualDeliveryCost'){if(!canManageDelivery(employee!.role,next.status)||!['moscow_courier','russian_post'].includes(next.delivery||'')||next.courier)throw Error('Стоимость доставки недоступна для выбранного способа или этапа');next.manualDeliveryCost=cost.amount;if(next.deliveryReset){next.deliveryReset.calculation=false;if(!next.deliveryReset.waybill)delete next.deliveryReset;}return p.action==='saveManualDeliveryCost'?'':' · Стоимость доставки: '+cost.amount+' ₽';}return '';};
  const ev=(clientId:string,orderId:string,text:string):Event=>({id:id("EV-"),clientId,orderId,at:now,...journalAuthor(actor,employee?.id),text});
  const eventSQL=(e:Event)=>d.prepare("INSERT INTO events(id,client_id,order_id,at,data) VALUES(?,?,?,?,?)").bind(e.id,e.clientId,e.orderId,e.at,json(e));
- const ownerValid=(owner:string)=>{if(owner&&!s.employees.some(e=>e.id===owner&&e.role==="operator"))throw new Error("Выберите оператора");};
+ const ownerValid=(owner:string)=>{if(owner&&!s.employees.some(e=>e.id===owner&&e.role==="operator"&&!e.dismissedAt))throw new Error("Выберите оператора");};
  const assignedUntil=()=>"";
  await saveReminders(s,undefined,scopedMutation?s.clients[0]?.id:undefined);
  if(p.action==="saveClientWork"){
@@ -407,7 +410,7 @@ async function handlePOST(request:Request){
  }else if(p.action==="createClient"){
   if(!employee||!["admin","department_head"].includes(employee.role))throw Error("Добавлять клиентов могут только администратор и руководитель отдела");
   const data=clientSchema.parse(p.client);ownerValid(data.owner);const baseType=z.enum(baseTypes).prefault("M").parse(p.baseType);
-  if(employee.role==="department_head"&&data.owner&&!s.employees.some(e=>e.id===data.owner&&e.role==="operator"&&!!employee.department&&e.department===employee.department))throw Error("Выберите оператора своего отдела");
+  if(employee.role==="department_head"&&data.owner&&!s.employees.some(e=>e.id===data.owner&&e.role==="operator"&&managesWorkDepartment(employee,e.department,s.employees)))throw Error("Выберите оператора своего отдела");
   const duplicateRow=await d.prepare("SELECT c.data,c.version FROM clients c JOIN client_phone_index p ON p.client_id=c.id WHERE p.phone=?").bind(normalizedPhone(data.phone)).first<{data:string;version:number}>();const duplicate:Client|undefined=duplicateRow?{...JSON.parse(duplicateRow.data),version:duplicateRow.version}:undefined;
   if(duplicate?.owner)throw Error("Клиент уже существует и закреплён за "+(s.employees.find(e=>e.id===duplicate.owner)?.login||duplicate.owner));
   if(duplicate&&["ЧС","ПВ"].includes(clientSheet(duplicate)))throw Error("Клиент находится на листе "+clientSheet(duplicate)+" и не участвует в раздаче");
@@ -433,7 +436,7 @@ async function handlePOST(request:Request){
   const result=await d.batch([d.prepare("UPDATE clients SET phone=?,data=?,version=version+1 WHERE id=? AND version=?").bind(next.phone,json(next),c.id,p.version),d.prepare("INSERT INTO events(id,client_id,order_id,at,data) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM clients WHERE id=? AND json_extract(data,'$._mutation')=?)").bind(e.id,e.clientId,e.orderId,e.at,json(e),c.id,mutation)]);
   if(!result[0].meta.changes)throw Error("Карточка уже изменена. Обновите страницу");
  }else if(p.action==="updateClient"){
-  const c=s.clients.find(c=>c.id===p.id);if(!c)throw new Error("Клиент не найден");const data=clientSchema.parse(user.employee&&["operator","department_head"].includes(employee!.role)?{...p.client,phone:c.phone}:p.client);if(employee?.role==="operator")data.owner=c.owner;ownerValid(data.owner);if(employee?.role==="department_head"&&data.owner&&!s.employees.some(e=>e.id===data.owner&&e.role==="operator"&&!!employee.department&&e.department===employee.department))throw Error("Выберите оператора своего отдела");const mutation=id("M-");
+  const c=s.clients.find(c=>c.id===p.id);if(!c)throw new Error("Клиент не найден");const data=clientSchema.parse(user.employee&&["operator","department_head"].includes(employee!.role)?{...p.client,phone:c.phone}:p.client);if(employee?.role==="operator")data.owner=c.owner;if(data.owner!==c.owner)ownerValid(data.owner);if(employee?.role==="department_head"&&data.owner&&!s.employees.some(e=>e.id===data.owner&&e.role==="operator"&&managesWorkDepartment(employee,e.department,s.employees)))throw Error("Выберите оператора своего отдела");const mutation=id("M-");
   const firstSheet=s.clients.map(c=>sourceSheet(c.source)).find(x=>x&&x!=="К")||"Т1";
   const next={...c,...data,...clientAssignment(c,data.owner,now,firstSheet),addressReview:data.address===c.address?c.addressReview:false,_mutation:mutation};
   if(p.client.sheet!==undefined){const saved=await d.prepare("SELECT data FROM settings WHERE id='base-settings'").first<{data:string}>();const config=baseSettingsSchema.parse(saved?JSON.parse(saved.data).config:initialBaseSettings());Object.assign(next,changeClientSheet(c,next,p.client.sheet,employee?.role||'',config[c.baseType||'M'].sheets.map(s=>s.name),now));}
@@ -447,7 +450,7 @@ async function handlePOST(request:Request){
   if(p.action==="requestOrder"){
    const manager=s.employees.find(e=>e.id===c.owner&&e.role==="operator");
    if(!manager?.department)throw Error("Назначьте клиенту оператора с указанным отделом");
-   if(employee.role==="operator"&&employee.id!==manager.id||employee.role==="department_head"&&employee.department!==manager.department)throw Error("Клиент другого оператора или отдела");
+   if(employee.role==="operator"&&employee.id!==manager.id||employee.role==="department_head"&&!managesWorkDepartment(employee,manager.department,s.employees))throw Error("Клиент другого оператора или отдела");
    if(!["operator","department_head","admin","logistic","chief_logistic","redemption"].includes(employee.role))throw Error("Нет доступа");
    if(!hasActiveOrder(s.orders,c.id))throw Error("Запрос не нужен — активных заказов нет");
    if(request&&["pending","approved"].includes(request.status))throw Error("Запрос уже отправлен или одобрен");
@@ -455,7 +458,7 @@ async function handlePOST(request:Request){
    message="Запрос отправлен руководителю отдела";
   }else{
    if(!request||request.status!=="pending"||request.id!==p.requestId)throw Error("Запрос уже обработан");
-   if(employee.role!=="admin"&&(employee.role!=="department_head"||!employee.department||employee.department!==request.department))throw Error("Запрос доступен руководителю этого отдела");
+   if(employee.role!=="admin"&&(employee.role!=="department_head"||!employee.department||!managesWorkDepartment(employee,request.department,s.employees)))throw Error("Запрос доступен руководителю этого отдела");
    request={...request,status:z.enum(["approved","rejected"]).parse(p.decision),decidedAt:now,decidedBy:employee.id};message=request.status==="approved"?"Повторный заказ разрешён":"Запрос отклонён";
   }
   const decision=orderDecisionReminder({...c,orderRequest:request},s.employees);
@@ -467,8 +470,9 @@ async function handlePOST(request:Request){
   const c=s.clients.find(c=>c.id===p.clientId);if(!c)throw new Error("Выберите клиента");
   const sourceIncoming=p.incomingId&&employee?await incomingForAction(d,z.string().min(1).max(100).parse(p.incomingId),employee,s.employees,c.id):undefined;
   if(sourceIncoming&&hasActiveOrder(s.orders,c.id))throw Error('У клиента уже есть действующий заказ');
+  if(!sourceIncoming&&employee&&['operator','department_head'].includes(employee.role)&&Date.parse(c.assignedUntil||'')<=Date.parse(now)&&c.permanentOwner!==c.owner&&!hasActiveOrder(s.orders,c.id)&&!s.orders.some(o=>o.clientId===c.id&&o.zvd))throw Error('Срок закрепления клиента истёк');
   if(!sourceIncoming&&employee?.role==="operator"&&c.owner!==employee.id)throw Error("Можно оформить заказ только своему клиенту");
-  if(!sourceIncoming&&employee?.role==="department_head"&&!s.employees.some(e=>e.id===c.owner&&e.role==="operator"&&!!employee.department&&e.department===employee.department))throw Error("Клиент другого отдела");
+  if(!sourceIncoming&&employee?.role==="department_head"&&!s.employees.some(e=>e.id===c.owner&&e.role==="operator"&&managesWorkDepartment(employee,e.department,s.employees)))throw Error("Клиент другого отдела");
   const approved=c.orderRequest?.status==="approved"&&c.orderRequest.manager===c.owner&&(c.orderRequest.actorId===employee?.id||employee?.role==="admin");
   if(hasActiveOrder(s.orders,c.id)&&!approved)throw Error("У клиента уже есть активный заказ. Запросите разрешение руководителя отдела");
   const items=itemsSchemaFor(employee?.role==='admin').parse(p.items);validateManualOrderAmount(items);const comment=z.string().max(3000).parse(p.comment||"");
@@ -733,7 +737,7 @@ async function handlePOST(request:Request){
     next.confirmationRequest={at,by:employee.id};
    }
    if(isLogistic(employee?.role))next.logistic=employee.id;
-   const labels=await import("@/lib/crm");text=`${o.zvd?"ЗВД снят · ":""}${labels.statuses[o.status]} → ${labels.statuses[to]}${returnKind?" · "+(returnKind==="refusal"?"Отработать отказ клиента":"Уточнить данные / связаться с клиентом"):""}${reason?" · "+reason:""}`;
+   const labels=await import("@/lib/crm");text=`${o.zvd?"ЗВД снят · ":""}${labels.statuses[o.status]} → ${labels.statuses[to]}${returnKind?" · "+(returnKind==="refusal"?"Отработать отказ клиента":returnKind==="delivery"?"Согласовать смену доставки с клиентом":"Уточнить данные / связаться с клиентом"):""}${reason?" · "+reason:""}`;
    if(courierRecalledAtWarehouse(o)&&['rework','packing'].includes(to))text+=' · После пересборки · посылка на складе';
    if(to==='shipping'&&o.delivery==='moscow_courier')text="Передан курьеру · ожидает приёма посылки · заказ остаётся Принят";
    if(next.incompleteNameExplanation?.at===now)text+=' · ФИО неполное («'+c.name+'»): '+next.incompleteNameExplanation.text;
@@ -848,10 +852,11 @@ async function handlePOST(request:Request){
  }else if(p.action==="deleteEmployee"){
   if(s.orders.some(o=>o.courier?.id===p.id&&courierOutstanding(o)))throw Error('Сначала примите у курьера все деньги и возвраты');
   const plan=removalPlan(s,employee,p.id,p.version,p.mode,p.targetId);
+  const archive=plan.employee.role==='operator';
   await initCash();
   const cash=await d.prepare("SELECT COALESCE((SELECT balance FROM cash_balances WHERE employee=?),0) AS balance,EXISTS(SELECT 1 FROM cash_operations WHERE (sender=? OR recipient=?) AND kind='transfer' AND accepted_at IS NULL) AS pending").bind(p.id,p.id,p.id).first<{balance:number;pending:number}>();
-  if(cash&&(cash.balance!==0||cash.pending))throw Error('Перед удалением сотрудника обнулите кассу и завершите ожидающие переводы');
-  if(!(await d.prepare('SELECT '+settledPayrollGuard+' AS settled').bind(p.id,p.id).first<{settled:number}>())?.settled)throw Error('Сотрудник участвует в невыплаченной ведомости. Сначала завершите расчёт; доступ к CRM можно отключить без удаления');
+  if(!archive&&cash&&(cash.balance!==0||cash.pending))throw Error('Перед удалением сотрудника обнулите кассу и завершите ожидающие переводы');
+  if(!archive&&!(await d.prepare('SELECT '+settledPayrollGuard+' AS settled').bind(p.id,p.id).first<{settled:number}>())?.settled)throw Error('Сотрудник участвует в невыплаченной ведомости. Сначала завершите расчёт; доступ к CRM можно отключить без удаления');
 
   if(personalAuth())await ensureAuth();
   const key="deleted-employee-"+plan.employee.id,mutation=crypto.randomUUID();
@@ -859,23 +864,45 @@ async function handlePOST(request:Request){
   const snapshot=(rows:{id:string;version:number}[])=>json([...rows].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0).map(x=>[x.id,x.version]));
   const guard="EXISTS(SELECT 1 FROM settings WHERE id=? AND json_extract(data,'$.mutation')=?)";
   const args=[key,mutation];
-  const summary=`Удалён сотрудник ${plan.employee.name} (${plan.employee.login}). `+(plan.target?`Клиенты и заказы переданы ${plan.target.name} (${plan.target.login})`:'Клиенты освобождены, заказы сохранены без оператора');
-  const statements=[d.prepare("INSERT INTO settings(id,data) SELECT ?,? WHERE (SELECT json_group_array(json_array(id,version)) FROM (SELECT id,version FROM employees ORDER BY id))=? AND (SELECT json_group_array(json_array(id,version)) FROM (SELECT id,version FROM clients ORDER BY id))=? AND (SELECT json_group_array(json_array(id,version)) FROM (SELECT id,version FROM orders ORDER BY id))=? AND "+clearCashGuard+" AND "+settledPayrollGuard).bind(key,json({employee:plan.employee,at:now,actorId:employee!.id,mode:p.mode,targetId:plan.target?.id,mutation}),snapshot(s.employees),snapshot(s.clients),snapshot(s.orders),p.id,p.id,p.id,p.id,p.id)];
+  const summary=`${archive?'Уволен':'Удалён'} сотрудник ${plan.employee.name} (${plan.employee.login}). `+(plan.target?`Клиенты и заказы в работе переданы ${plan.target.name} (${plan.target.login})`:archive?'Клиенты без действующих заказов освобождены; остальные будут освобождены после оплаты, отмены или возврата':'Клиенты освобождены, заказы сохранены без оператора')+(archive?'. Заказы для премии оператора и руководителя сохранены':'');
+  const statements=[d.prepare("INSERT INTO settings(id,data) SELECT ?,? WHERE (SELECT json_group_array(json_array(id,version)) FROM (SELECT id,version FROM employees ORDER BY id))=? AND (SELECT json_group_array(json_array(id,version)) FROM (SELECT id,version FROM clients ORDER BY id))=? AND (SELECT json_group_array(json_array(id,version)) FROM (SELECT id,version FROM orders ORDER BY id))=? AND "+(archive?"1=1":clearCashGuard+" AND "+settledPayrollGuard)).bind(key,json({employee:plan.employee,at:now,actorId:employee!.id,mode:p.mode,targetId:plan.target?.id,mutation}),snapshot(s.employees),snapshot(s.clients),snapshot(s.orders),...(archive?[]:[p.id,p.id,p.id,p.id,p.id]))];
   for(const c of plan.clients)statements.push(d.prepare(`UPDATE clients SET data=?,version=version+1 WHERE id=? AND ${guard}`).bind(json(c),c.id,...args));
   for(const o of plan.orders)statements.push(d.prepare(`UPDATE orders SET data=?,version=version+1 WHERE id=? AND ${guard}`).bind(json(o),o.id,...args));
   const history=[ev('','',summary),...plan.clients.map(c=>ev(c.id,'',summary)),...plan.orders.map(o=>ev(o.clientId,o.id,withOrderChanges(summary,s.orders.find(previous=>previous.id===o.id)!,o,s.employees)))];
   for(const e of history)statements.push(d.prepare(`INSERT INTO events(id,client_id,order_id,at,data) SELECT ?,?,?,?,? WHERE ${guard}`).bind(e.id,e.clientId,e.orderId,e.at,json(e),...args));
   if(personalAuth()){
    statements.push(d.prepare(`DELETE FROM auth_sessions WHERE employee_id=? AND ${guard}`).bind(p.id,...args));
-   statements.push(d.prepare(`DELETE FROM auth_accounts WHERE employee_id=? AND ${guard}`).bind(p.id,...args));
+   statements.push(d.prepare(`${archive?"UPDATE auth_accounts SET enabled=0":"DELETE FROM auth_accounts"} WHERE employee_id=? AND ${guard}`).bind(p.id,...args));
   }
-  statements.push(d.prepare(`DELETE FROM employees WHERE id=? AND ${guard}`).bind(p.id,...args));
+  statements.push(archive?d.prepare(`UPDATE employees SET data=?,version=version+1 WHERE id=? AND ${guard}`).bind(json({...plan.employee,dismissedAt:now,dismissedBy:employee!.id,accessEnabled:false}),p.id,...args):d.prepare(`DELETE FROM employees WHERE id=? AND ${guard}`).bind(p.id,...args));
   const result=await d.batch(statements);
   if(!result[0].meta.changes)throw Error('Данные изменились. Обновите страницу и повторите удаление');
   message=summary;
+ }else if(p.action==="headVacation"){
+  const head=s.employees.find(x=>x.id===p.id);
+  if(!employee||!head?.department||head.role!=='department_head')throw Error('Выберите руководителя отдела');
+  let vacation=head.vacation;
+  if(p.operation==='toggle'){
+   if(!vacation||!coversHead(employee,head)||typeof p.enabled!=='boolean')throw Error('Замещение недоступно');
+   vacation={...vacation,enabled:p.enabled};
+  }else{
+   if(employee.role!=='admin'&&employee.id!==head.id)throw Error('Можно оформить только свой отпуск');
+   if(p.operation==='end')vacation=undefined;
+   else if(p.operation==='schedule'){
+    const substitute=s.employees.find(x=>x.id===p.substitute);
+    if(!substitute?.department||substitute.role!=='department_head'||substitute.department===head.department)throw Error('Выберите руководителя другого отдела');
+    const from=z.iso.date().parse(p.from),until=z.iso.date().parse(p.until);
+    if(from>until)throw Error('Окончание отпуска раньше начала');
+    vacation={substitute:substitute.id,department:head.department,substituteDepartment:substitute.department,from,until,enabled:false};
+   }else throw Error('Неизвестное действие');
+  }
+  const result=await d.prepare("UPDATE employees SET data=json_set(data,'$.vacation',json(?)),version=version+1 WHERE id=? AND version=?").bind(json(vacation??null),head.id,p.version).run();
+  if(!result.meta.changes)throw Error('Замещение уже изменилось. Обновите карточку');
  }else if(p.action==="saveEmployee"){
   const existing=s.employees.find(e=>e.id===p.id);
+  if(existing?.dismissedAt)throw Error("Оператор уволен. Финансовые условия изменяются в расчёте премии");
   const data=employeeForManager(employee,{...p.employee,sz:p.employee.sz??existing?.sz??false},existing);
+  if(data.department&&!Object.hasOwn(builtinDepartments,data.department)&&!Object.hasOwn(await departmentDirectory(d),data.department))throw Error('Выберите существующий отдел');
   if(existing?.role==='courier'&&data.role!=='courier'&&s.orders.some(o=>o.courier?.id===existing.id&&courierOutstanding(o)))throw Error('Сначала примите у курьера все деньги и возвраты');
   data.login=data.login.trim();
   if(s.employees.some(e=>e.login.toLowerCase()===data.login.toLowerCase()&&e.id!==p.id))throw Error("Такой логин уже существует");
@@ -894,7 +921,7 @@ async function handlePOST(request:Request){
   const rateLedger=p.employee.leaderRates!==undefined?await d.prepare("SELECT data FROM settings WHERE id='premium-ledger'").first<{data:string}>():null;
   const rateEdit=p.employee.leaderRates!==undefined?editLeaderRates(employee,existing,s.employees,p.employee.leaderRates,rateLedger?JSON.parse(rateLedger.data):null):null;
   if(rateEdit&&data.role!=='department_head')throw Error('Проценты доступны только руководителю');
-  const saved=json({...data,...(existing?.cashDisabled?{cashDisabled:true}:{}),...(existing?.canCreateRedemptionStaff&&data.role==='redemption'?{canCreateRedemptionStaff:true}:{}),...(data.role==='department_head'&&existing?.leaderPremium?{leaderPremium:rateEdit?.terms??existing.leaderPremium}:{}),...(oktell?{oktell}:{}),id:eid,...(!p.id?{version:1}:{})});
+  const saved=json({...data,...(existing?.vacation&&data.role==="department_head"&&existing.department===data.department?{vacation:existing.vacation}:{}),...(existing?.cashDisabled?{cashDisabled:true}:{}),...(existing?.canCreateRedemptionStaff&&data.role==='redemption'?{canCreateRedemptionStaff:true}:{}),...(data.role==='department_head'&&existing?.leaderPremium?{leaderPremium:rateEdit?.terms??existing.leaderPremium}:{}),...(oktell?{oktell}:{}),id:eid,...(!p.id?{version:1}:{})});
   const rateGuard=rateEdit?.changed?(rateLedger?" AND EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger' AND data=?)":" AND NOT EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger')"):'';
   const statements=[p.id?d.prepare("UPDATE employees SET data=?,version=version+1 WHERE id=? AND version=?"+rateGuard).bind(saved,eid,p.version,...(rateEdit?.changed&&rateLedger?[rateLedger.data]:[])):d.prepare("INSERT INTO employees(id,data) VALUES(?,?)").bind(eid,saved)];
   const guard="EXISTS(SELECT 1 FROM employees WHERE id=? AND data=? AND version=?)";

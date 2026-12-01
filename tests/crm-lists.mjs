@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {seed} from '../lib/crm.ts';
-import {filteredOrderList} from '../lib/crm-order-list.ts';
+import {filteredOrderList,searchResultTabs} from '../lib/crm-order-list.ts';
 import {filteredClientList} from '../lib/crm-client-list.ts';
 const state=seed(),now=Date.parse('2026-11-12T00:30:00Z'),at=new Date(now).toISOString();
 const employee={id:'operator',role:'operator',department:'1'};state.employees=[employee];
@@ -102,9 +102,25 @@ assert.deepEqual(filteredOrderList(managerState,{id:'admin',role:'admin'},{...qu
 
 const retentionState=seed();retentionState.employees=[employee];retentionState.orders=[];
 retentionState.clients=['unknown','later','soon','expired','premium','active'].map(id=>({id,name:id,phone:'',city:'',owner:employee.id,createdAt:at,assignedUntil:id==='later'?'2026-12-01T00:00:00Z':id==='soon'?'2026-11-15T00:00:00Z':id==='active'?'2026-11-01T00:00:00Z':''}));
-retentionState.retentionPreview={expired:{expiresAfterPremium:true},premium:{until:'2026-11-16T00:00:00Z'}};
+retentionState.retentionPreview={expired:{expired:true},premium:{until:'2026-11-16T00:00:00Z'}};
 retentionState.orders=[{...order,id:'active-order',clientId:'active',manager:employee.id}];
 const retentionQuery={filter:'all',query:'',clientWorkFilter:'all',clientSort:'release'};
 assert.deepEqual(filteredClientList(retentionState,employee,{...retentionQuery,direction:'asc'},now).map(c=>c.id),['expired','soon','premium','later','active','unknown']);
 assert.deepEqual(filteredClientList(retentionState,employee,{...retentionQuery,direction:'desc'},now).map(c=>c.id),['later','premium','soon','expired','active','unknown']);
 assert.deepEqual(filteredClientList(retentionState,employee,{...retentionQuery,query:'soon'},now).map(c=>c.id),['soon']);
+
+for(const [view,delivery,status] of [['confirm','cdek_courier','confirm'],['post','russian_post','packing'],['moscow','moscow_courier','packing'],['shipping','cdek_courier','packing']]){
+ const fixtures=Array.from({length:65},(_,i)=>({...order,id:'TAB-'+i,status,delivery,contact:'none',packingWaybillAt:at,items:[{name:'Товар',price:i,quantity:1}],logisticComment:String(i)}));
+ const filtered=(sort,direction)=>filteredOrderList({...state,orders:fixtures},employee,{view,filter:'all',sort,direction,manualSort:true,query:'TAB-',showNextPremium:false},now);
+ for(const sort of ['logisticComment','total']){
+  assert.equal(filtered(sort,'asc')[0].id,'TAB-0');
+  assert.equal(filtered(sort,'desc')[0].id,'TAB-64');
+  assert.equal(filtered(sort,'desc')[50].id,'TAB-14');
+ }
+ const tabs=rows=>searchResultTabs(rows,view,now,state.settings.orderPolicy);
+ assert.equal(tabs(fixtures).length,1);
+ if(view!=='confirm'){
+  assert.deepEqual(tabs(fixtures),['waybill']);
+  assert.deepEqual(tabs([...fixtures,{...fixtures[0],packingWaybillAt:undefined}]),['waybill','new']);
+ }
+}

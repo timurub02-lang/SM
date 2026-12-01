@@ -1,3 +1,4 @@
+import {departmentIdSchema} from '@/lib/department-directory';
 import {authenticated} from '@/lib/api-auth';
 import {db} from '@/lib/db';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
@@ -13,7 +14,7 @@ async function get(req:Request){
  const incidents=(await d.prepare('SELECT id,employee_id AS employeeId,started_at AS startedAt,detected_at AS detectedAt,ended_at AS endedAt,reason FROM activity_incidents WHERE employee_id IN (SELECT value FROM json_each(?)) ORDER BY detected_at DESC,id DESC LIMIT 100').bind(JSON.stringify([...allowed])).all()).results;
  return Response.json({rows:result.rows.filter((r:any)=>allowed.has(r.id)),schedules:Object.fromEntries(Object.entries(result.schedules).filter(([id])=>e.role==='admin'||e.department===id)),health:result.health,incidents,now:new Date().toISOString()},{headers:{'Cache-Control':'no-store'}});
 }
-const schedule=z.object({department:z.enum(['1','2','3','4','5']),days:z.array(z.number().int().min(0).max(6)).min(1).max(7),start:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),end:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),breakMinutes:z.number().int().min(0).max(180)}).refine(v=>v.start<v.end,'Окончание смены должно быть позже начала');
+const schedule=z.object({department:departmentIdSchema,days:z.array(z.number().int().min(0).max(6)).min(1).max(7),start:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),end:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),breakMinutes:z.number().int().min(0).max(180)}).refine(v=>v.start<v.end,'Окончание смены должно быть позже начала');
 async function post(req:Request){const e=await actor(req);if(!e||e.role!=='admin')return Response.json({error:'Графики настраивает администратор'},{status:403});try{const p=schedule.parse(await req.json());const {department,...value}=p;const d=db();await d.prepare("INSERT OR IGNORE INTO settings(id,data) VALUES('activity-schedules','{}')").run();await d.prepare("UPDATE settings SET data=json_set(data,?,json(?)) WHERE id='activity-schedules'").bind('$."'+department+'"',JSON.stringify(value)).run();return Response.json({ok:true});}catch{return Response.json({error:'Проверьте график: дни, время начала и окончания, длительность обеда'},{status:400});}}
 export const GET=authenticated(get);
 export const POST=authenticated(post);

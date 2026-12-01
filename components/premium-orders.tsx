@@ -1,4 +1,5 @@
 "use client";
+import {useDepartments} from './department-directory';
 import type {CashPayroll} from '@/lib/premium-cash';
 import {Search} from 'lucide-react';
 import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
@@ -8,17 +9,21 @@ import {PremiumPayroll} from '@/components/premium-payroll';
 import {useEffect,useState,type ReactNode} from 'react';
 import {isCdekOrder} from '@/lib/cdek-remittance';
 import {premiumOrders} from '@/lib/premium-orders';
+import {isEmil} from '@/lib/partner-cash';
 import {premiumPeriods,periodForReceipt,currentPremiumPeriod} from '@/lib/premium-periods';
-import {money,departments,deliveryLabels,type Order,type Employee,type Client} from '@/lib/crm';
+import {money,deliveryLabels,type Order,type Employee,type Client} from '@/lib/crm';
 import {Table,TableHeader,TableBody,TableRow,TableHead,TableCell} from '@/components/ui/table';
 
 const dateLabel=(date:string)=>date.split('-').reverse().join('.');
 export function PremiumOrders({orders,employee,employees,clients,onOpen,onReload,onCashPayroll,fixedDepartment,extraViews}:{extraViews?:{id:string;label:string;content:ReactNode}[];fixedDepartment?:string;onCashPayroll?:(value:CashPayroll|null)=>void;orders:Order[];employee:Employee;employees:Employee[];clients:Client[];onOpen:(id:string)=>void;onReload:()=>Promise<unknown>}){
+ const departments=useDepartments();
+
  const [actionsTarget,setActionsTarget]=useState<HTMLDivElement|null>(null);
  const [view,setView]=useState<string>('calculation');
  const [current]=useState(()=>currentPremiumPeriod(new Date(Date.now()+3*3600000).toISOString().slice(0,10)));
  const [periodId,setPeriodId]=useState(current?.id||'unassigned'),[query,setQuery]=useState(''),[operator,setOperator]=useState(''),[group,setGroup]=useState(fixedDepartment||'all');
  const [activePeriod,setActivePeriod]=useState('');
+ const [deliverySort,setDeliverySort]=useState<1|-1|0>(0);
  const [ledgerPeriods,setLedgerPeriods]=useState<string[]>([]),[ledgerCounts,setLedgerCounts]=useState<Record<string,number>>({});
  const [preparedWarning,setPreparedWarning]=useState('');
  const [periodError,setPeriodError]=useState(''),[periodRetry,setPeriodRetry]=useState(0);
@@ -43,6 +48,7 @@ export function PremiumOrders({orders,employee,employees,clients,onOpen,onReload
  },[employee.id,current?.id,periodRetry,onCashPayroll,fixedDepartment]);
 
  const all=premiumOrders(orders,employee,employees).filter(r=>!fixedDepartment||employees.some(e=>e.id===r.order.manager&&e.department===fixedDepartment)).map(r=>({...r,periodId:r.order.premiumStage?.periodId||r.periodId||periodForReceipt(r.date)?.id||'unassigned'})).filter(r=>!ledgerPeriods.includes(r.periodId)||r.order.premiumStage?.periodId===r.periodId);
+ const showReceivedMoney=isEmil(employee)||(employee.role!=='operator'&&employee.role!=='department_head');
  const visiblePeriod=activePeriod;
  const period=premiumPeriods.find(p=>p.id===visiblePeriod);
  const next=current?premiumPeriods[premiumPeriods.findIndex(p=>p.id===current.id)+1]:undefined;
@@ -53,6 +59,7 @@ export function PremiumOrders({orders,employee,employees,clients,onOpen,onReload
  const names=new Map(clients.map(c=>[c.id,c.name]));
  const staff=new Map(employees.map(e=>[e.id,e]));
  const rows=selected.filter(r=>(employee.role!=='admin'||group==='all'||staff.get(r.order.manager)?.department===group)&&(!operator||r.order.manager===operator)&&[r.order.id,names.get(r.order.clientId),staff.get(r.order.manager)?.name,staff.get(r.order.manager)?.login,r.registry].join(' ').toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
+ if(deliverySort)rows.sort((a,b)=>(deliveryLabels[a.order.delivery||'']||'').localeCompare(deliveryLabels[b.order.delivery||'']||'','ru')*deliverySort);
  return <section className="stack table-panel cash-panel premium-panel" aria-label="Премия">
   <div className={extraViews?"premium-heading premium-heading-details":"premium-heading"}><h2>Премия</h2>
   <Tabs value={view} onValueChange={value=>setView(value as typeof view)} className="order-status-tabs"><TabsList className="tabs-line" aria-label="Разделы премии">{([['calculation','Расчёт выплат'],['orders','Заказы'],['employees','Сотрудники'],['archive','Архив'],['statistics','Статистика']] as const).filter(([id])=>employee.role!=='operator'||!['employees','statistics'].includes(id)).map(([id,label])=><TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}{extraViews?.map((tab,index)=><TabsTrigger className={index===0?"premium-details-first":undefined} key={tab.id} value={tab.id}>{tab.label}</TabsTrigger>)}</TabsList></Tabs><div className="premium-actions-slot" ref={setActionsTarget}>{view==='orders'&&<div className="premium-actions premium-order-actions"><label className="premium-search"><div><Search size={17} aria-hidden="true"/><input type="search" aria-label="Поиск заказов премии" placeholder={employee.role==='operator'?'Номер заказа или клиент':'Заказ, клиент, оператор, реестр'} value={query} onChange={e=>setQuery(e.target.value)}/></div></label><button className="secondary" onClick={()=>{setQuery('');setOperator('');}}>Сбросить поиск</button>{employee.role==='admin'&&!fixedDepartment&&<select aria-label="Отдел заказов премии" value={group} onChange={e=>{setGroup(e.target.value);setOperator('');}}><option value="all">Все отделы</option>{Object.entries(departments).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>}{employee.role!=='operator'&&<select aria-label="Оператор премии" value={operator} onChange={e=>setOperator(e.target.value)}><option value="">Все операторы</option>{[...new Set(selected.map(r=>r.order.manager))].map(id=><option key={id} value={id}>{staff.get(id)?.name||id}</option>)}</select>}</div>}</div></div>
@@ -66,7 +73,7 @@ export function PremiumOrders({orders,employee,employees,clients,onOpen,onReload
   {view==='orders'&&<>
   <MissingPayrollOrders fixedDepartment={fixedDepartment} employees={employees} employeeId={employee.id} period={visiblePeriod}/>
   <p>Заказов: <strong>{rows.length}</strong> · Сумма заказов: <strong>{money(rows.reduce((sum,r)=>sum+Math.round((r.order.importedPayment?r.order.importedPayment.amount:isCdekOrder(r.order)?r.order.cdekRemittances![0].collectedCents/100:r.amount)*100),0)/100)}</strong></p>
-  <Table><TableHeader><TableRow><TableHead>Заказ / клиент</TableHead>{employee.role!=='operator'&&<TableHead>Оператор</TableHead>}<TableHead>Доставка</TableHead><TableHead>Оплачено клиентом</TableHead><TableHead>Деньги получены</TableHead><TableHead>Основание</TableHead><TableHead>Премия</TableHead></TableRow></TableHeader><TableBody>{rows.map(r=><TableRow key={r.order.id}><TableCell><button className="text-button" onClick={()=>onOpen(r.order.id)}>{r.order.id}</button><div>{names.get(r.order.clientId)||'Клиент'}</div></TableCell>{employee.role!=='operator'&&<TableCell>{staff.get(r.order.manager)?.name||r.order.manager}<div className="muted">{staff.get(r.order.manager)?.login}</div></TableCell>}<TableCell>{deliveryLabels[r.order.delivery||'']}</TableCell><TableCell>{money(r.order.importedPayment?r.order.importedPayment.amount:isCdekOrder(r.order)?r.order.cdekRemittances![0].collectedCents/100:r.amount)}</TableCell><TableCell>{money(r.amount)}<div>{r.date?dateLabel(r.date):'По ведомости'}</div></TableCell><TableCell>{r.order.importedPayment?(r.registry?'Реестр №'+r.registry+' · ':'')+r.order.importedPayment.source:r.registry?'Реестр №'+r.registry:'Приём денег в CRM'}</TableCell><TableCell>{r.order.premiumStage?.status==='paid'?'Выплачено':r.order.premiumStage?.status==='accrued'?'Начислено':r.order.legacyLv?'Нужна сверка прошлых выплат':'Ожидает расчёта'}</TableCell></TableRow>)}</TableBody></Table>
+  <Table><TableHeader><TableRow><TableHead>Заказ / клиент</TableHead>{employee.role!=='operator'&&<TableHead>Оператор</TableHead>}<TableHead aria-sort={deliverySort===1?"ascending":deliverySort===-1?"descending":"none"}><button className="order-sort-heading" onClick={()=>setDeliverySort(value=>value===1?-1:1)}>Доставка {deliverySort===1?"↑":deliverySort===-1?"↓":"↕"}</button></TableHead><TableHead>Оплачено клиентом</TableHead>{showReceivedMoney&&<TableHead>Деньги получены</TableHead>}<TableHead>Основание</TableHead><TableHead>Премия</TableHead></TableRow></TableHeader><TableBody>{rows.map(r=><TableRow key={r.order.id}><TableCell><button className="text-button" onClick={()=>onOpen(r.order.id)}>{r.order.id}</button><div>{names.get(r.order.clientId)||'Клиент'}</div></TableCell>{employee.role!=='operator'&&<TableCell>{staff.get(r.order.manager)?.name||r.order.manager}<div className="muted">{staff.get(r.order.manager)?.login}</div></TableCell>}<TableCell>{deliveryLabels[r.order.delivery||'']}</TableCell><TableCell>{money(r.order.importedPayment?r.order.importedPayment.amount:isCdekOrder(r.order)?r.order.cdekRemittances![0].collectedCents/100:r.amount)}</TableCell>{showReceivedMoney&&<TableCell>{money(r.amount)}<div>{r.date?dateLabel(r.date):'По ведомости'}</div></TableCell>}<TableCell>{r.order.importedPayment?(r.registry?'Реестр №'+r.registry+' · ':'')+r.order.importedPayment.source:r.registry?'Реестр №'+r.registry:'Приём денег в CRM'}</TableCell><TableCell>{r.order.premiumStage?.status==='paid'?'Выплачено':r.order.premiumStage?.status==='accrued'?'Начислено':r.order.legacyLv?'Нужна сверка прошлых выплат':'Ожидает расчёта'}</TableCell></TableRow>)}</TableBody></Table>
   {!rows.length&&<div className="empty"><h3>Нет подтверждённых заказов</h3><p>{selected.length?'Измените поиск или оператора.':'В текущем периоде пока нет подтверждённых поступлений. Прошлые выплаты находятся в архиве.'}</p></div>}
   </>}
   {(view==='calculation'||view==='employees')&&period&&<PremiumPayroll fixedDepartment={fixedDepartment} actionsTarget={actionsTarget} key={employee.id+period.id} orders={orders} employee={employee} employees={employees} period={period.id} view={view} group={group} onGroupChange={setGroup} onReload={onReload} onPeriodChange={id=>{setPeriodId(id);setActivePeriod(id);}}/>}

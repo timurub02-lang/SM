@@ -1,3 +1,4 @@
+import {accountRowsWhere} from '@/lib/cdek-accounts';
 import {journalAuthor} from '@/lib/journal-author';
 import {readLimitedText} from '@/lib/request-body';
 import {cdekPrintStatus} from "@/lib/cdek-print-status";
@@ -7,7 +8,7 @@ import {orderRouting,routingReservationGuard} from '@/lib/cdek-routing-store';
 import {authenticated} from '@/lib/api-auth';
 import {initInventory} from '@/lib/inventory';
 import {applyCdekShipment} from '@/lib/cdek-shipment-sync';
-import {rankRecipientPoints} from '@/lib/cdek-points';
+import {eligibleRecipientPoint,rankRecipientPoints} from '@/lib/cdek-points';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
 import {cdekToken} from '@/lib/cdek';
@@ -19,6 +20,7 @@ import {orderTracking} from '@/lib/order-tracking';
 import {canSyncCdekAmount,cdekPayableAmount,reconciledBasket} from '@/lib/cdek-order-amount';
 import type {Product} from '@/lib/warehouse';
 import {z} from 'zod';
+const canDeleteShipment=(role:Employee['role'])=>role==='admin'||isLogistic(role);
 const uuidSchema=z.string().uuid();
 async function context(actorId:string,orderId:string,syncAmount=false){
  await initInventory();
@@ -54,14 +56,15 @@ async function handleGET(req:Request){
    const side=q.get('points');const postal=side==='sender'?t.params.originPostalCode:c.order.addressParts?.postalCode;
    if(!postal)throw Error('Нет индекса для поиска ПВЗ');
    const query=new URLSearchParams({type:'PVZ',country_code:'RU',postal_code:postal,[side==='sender'?'is_reception':'is_handout']:'true',weight_max:String(Math.ceil(t.params.weight)),length:String(t.params.length),width:String(t.params.width),height:String(t.params.height)});
+   if(side==='recipient')query.set('allowed_cod','true');
    const api=await apiFor(t.slot);const data=await json(await api(`/deliverypoints?${query}`));
    if(!Array.isArray(data))throw Error('СДЭК не вернул список ПВЗ');
-   const points=data.filter(x=>x.status==='ACTIVE').map(x=>({code:x.code,address:x.location?.address_full||x.location?.address||x.code,postalCode:x.location?.postal_code,workTime:x.work_time,allowedCod:x.allowed_cod!==false}));
+   const points=data.filter(x=>side==='recipient'?eligibleRecipientPoint(x):x.status==='ACTIVE'&&x.is_reception).map(x=>({code:x.code,address:x.location?.address_full||x.location?.address||x.code,postalCode:x.location?.postal_code,workTime:x.work_time,allowedCod:x.allowed_cod===true}));
    return reply({points:side==='recipient'?rankRecipientPoints(points,c.order.addressParts):points});
   }
   const products=await db().prepare('SELECT data FROM products').all<{data:string}>();
   const warehouse=await db().prepare("SELECT data FROM settings WHERE id='warehouse-address'").first<{data:string}>();
-  return reply({shipment:c.shipment,canDelete:!c.order.legacyLv&&['admin','chief_logistic'].includes(c.actor.role),warehouseAddress:warehouse?JSON.parse(warehouse.data).address:'',warehouseShipmentPoint:warehouse?JSON.parse(warehouse.data).shipmentPoint:null,items:c.order.items.map(i=>{const p=products.results.map(x=>JSON.parse(x.data) as Product).find(x=>x.name.trim().toLowerCase()===i.name.trim().toLowerCase());return {...i,sku:p?.sku,weight:p?.weight,cost:p?.cost,payment:i.price};})});
+  return reply({shipment:c.shipment,canDelete:!c.order.legacyLv&&canDeleteShipment(c.actor.role),warehouseAddress:warehouse?JSON.parse(warehouse.data).address:'',warehouseShipmentPoint:warehouse?JSON.parse(warehouse.data).shipmentPoint:null,items:c.order.items.map(i=>{const p=products.results.map(x=>JSON.parse(x.data) as Product).find(x=>x.name.trim().toLowerCase()===i.name.trim().toLowerCase());return {...i,sku:p?.sku,weight:p?.weight,cost:p?.cost,payment:i.price};})});
  }catch(e){return Response.json({error:e instanceof Error?e.message:'Ошибка СДЭК'},{status:400});}
 }
 async function handlePOST(req:Request){
@@ -86,9 +89,9 @@ async function handlePOST(req:Request){
     entity=(await json(await api('/orders/'+uuidSchema.parse(shipment.uuid)))).entity;
     if(entity?.uuid!==shipment.uuid||shipment.number&&String(entity.cdek_number)!==shipment.number)throw Error('СДЭК не подтвердил исходную накладную');
    }else if(track&&order.legacyLv){
-    const accounts=await d.prepare("SELECT id FROM settings WHERE id GLOB 'cdek-[1-4]' ORDER BY id").all<{id:string}>();
+    const accounts=await d.prepare(`SELECT id FROM settings WHERE ${accountRowsWhere} ORDER BY id`).all<{id:string}>();
     for(const account of accounts.results){
-     const api=await apiFor(Number(account.id.slice(-1))),response=await api('/orders?cdek_number='+encodeURIComponent(track));
+     const api=await apiFor(Number(account.id.slice(5))),response=await api('/orders?cdek_number='+encodeURIComponent(track));
      if(response.status===404||response.status===403)continue;
      const data=await response.json() as {entity?:any;requests?:{errors?:{code:string}[]}[]};
      if(response.status===400&&data.requests?.some(r=>r.errors?.some(e=>e.code==='v2_entity_not_found')))continue;
@@ -114,7 +117,7 @@ async function handlePOST(req:Request){
   if(p.action==='create'&&importedCdekShipment(c.order))throw Error('Заказ уже отправлялся через ЛВ: повторная выгрузка недоступна');
   if(p.action==='delete'&&c.order.legacyLv)throw Error('Заказ перенесён из ЛВ: удаление отправления недоступно');
   if(p.action==='delete'){
-   if(!['admin','chief_logistic'].includes(c.actor.role))return Response.json({error:'Удалить отправление может только администратор или главный логист'},{status:403});
+   if(!canDeleteShipment(c.actor.role))return Response.json({error:'Удалить отправление может только администратор или логист'},{status:403});
    if(p.confirmed!==true||!p.reason)throw Error('Укажите причину и подтвердите удаление отправления из СДЭК');
    if(c.order.version!==p.version)throw Error('Заказ изменён. Обновите карточку');
    if(!c.shipment?.uuid||c.shipment.state!=='ready')throw Error('Удаление доступно после подтверждения выгрузки. Сначала обновите статус отправления');
@@ -152,13 +155,14 @@ async function handlePOST(req:Request){
    const payload=shipmentPayload(c.order,JSON.parse(clientRow.data) as Client,products.results.map(x=>JSON.parse(x.data)),form,senderAlias);
    const t=c.order.cdekTariff!,routing=await orderRouting(c.order);
    const slot=routing.choice?.slot??t.slot,account=routing.accounts.find(a=>a.slot===slot)?.name||t.account;
+   if(!routing.accounts.some(a=>a.configured&&a.slot===slot))throw Error('СДЭК: пересчитайте доставку с аккаунтом этого отдела');
    const api=await apiFor(slot);
    for(const [code,side] of [[form.shipmentPoint,'sender'],[form.deliveryPoint,'recipient']]){
     if(side==='sender'&&t.params.originMode!=='warehouse'||side==='recipient'&&c.order.delivery!=='cdek_pickup')continue;
     const filters=new URLSearchParams({code,postal_code:side==='sender'?t.params.originPostalCode:c.order.addressParts?.postalCode||'',type:'PVZ',weight_max:String(Math.ceil(t.params.weight)),length:String(t.params.length),width:String(t.params.width),height:String(t.params.height)});
     const points=await json(await api(`/deliverypoints?${filters}`));const point=Array.isArray(points)?points.find(x=>x.code===code):null;
     if(!point||point.status!=='ACTIVE'||side==='sender'&&!point.is_reception||side==='recipient'&&!point.is_handout)throw Error('Выбранный ПВЗ недоступен. Выберите другой');
-    if(side==='recipient'&&(payload.packages[0].items.some(x=>x.payment.value>0)||form.deliveryCost>0)&&point.allowed_cod===false)throw Error('ПВЗ не принимает наложенный платёж');
+    if(side==='recipient'&&!eligibleRecipientPoint(point))throw Error('ПВЗ не принимает наложенный платёж');
    }
    const guard=routingReservationGuard(routing,c.order);
    const shipment:Shipment={recipientPhone:payload.recipient.phones[0].number,routingAmountCents:routing.amountCents,routingRuleId:routing.choice?.ruleId,routingReason:routing.choice?.reason,attempt:crypto.randomUUID(),slot,account,state:'sending',createdAt:new Date().toISOString(),form};let pending=JSON.stringify(shipment);

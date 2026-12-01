@@ -51,6 +51,8 @@ export async function receiveIncoming800(d:Db,input:Incoming800Event,now=new Dat
    SELECT ?,?,?,?,?,?,?,?,0,?,?,? WHERE ${pending} AND NOT EXISTS(SELECT 1 FROM incoming_calls WHERE phone=? AND closed_at IS NULL)`)
    .bind(id,client?.id||null,assignee,department,p.at,p.phone,p.calledNumber,shared?1:0,p.at,source,routed?.callbackOrderId||null,id,payload,p.phone),
   d.prepare("UPDATE incoming_800_events SET request_id=(SELECT id FROM incoming_calls WHERE phone=? AND closed_at IS NULL ORDER BY at,id LIMIT 1) WHERE id=? AND payload=? AND disposition='pending'").bind(p.phone,id,payload),
+  d.prepare(`INSERT OR IGNORE INTO incoming_toll_free(request_id,called_number)
+   SELECT request_id,? FROM incoming_800_events WHERE id=? AND payload=? AND disposition='pending' AND request_id IS NOT NULL`).bind(p.calledNumber,id,payload),
   d.prepare(`UPDATE incoming_calls SET call_count=call_count+1,last_at=MAX(at,last_at,?),
    source=CASE WHEN source=? THEN source ELSE 'asterisk800:mixed' END
    WHERE id=(SELECT request_id FROM incoming_800_events WHERE id=? AND payload=? AND disposition='pending')`).bind(p.at,source,id,payload),

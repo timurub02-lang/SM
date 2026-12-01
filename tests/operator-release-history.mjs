@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {openDatabase} from '../server/sqlite.ts';
+import {initOperatorReleaseHistory,operatorReleaseHistory} from '../lib/operator-release-history.ts';
+import {canViewReleaseHistory,RELEASE_OPERATOR_ID as owner} from '../lib/operator-release-access.ts';
+import {mayCallEndpoint} from '../lib/permissions.ts';
+const d=openDatabase(':memory:');
+for(const sql of ['CREATE TABLE clients(id TEXT PRIMARY KEY,data TEXT,version INTEGER)','CREATE TABLE orders(id TEXT PRIMARY KEY,client_id TEXT,data TEXT)','CREATE TABLE events(id TEXT,client_id TEXT,at TEXT,data TEXT)','CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)'])await d.prepare(sql).run();
+const now=Date.now(),at=new Date(now-86400000).toISOString();
+await d.prepare('INSERT INTO clients VALUES(?,?,1)').bind('old',JSON.stringify({name:'Ранее откреплён',owner:'another',releasedFromOwner:owner,releasedAt:at})).run();
+await d.prepare('INSERT INTO orders VALUES(?,?,?)').bind('LV-1','old',JSON.stringify({status:'returned',returnedAt:at})).run();
+await initOperatorReleaseHistory(d);await initOperatorReleaseHistory(d);
+assert.equal((await operatorReleaseHistory(d,owner)).length,1);
+assert.match((await operatorReleaseHistory(d,owner))[0].reason,/Возврат заказа LV-1/);
+for(const [id,who] of [['mine',owner],['other','other']])await d.prepare('INSERT INTO clients VALUES(?,?,1)').bind(id,JSON.stringify({name:id,owner:who})).run();
+await d.prepare("UPDATE clients SET data=json_set(data,'$.owner',''),version=version+1 WHERE id IN ('mine','other')").run();
+let history=await operatorReleaseHistory(d,owner);assert.equal(history.length,2);
+await d.prepare("UPDATE clients SET data=json_set(data,'$.owner','someone'),version=version+1 WHERE id='mine'").run();
+assert.equal((await operatorReleaseHistory(d,owner)).length,2,'Redistribution retains history');
+await d.prepare("UPDATE operator_release_history SET at=? WHERE released_client_id='mine'").bind(new Date(now-1000).toISOString()).run();
+await d.prepare("UPDATE operator_release_history SET at=? WHERE released_client_id='old'").bind(new Date(now-10*86400000).toISOString()).run();
+assert.equal((await operatorReleaseHistory(d,owner,now)).length,1,'Exactly 10 days disappears');
+assert.equal((await operatorReleaseHistory(d,'other')).length,0);
+const url=new URL('http://localhost/api/operator-release-history?employeeId='+owner);
+for(const e of [{id:'other',role:'operator'},{id:owner,role:'department_head'},{id:'admin',role:'admin'}]){assert.equal(canViewReleaseHistory(e),false);assert.equal(mayCallEndpoint(e,url,'GET'),false);}
+assert.equal(mayCallEndpoint({id:owner,role:'operator'},url,'GET'),true);assert.equal(mayCallEndpoint({id:owner,role:'operator'},url,'POST'),false);
+d.close();console.log('Release history: ten days, ownership, redistribution, backfill and access passed');
