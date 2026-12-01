@@ -891,6 +891,8 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 .client-profile-dialog [data-slot=dialog-header]>.call-route-buttons.card-header-call:has(>.sk-card-call){grid-template-columns:auto auto;column-gap:8px;max-width:none}
 .client-profile-dialog [data-slot=dialog-header]>.call-route-buttons:has(>.sk-card-call)>.call-client-time{grid-column:1/-1}
 @media(max-width:600px){
+ .order-header-actions:has(>.sk-card-call)>.card-header-call{grid-template-columns:minmax(0,1fr);max-width:146px;row-gap:4px}
+ .order-header-actions:has(>.sk-card-call) .call-client-time{grid-column:1;white-space:normal}
  .client-profile-dialog.has-header-call>[data-slot=dialog-header]:has(.sk-card-call){grid-template-columns:minmax(0,1fr)}
  .client-profile-dialog [data-slot=dialog-header]>.card-header-call:has(>.sk-card-call){grid-column:1;grid-row:3;justify-self:start}
 }
