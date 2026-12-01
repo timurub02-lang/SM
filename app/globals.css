@@ -644,3 +644,5 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .redemption-history-body .notice p { margin: 0; }
 .redemption-history-body audio { max-width: 100%; }
 .redemption-history-body summary { cursor: pointer; font-weight: 600; }
+.redemption-day-comments summary { cursor: pointer; }
+.redemption-day-comments p { margin: .25rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
