@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
 import type {SimpleUser} from 'sip.js/lib/platform/web';
 import {Headphones,Mic,MicOff,Phone,PhoneOff} from 'lucide-react';
 import './cmcalls.css';
@@ -9,6 +10,8 @@ import {useImpersonationSession} from './impersonation-session';
 // Mounted outside section navigation: changing a CRM tab never drops a call.
 export function CMCallsPhone({actorId}:{actorId:string}){
  const sharedPhone=useOktellPhone(),impersonation=useImpersonationSession();
+ const [dock,setDock]=useState<HTMLElement|null>(null);
+ useEffect(()=>{const place=()=>{const dialogs=[...document.querySelectorAll<HTMLElement>('[data-slot="dialog-content"]')].filter(e=>e.getAttribute('data-state')!=='closed'&&e.getClientRects().length);setDock(dialogs.at(-1)||document.body);};place();const observer=new MutationObserver(place);observer.observe(document.body,{childList:true,subtree:true});return()=>observer.disconnect();},[]);
  const ring=useRef<AudioContext|null>(null);
  const audio=useRef<HTMLAudioElement>(null),phone=useRef<SimpleUser|null>(null),token=useRef(''),generation=useRef(0),working=useRef(false),alive=useRef(true);
  const [connected,setConnected]=useState(false),[busy,setBusy]=useState(false),[state,setState]=useState('break'),[call,setCall]=useState<'idle'|'ringing'|'talking'|'processing'>('idle'),[muted,setMuted]=useState(false),[error,setError]=useState(''),[note,setNote]=useState(''),[client,setClient]=useState<any>(null);
@@ -65,21 +68,21 @@ export function CMCallsPhone({actorId}:{actorId:string}){
  async function echo(){setBusy(true);setError('');try{const v=await request('break');setState(v.state);if(v.state==='busy')throw Error('call active');await phone.current?.call('sip:echo@crm.smanalytics.ru');setCall('talking');}catch{setError('Проверка звука недоступна');}finally{setBusy(false);}}
  const live=call==='ringing'||call==='talking';
  if(impersonation)return null;
- return <aside className="cm-browser-phone" aria-label="Гарнитура CMCalls">
+ const panel=<aside className="cm-browser-phone" aria-label="Гарнитура CMCalls">
   <header role="status" aria-live="polite"><Headphones size={18}/><strong>CMCalls</strong><span>{!connected?'Не подключён':live?'Звонок':call==='processing'||state==='processing'?'Обработка':state==='ready'?'Готов':'Перерыв'}</span></header>
-  <audio ref={audio} autoPlay/>
   {client&&<div><b>{client.name}</b><p>{client.phone}</p><p>{typeof client.address==='string'?client.address:''}</p></div>}
   {error&&<p role="alert">{error}</p>}
-  {!connected?<button className="primary" disabled={busy} onClick={()=>void connect()}>{busy?'Подключение…':'Подключить гарнитуру'}</button>:<>
+  {!connected?<button type="button" className="primary" disabled={busy} onClick={()=>void connect()}>{busy?'Подключение…':'Подключить гарнитуру'}</button>:<>
    <div className="action-buttons">
-    {!live&&<><button className="primary" disabled={busy||state==='busy'} onClick={()=>void change('ready')}>{call==='processing'?'Завершить обработку · Готов':'Готов'}</button><button className="secondary" disabled={busy} onClick={()=>void change('break')}>Перерыв</button></>}
-    {call==='ringing'&&<button className="primary" onClick={()=>void answer()}><Phone size={16}/>Принять</button>}
-    {live&&<button className="secondary" onClick={()=>void hangup()}><PhoneOff size={16}/>Завершить</button>}
-    {call==='talking'&&<button className="secondary" onClick={()=>{if(muted)phone.current?.unmute();else phone.current?.mute();setMuted(!muted);}}>{muted?<MicOff size={16}/>:<Mic size={16}/>}</button>}
+    {!live&&<><button type="button" className="primary" disabled={busy||state==='busy'} onClick={()=>void change('ready')}>{call==='processing'?'Завершить обработку · Готов':'Готов'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>void change('break')}>Перерыв</button></>}
+    {call==='ringing'&&<button type="button" className="primary" onClick={()=>void answer()}><Phone size={16}/>Принять</button>}
+    {live&&<button type="button" className="secondary" onClick={()=>void hangup()}><PhoneOff size={16}/>Завершить</button>}
+    {call==='talking'&&<button type="button" className="secondary" onClick={()=>{if(muted)phone.current?.unmute();else phone.current?.mute();setMuted(!muted);}}>{muted?<MicOff size={16}/>:<Mic size={16}/>}</button>}
    </div>
-   {live&&<button className="secondary" onClick={()=>void audio.current?.play().then(()=>setError('')).catch(()=>setError('Браузер блокирует звук'))}>Включить звук</button>}
-   {!live&&<div className="action-buttons"><button className="secondary" disabled={busy||state==='busy'} onClick={()=>void echo()}>Проверить звук</button><button className="secondary" onClick={()=>void disconnect()}>Отключить</button></div>}
+   {live&&<button type="button" className="secondary" onClick={()=>void audio.current?.play().then(()=>setError('')).catch(()=>setError('Браузер блокирует звук'))}>Включить звук</button>}
+   {!live&&<div className="action-buttons"><button type="button" className="secondary" disabled={busy||state==='busy'} onClick={()=>void echo()}>Проверить звук</button><button type="button" className="secondary" onClick={()=>void disconnect()}>Отключить</button></div>}
    {!live&&note&&<small>{note}</small>}
   </>}
  </aside>;
+ return <><audio ref={audio} autoPlay/>{dock?createPortal(panel,dock):panel}</>;
 }
