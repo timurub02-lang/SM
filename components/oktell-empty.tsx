@@ -5,7 +5,7 @@ import {SidebarProvider,Sidebar,SidebarContent,SidebarHeader,SidebarFooter,Sideb
 export default function OktellEmpty({testOnly=false,operator=false}:{testOnly?:boolean;operator?:boolean}){
  return <SidebarProvider>
   <Sidebar className="sidebar">
-   <SidebarHeader><a className="brand" href={testOnly?'/oktell':'/'}><span className="brand-mark">см</span><b>CRM<span>КЛИЕНТЫ И ЗАКАЗЫ</span></b></a></SidebarHeader>
+   <SidebarHeader><a className="brand" href={testOnly?'/oktell':'/'}><span className="brand-mark"><span>СМ</span></span><b>CRM<span>КЛИЕНТЫ И ЗАКАЗЫ</span></b></a></SidebarHeader>
    <SidebarContent><SidebarMenu><SidebarMenuItem><SidebarMenuButton isActive className={operator?"operator-calls-nav":undefined}><span className="nav-icon oktell"><Headphones/></span><span>{operator?'Звонки':'Oktell'}</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarContent>
    <SidebarFooter>{!testOnly&&<a href="/" className="secondary"><ArrowLeft size={16}/>Вернуться в CRM</a>}<a href="/login" className="secondary">Сменить пользователя</a></SidebarFooter>
   </Sidebar>

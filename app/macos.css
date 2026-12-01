@@ -34,6 +34,8 @@ body {
 [data-slot=sidebar-header] { padding: 25px 20px 24px; }
 .brand { gap: 11px; }
 .brand-mark { width: 42px; height: 42px; border-radius: 13px; background: linear-gradient(145deg, #60aaff, #0877f9 60%, #1958d7); box-shadow: inset 0 1px 1px #ffffffa1, 0 3px 7px #1461d12a; font-weight: 700; }
+.brand-mark { flex: 0 0 42px; letter-spacing: normal; line-height: 1; }
+.brand-mark > span { text-box: trim-both cap alphabetic; }
 .brand b { font-size: 22px; letter-spacing: -.5px; }
 .brand b span { font-size: 9px; letter-spacing: 1.1px; color: #68758b; }
 .nav-label { font-size: 11px; letter-spacing: .3px; color: #68758b; padding: 5px 23px 12px; }
