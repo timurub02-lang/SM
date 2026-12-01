@@ -71,6 +71,7 @@
   },
   "type": "module",
   "overrides": {
+    "ws": "8.23.1",
     "miniflare": {
       "sharp": "0.35.5"
     },
@@ -80,13 +81,13 @@
     "fflate": "0.7.5",
     "minimatch@^3": "$minimatch",
     "glob": {
-      "minimatch": "11.0.1"
+      "minimatch": "11.0.10"
     },
     "readdir-glob": {
-      "minimatch": "11.0.1"
+      "minimatch": "11.0.10"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.1"
+      "minimatch": "11.0.10"
     },
     "picomatch": "$picomatch"
   }

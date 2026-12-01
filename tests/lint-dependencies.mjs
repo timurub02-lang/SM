@@ -10,7 +10,7 @@ for (const name of ["eslint", "@eslint/config-array", "@eslint/eslintrc",
   assert.equal(consumer("minimatch"), legacy, `${name} must use the compatibility adapter`);
 }
 const upstream = createRequire(require.resolve("minimatch"));
-assert.equal(upstream("minimatch/package.json").version, "11.0.3");
+assert.equal(upstream("minimatch/package.json").version, "11.0.10");
 assert.equal(legacy.Minimatch, upstream("minimatch").Minimatch);
 
 for (const [file, pattern, options, expected] of [
