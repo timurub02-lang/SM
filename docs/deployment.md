@@ -525,3 +525,58 @@ adjustment; it is not carried into future periods.
 Only operator E-51a2a15a-0a6 (including an administrator's existing impersonation session) has the read-only «Открепились» tab in «Мои клиенты». It shows immutable names, release times and reasons for ten rolling days; no phone/card/order actions are exposed. The authenticated GET endpoint derives the employee from the session, never request parameters. Distribution, retention and ownership rules are unchanged.
 
 Base initialization adds operator_release_history and an ownership-change trigger. A one-time backfill takes recent saved release metadata and available release notices, without editing clients, orders or finances. Reassignment does not remove history. The additive history table has no operational client reference and survives merges and application rollback; expiry is a read filter, not client deletion. Automatic retention events now also retain the former owner and release reason. No separate worker is required.
+
+## Own CMCalls projects (separate from external CRMCalls)
+
+The administrator-only CMCalls tab creates local projects with an immutable M/J
+base. Project cards are blue/pink, and dialing remains paused. The employee's
+existing baseAccess is the routing prerequisite for future calling; this release
+neither provisions phones nor starts calls.
+
+Projects, memberships and idempotent load receipts use additive cmcalls_projects,
+cmcalls_members and cmcalls_loads tables. Preview is read-only. An explicit portion
+load or enabled workday schedule uses the shared distributionCandidates and
+floor(eligible/cycleDays) rule. Membership and shared distributedAt are committed
+atomically with client-version, ownership, active-order and in-flight export
+guards. Same-project members are excluded. Queued memberships do not permanently
+reserve a client from SK; shared oldest-first rotation changes after loading, not
+a guaranteed cycle-length embargo. Before future dialing, eligibility must be
+checked again. Source client fields remain in CRM without copies or renaming.
+
+The existing bundled sync-base worker runs local loading in a separate error
+boundary, Monday–Friday after the configured Moscow time, once per project/day.
+It skips missed days and caps each portion by remaining project candidates. The
+same base/sheet cannot have another active CMCalls schedule, and existing SK or
+external CRMCalls schedules block local enabling/loading. This is a local check:
+SK and external CRMCalls are unchanged and may later be enabled; CMCalls then
+reports the conflict and skips that project. Other CMCalls projects continue,
+and cmcalls-health exposes the failed project names in this tab. Loading is disabled by
+default and requires administrator confirmation in the UI. No service or root
+installer changes are required. Rollback stops new local loads; retain project
+and membership tables and distribution dates. Client merging preserves CMCalls memberships through the existing audited
+reference move; same-project membership collisions fail closed.
+
+The optional employee.cmcallsAccess JSON boolean defaults to false and requires
+administrator changes. It is desired access only, with no SIP provisioning or
+automatic enabling. Existing Oktell connections remain stored and operational;
+the old creation block is hidden in the employee form. No employee schema
+migration is needed.
+
+### CMCalls project controls before phone connection
+
+Start currently rejects with the explicit not-connected reason and leaves the
+project paused; no health/settings flag can bypass the missing real adapter.
+There is no latent request that might start calls after a later installation.
+Pause saves the desired paused state, independent of contact-loading schedules.
+This release performs no remote operations and never hangs up a conversation.
+
+Clear/delete require administrator confirmation and a revision-bound transaction.
+Clear removes only local project memberships, leaving clients, orders and shared
+distributedAt unchanged, and disables automatic loading until explicitly enabled
+again in project settings. Delete
+also disables that schedule and soft-deletes the project from active lists. The
+project row, load receipts and action audit remain. cmcalls_actions stores the
+actor, prior project and removed membership references with idempotent command
+IDs. Physical clients/orders and external provider contacts are never deleted.
+No Asterisk project registry or queue is claimed to exist until an adapter is
+implemented and verified separately against the isolated new Asterisk instance.

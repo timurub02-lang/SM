@@ -3,7 +3,7 @@ import type {ActivityDb as Db} from './activity-store.ts';
 import {normalizePhone,type Client,type Order} from './crm.ts';
 
 const historical=new Set(['base_import_members','base_import_snapshots','client_merge_audit']);
-const supported=new Set(['orders','events','client_phone_index','base_dispatch_items','phone_calls','incoming_calls','replacement_assignments','client_reminders','client_work','base_movements','oktell_delivery_items','oktell_delivery_calls','oktell_followup','cdek_history_recovery','crmcalls_items']);
+const supported=new Set(['orders','events','client_phone_index','base_dispatch_items','phone_calls','incoming_calls','replacement_assignments','client_reminders','client_work','base_movements','oktell_delivery_items','oktell_delivery_calls','oktell_followup','cdek_history_recovery','crmcalls_items','cmcalls_members']);
 const quote=(s:string)=>'"'+s.replaceAll('"','""')+'"';
 const json=JSON.stringify;
 export async function mergePreview(d:Db,ids:string[]){

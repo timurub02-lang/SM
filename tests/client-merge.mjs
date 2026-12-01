@@ -1,3 +1,4 @@
+import {initCMCalls} from '../lib/cmcalls-projects.ts';
 import assert from 'node:assert/strict';
 import {initBaseStorage} from '../lib/base-storage.ts';
 import {openDatabase} from '../server/sqlite.ts';
@@ -29,6 +30,8 @@ await d.prepare("INSERT INTO phone_calls VALUES('call','two','2026-11-01')").run
 await d.prepare("INSERT INTO base_import_snapshots VALUES('import','two','{}')").run();
 await d.prepare("INSERT INTO settings VALUES('premium-ledger','{\"unchanged\":true}')").run();
 await initBaseStorage(d);
+await initCMCalls(d);
+await d.prepare("INSERT INTO cmcalls_members VALUES('project','two','2026-12-01','load')").run();
 const ids=['one','two','three'];let p=await mergePreview(d,ids);
 assert.equal(p.clients.length,3);assert.equal((await d.prepare('SELECT count(*) AS n FROM clients').first()).n,3); // preview is read-only
 await assert.rejects(mergeClients(d,{ids,ownerClientId:'one',phone:'+79000000001',revision:'old'},'admin'));
@@ -44,6 +47,7 @@ assert.equal((await d.prepare('SELECT count(*) AS n FROM clients').first()).n,1)
 const saved=JSON.parse((await d.prepare('SELECT data FROM orders').first()).data);
 assert.equal(saved.manager,'b');assert.equal(saved.clientId,'one');assert.deepEqual(saved.items,order.items);
 assert.equal((await d.prepare('SELECT client_id FROM phone_calls').first()).client_id,'one');
+assert.equal((await d.prepare('SELECT client_id FROM cmcalls_members').first()).client_id,'one');
 assert.equal((await d.prepare('SELECT client_id FROM base_import_snapshots').first()).client_id,'two');
 assert.equal((await d.prepare('SELECT data FROM settings').first()).data,'{"unchanged":true}');
 const audit=JSON.parse((await d.prepare('SELECT data FROM client_merge_audit').first()).data);assert.equal(audit.clients.length,3);assert.equal(audit.references.phone_calls[0].client_id,'two');

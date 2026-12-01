@@ -1,18 +1,54 @@
-import {FolderKanban, Headphones, Phone, ShieldCheck} from 'lucide-react';
+'use client';
+import {useCallback,useEffect,useState} from 'react';
+import {CalendarDays,Headphones,Plus,RefreshCw,Settings,Play,Pause,Trash2,ListX} from 'lucide-react';
+import {toast} from 'sonner';
+import {Tabs,TabsList,TabsTrigger,TabsContent} from '@/components/ui/tabs';
+import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle} from '@/components/ui/dialog';
+import type {CMProject} from '@/lib/cmcalls-projects';
+import './crmcalls.css';
 import './cmcalls.css';
+type Dashboard={readiness:{ready:boolean;reason:string};health?:{ok:boolean;error?:string};projects:(CMProject&{loaded:number})[];sheets:{M:string[];J:string[]}};
+export function CMCallsSection({actorId}:{actorId:string}){
+ const [data,setData]=useState<Dashboard|null>(null),[error,setError]=useState(''),[creating,setCreating]=useState(false),[selected,setSelected]=useState<CMProject|null>(null),[busy,setBusy]=useState(false),[name,setName]=useState(''),[base,setBase]=useState<'M'|'J'>('M');
+ const call=useCallback(async(body?:unknown)=>{const response=await fetch('/api/cmcalls?actorId='+encodeURIComponent(actorId),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});const value:any=await response.json();if(!response.ok)throw Error(value.error||'Ошибка CMCalls');return value;},[actorId]);
+ const load=useCallback(async()=>{try{setData(await call());setError('');}catch(e){setError((e as Error).message);}},[call]);
+ useEffect(()=>{void load();},[load]);
+ return <Tabs value="projects" className="cmcalls-section order-status-tabs">
+  <TabsList className="tabs-line" aria-label="Разделы CMCalls"><TabsTrigger value="projects">Проекты{data&&<> · {data.projects.length}</>}</TabsTrigger></TabsList>
+  <TabsContent value="projects" className="cmcalls-section">
+  <div className="cm-toolbar"><div><h2>Проекты CMCalls</h2><p>Мужская и женская базы — отдельные проекты и команды.</p></div><div className="action-buttons"><button className="secondary" onClick={()=>void load()}><RefreshCw size={17}/>Обновить</button><button className="primary" onClick={()=>{setName('');setBase('M');setCreating(true);}}><Plus size={17}/>Добавить проект</button></div></div>
+  {error&&<p role="alert">{error}</p>}{data?.health&&!data.health.ok&&<p role="alert">Загрузка по расписанию требует внимания: {data.health.error}</p>}
+  {!data&&!error&&<p role="status">Загрузка…</p>}
+  {data&&!data.projects.length&&<section className="cm-empty"><Headphones size={32}/><h3>Создайте первый проект</h3><p>Выберите базу М или Ж. Операторы подключаются отдельно в карточке сотрудника.</p></section>}
+  <div className="cc-project-grid">{data?.projects.map(p=><article className={'cc-project cm-project base-'+p.base} key={p.id}><div className="cc-project-top"><span className="cc-project-icon"><Headphones size={22}/></span><span className="cc-badge">На паузе</span></div><h3>{p.name}</h3><p className="cc-project-source">База {p.base==='M'?'М':'Ж'}{p.sheet?' · '+p.sheet:' · Лист не выбран'}</p><div className="cc-project-metrics"><div><b>{p.loaded.toLocaleString('ru-RU')}</b><small>загружено</small></div><div><b>{p.loaded.toLocaleString('ru-RU')}</b><small>в очереди</small></div><div><b>{p.cycleDays}</b><small>раб. дней / цикл</small></div></div><div className="cc-schedule-line"><CalendarDays size={16}/>{p.enabled?'Пн–Пт · '+p.sendTime+' МСК':'Загрузка выключена'}</div><button className="secondary cc-settings-button" onClick={()=>setSelected(p)}><Settings size={16}/>Настройки и график</button><ProjectControls project={p} call={call} saved={load}/></article>)}</div>
+  <p className="cmcalls-note">{data?.readiness.reason||'Обзвон пока не подключён.'} База проекта должна совпадать с базой оператора в карточке сотрудника.</p>
+  <Dialog open={creating} onOpenChange={setCreating}><DialogContent className="form-dialog cm-dialog"><DialogHeader><DialogTitle>Новый проект</DialogTitle><DialogDescription>Название и база определяют проект и подходящую команду операторов.</DialogDescription></DialogHeader><label className="cm-field">Название<input value={name} maxLength={100} onChange={e=>setName(e.target.value)} placeholder="Например, Пассив"/></label><fieldset className="cm-base-picker"><legend>База клиентов</legend>{(['M','J'] as const).map(value=><button type="button" className={'base-'+value} aria-pressed={base===value} onClick={()=>setBase(value)} key={value}>{value==='M'?'М · Мужская':'Ж · Женская'}</button>)}</fieldset><button className="primary" disabled={busy||!name.trim()} onClick={async()=>{setBusy(true);try{await call({action:'create',project:{name,base}});setCreating(false);await load();toast.success('Проект создан');}catch(e){toast.error((e as Error).message);}finally{setBusy(false);}}}>Создать проект</button></DialogContent></Dialog>
+  {selected&&data&&<ProjectSettings project={selected} data={data} call={call} close={()=>setSelected(null)} saved={async()=>{setSelected(null);await load();}}/>}
+ </TabsContent></Tabs>;
+}
+function ProjectSettings({project,data,call,close,saved}:{project:CMProject;data:Dashboard;call:(body?:unknown)=>Promise<any>;close:()=>void;saved:()=>Promise<void>}){
+ const [form,setForm]=useState({sheet:project.sheet||data.sheets[project.base][0]||'',cycleDays:project.cycleDays,sendTime:project.sendTime,enabled:project.enabled}),[preview,setPreview]=useState<{total:number;available:number;dailyCount:number;plan:{date:string;count:number}[]}|null>(null),[busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState(false),[requestId]=useState(()=>crypto.randomUUID());
+ function change(p:Partial<typeof form>){setForm(f=>({...f,...p}));setPreview(null);setConfirmed(false);}
+ const unchanged=form.sheet===project.sheet&&form.cycleDays===project.cycleDays&&form.sendTime===project.sendTime&&form.enabled===project.enabled;
+ async function action(load=false){setBusy(true);try{if(load){const r=await call({action:'load',id:project.id,revision:project.revision,requestId,confirmed});toast.success(r.repeated?'Эта загрузка уже выполнена':`Загружено клиентов: ${r.loaded}`);}else{await call({action:'save',id:project.id,schedule:form,revision:project.revision});toast.success('Настройки сохранены');}await saved();}catch(e){toast.error((e as Error).message);}finally{setBusy(false);}}
+ return <Dialog open onOpenChange={v=>{if(!v)close();}}><DialogContent className="form-dialog cm-dialog"><DialogHeader><DialogTitle>{project.name}</DialogTitle><DialogDescription>База {project.base==='M'?'М':'Ж'}. Сначала загружаются давно не раздававшиеся свободные клиенты — по общей очереди с СК и CRMCalls.</DialogDescription></DialogHeader>
+ <div className="cm-form-grid"><label className="cm-field">Лист<select value={form.sheet} onChange={e=>change({sheet:e.target.value})}>{data.sheets[project.base].map(s=><option key={s}>{s}</option>)}</select></label><label className="cm-field">Рабочих дней в цикле<input type="number" min={1} max={366} value={form.cycleDays} onChange={e=>change({cycleDays:Number(e.target.value)})}/></label><label className="cm-field">Время загрузки · МСК<input type="time" value={form.sendTime} onChange={e=>change({sendTime:e.target.value})}/></label></div>
+ <div className="cm-week" aria-label="График 5/2">{['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((d,i)=><span key={d} className={i<5?'working':''}>{d}</span>)}<b>5/2</b></div>
+ <p className="cmcalls-note">Каждый будний день доступные клиенты делятся на выбранный цикл с округлением вниз. Суббота и воскресенье пропускаются. Праздники в будни считаются рабочими. Уже загруженные в этот проект повторно не добавляются.</p>
+ <button className="secondary" disabled={busy||!form.sheet} onClick={async()=>{setBusy(true);try{setPreview(await call({action:'preview',id:project.id,schedule:form}));}catch(e){toast.error((e as Error).message);}finally{setBusy(false);}}}>Рассчитать график</button>
+ {preview&&<section className="cm-preview"><strong>{preview.total.toLocaleString('ru-RU')} ÷ {form.cycleDays} = {preview.dailyCount.toLocaleString('ru-RU')} в день</strong><p>Ещё не загружено в проект: {preview.available.toLocaleString('ru-RU')}. Прогноз меняется вместе с базой.</p><div className="cm-plan">{preview.plan.map(d=><div key={d.date}><span>{new Date(d.date+'T12:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short'})}</span><b>{d.count.toLocaleString('ru-RU')} контактов</b></div>)}</div></section>}
+ <label className="cm-check"><input type="checkbox" checked={form.enabled} onChange={e=>change({enabled:e.target.checked})}/>Загружать по расписанию</label>
+ <p className="cmcalls-note">Загрузка сохраняет клиентов внутри CMCalls и обновляет общую дату раздачи. В СК они перемещаются в конец очереди, без гарантированного запрета на весь цикл. Обзвон остаётся выключенным.</p>
+ <label className="cm-check"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Подтверждаю загрузку и обновление даты раздачи</label>
+ <div className="action-buttons"><button className="secondary" onClick={close}>Отмена</button><button className="primary" disabled={busy||!form.sheet||form.enabled&&(!preview||!confirmed)} onClick={()=>void action()}>Сохранить настройки</button><button className="secondary" disabled={busy||!unchanged||!preview||!confirmed||!preview.available||!preview.dailyCount} onClick={()=>void action(true)}>Загрузить порцию сейчас</button></div>{!unchanged&&<small className="cmcalls-note">Для разовой загрузки сначала сохраните настройки.</small>}
+ </DialogContent></Dialog>;
+}
 
-export function CMCallsSection() {
- return <div className="cmcalls-section">
-  <section className="cmcalls-hero" aria-labelledby="cmcalls-title">
-   <div className="cmcalls-mark"><Phone size={30} aria-hidden="true"/></div>
-   <div><span className="cmcalls-kicker">СОБСТВЕННАЯ ТЕЛЕФОНИЯ</span><h2 id="cmcalls-title">От первого звонка до заказа</h2><p>Новое рабочее пространство для проектов и разговоров с клиентами.</p></div>
-   <span className="cmcalls-status">Подготовка к тестированию</span>
-  </section>
-  <div className="cmcalls-grid">
-   <section className="cmcalls-card"><FolderKanban size={24} aria-hidden="true"/><h3>Проекты</h3><p>Здесь будут база клиентов, расписание и правила обзвона каждого проекта.</p><span>Проекты пока не настроены</span></section>
-   <section className="cmcalls-card"><Headphones size={24} aria-hidden="true"/><h3>Рабочее место оператора</h3><p>Состояние, карточка клиента, результат разговора и создание заказа — в одном месте.</p><span>Готовим к подключению</span></section>
-   <section className="cmcalls-card"><ShieldCheck size={24} aria-hidden="true"/><h3>Тестовая телефония</h3><p>Новые сценарии будут подключаться к отдельной тестовой АТС.</p><span>Звонки из раздела ещё не доступны</span></section>
-  </div>
-  <p className="cmcalls-note">Раздел доступен только администратору.</p>
- </div>;
+function ProjectControls({project,call,saved}:{project:CMProject;call:(body?:unknown)=>Promise<any>;saved:()=>Promise<void>}){
+ const [confirmation,setConfirmation]=useState<{operation:'clear'|'delete';requestId:string}|null>(null),[busy,setBusy]=useState(false);
+ async function control(operation:'start'|'pause'|'clear'|'delete',requestId=crypto.randomUUID()){
+  setBusy(true);try{await call({action:'control',id:project.id,operation,revision:project.revision,requestId,confirmed:operation==='clear'||operation==='delete'});toast.success(operation==='delete'?'Проект удалён':operation==='clear'?'Очередь проекта очищена':operation==='pause'?'Обзвон на паузе':'Запуск подтверждён');setConfirmation(null);await saved();}catch(e){toast.error((e as Error).message);}finally{setBusy(false);}
+ }
+ return <><div className="cm-project-controls"><button className="secondary" disabled={busy} onClick={()=>void control('start')}><Play size={14}/>Запустить</button><button className="secondary" disabled={busy} onClick={()=>void control('pause')}><Pause size={14}/>Пауза</button><button className="secondary cm-icon-button" aria-label={'Очистить очередь '+project.name} title="Очистить очередь" disabled={busy} onClick={()=>setConfirmation({operation:'clear',requestId:crypto.randomUUID()})}><ListX size={16}/></button><button className="secondary cm-icon-button" aria-label={'Удалить проект '+project.name} title="Удалить проект" disabled={busy} onClick={()=>setConfirmation({operation:'delete',requestId:crypto.randomUUID()})}><Trash2 size={16}/></button></div>
+ <Dialog open={!!confirmation} onOpenChange={open=>{if(!open&&!busy)setConfirmation(null);}}><DialogContent className="form-dialog cm-dialog"><DialogHeader><DialogTitle>{confirmation?.operation==='delete'?'Удалить проект':'Очистить очередь'} «{project.name}»?</DialogTitle><DialogDescription>{confirmation?.operation==='delete'?'Проект исчезнет из списка, его расписание выключится. Клиенты, заказы и история в CRM сохранятся.':'Из проекта будут убраны загруженные контакты. Клиенты, заказы и общая дата раздачи в CRM сохранятся. Автоматическая загрузка выключится; её можно снова включить в настройках проекта.'}</DialogDescription></DialogHeader><div className="action-buttons"><button className="secondary" disabled={busy} onClick={()=>setConfirmation(null)}>Отмена</button><button className="primary" disabled={busy||!confirmation} onClick={()=>confirmation&&void control(confirmation.operation,confirmation.requestId)}>{confirmation?.operation==='delete'?'Удалить проект':'Очистить очередь'}</button></div></DialogContent></Dialog></>;
 }
