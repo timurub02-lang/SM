@@ -30,6 +30,9 @@ try{
  await event('after-close','buyer','date','2026-10-16T17:01:00Z');
  assert.deepEqual(await get(),{ivan:3,maria:3,buyer:3,other:0});
  assert.deepEqual(await get(true),{ivan:3,maria:2,buyer:2,other:0});
+ await d.prepare('UPDATE employees SET data=? WHERE id=?').bind(JSON.stringify({name:'Выкуп',role:'redemption',login:'buyer2'}),'other').run();
+ const adminStats=await redemptionStats(d,admin,'2026-10-16');
+ assert.equal(adminStats.find(s=>s.id==='other').name,'Выкуп (buyer2)');
  const buyerView=await redemptionStats(d,{id:'buyer',role:'redemption'},'2026-10-16');
  assert.ok(buyerView.every(s=>s.role==='department_head'));
  console.log('Stats passed: independent authors, unique orders, first ND, overwrites, Moscow day, archive cutoff, role visibility');

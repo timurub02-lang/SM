@@ -23,5 +23,11 @@ export async function redemptionStats(d:Db,actor:Employee,day:string,archive=fal
   const count=counts.get(v.authorId)||{id:v.authorId,role,name:v.author||employee?.name||(role==='redemption'?'Сотрудник выкупа':'Руководитель'),orders:new Set<string>()};
   count.orders.add(event.order_id);counts.set(v.authorId,count);
  }
- return [...counts.values()].map(v=>({id:v.id,name:v.name,role:v.role,count:v.orders.size})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'ru'));
+ const entries=[...counts.values()];
+ return entries.map(v=>{
+  const duplicate=v.role==='redemption'&&entries.some(other=>other.id!==v.id&&other.role===v.role&&other.name===v.name);
+  const login=byId.get(v.id)?.login;
+  const name=duplicate&&login&&login!==v.name?v.name+' ('+login+')':v.name;
+  return {id:v.id,name,role:v.role,count:v.orders.size};
+ }).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'ru'));
 }
