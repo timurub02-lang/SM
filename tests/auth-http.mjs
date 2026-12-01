@@ -197,6 +197,21 @@ try{
  const fresh={...staff[1],id:undefined,login:'new-member',name:'New member'};
  assert.equal((await save('admin',fresh,{},null)).status,400);
  let r=await save('head',fresh,{role:'admin',department:'2',password},null);assert.equal(r.status,200,r.text);let member=r.data.state.employees.find(e=>e.login==='new-member');assert.equal(member.role,'operator');assert.equal(member.department,'1');
+ // CMCalls opt-in uses the existing employee ID and never provisions a phone account.
+ assert.equal(member.cmcallsAccess,false);
+ assert.equal((await save('head',member,{cmcallsAccess:true})).status,400);
+ assert.equal((await save('admin',member,{cmcallsAccess:'true'})).status,400);
+ const oldOktell={requested:true,status:'linked',login:member.login,userId:'existing-oktell-user',requestId:'existing-link',requestedAt:'2026-01-01T00:00:00Z',requestedBy:'admin'};
+ db.prepare("UPDATE employees SET data=json_set(data,'$.oktell',json(?)) WHERE id=?").run(JSON.stringify(oldOktell),member.id);
+ const beforeCMCalls={...member};
+ r=await save('admin',member,{cmcallsAccess:true});assert.equal(r.status,200,r.text);member=r.data.state.employees.find(e=>e.id===member.id);
+ assert.equal(member.cmcallsAccess,true);assert.equal(member.baseAccess,beforeCMCalls.baseAccess);assert.deepEqual(member.oktell,oldOktell);
+ let reopenedCMCalls=(await call('/api/crm',{cookie:cookies.admin})).data.employees.find(e=>e.id===member.id);assert.equal(reopenedCMCalls.cmcallsAccess,true);
+ assert.equal((await save('admin',beforeCMCalls,{cmcallsAccess:false})).status,400,'stale form cannot overwrite access');
+ assert.equal((await save('head',member,{cmcallsAccess:false})).status,400);
+ r=await save('head',member,{cmcallsAccess:undefined,alias:'Edited by head'});assert.equal(r.status,200,r.text);member=r.data.state.employees.find(e=>e.id===member.id);assert.equal(member.cmcallsAccess,true);assert.deepEqual(member.oktell,oldOktell);
+ r=await save('admin',member,{cmcallsAccess:false});assert.equal(r.status,200,r.text);member=r.data.state.employees.find(e=>e.id===member.id);
+ reopenedCMCalls=(await call('/api/crm',{cookie:cookies.admin})).data.employees.find(e=>e.id===member.id);assert.equal(reopenedCMCalls.cmcallsAccess,false);assert.deepEqual(reopenedCMCalls.oktell,oldOktell);
  const first=await login('new-member');assert.equal(first.status,200);const old=first.headers.get('set-cookie').split(';')[0];
  r=await save('admin',member,{password:changed});assert.equal(r.status,200,r.text);member=r.data.state.employees.find(e=>e.id===member.id);
  assert.equal((await call('/api/auth/me',{cookie:old})).status,401);assert.equal((await login('new-member')).status,401);
