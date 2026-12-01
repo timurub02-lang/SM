@@ -28,5 +28,15 @@ await runCMCalls(d,now);assert.equal((await cmDashboard(d)).projects[0].loaded,3
 assert.equal(JSON.parse((await d.prepare("SELECT data FROM clients WHERE id='c2'").first()).data).distributedAt,'2026-12-02');
 const other=await createCMProject(d,{name:'Другой',base:'M'});await assert.rejects(()=>saveCMSchedule(d,other.id,{...s,enabled:true},other.revision),/другой/);
 await assert.rejects(()=>saveCMSchedule(d,other.id,{...s,sheet:'К'},other.revision));
+let j=await createCMProject(d,{name:'Ж',base:'J'});j=await saveCMSchedule(d,j.id,{...s,cycleDays:1},j.revision);
+const sameKey=crypto.randomUUID(),concurrent=await Promise.all([loadCMProject(d,j.id,j.revision,sameKey,now),loadCMProject(d,j.id,j.revision,sameKey,now)]);assert.equal(concurrent.reduce((n,r)=>n+r.loaded,0),1,'same request atomically adds one portion');
+await d.prepare('INSERT INTO clients(id,phone,data) VALUES(?,?,?)').bind('race','79999999999',JSON.stringify({id:'race',phone:'79999999999',baseType:'J',sheet:'П',owner:''})).run();
+let raced=false;const racing={prepare:sql=>d.prepare(sql),batch:async statements=>{if(!raced){raced=true;await d.prepare("UPDATE clients SET data=json_set(data,'$.owner','op'),version=version+1 WHERE id='race'").run();}return d.batch(statements);}};
+assert.equal((await loadCMProject(racing,j.id,j.revision,crypto.randomUUID(),now)).loaded,0,'owner change between preview and transaction is excluded');
+assert.equal((await d.prepare("SELECT COUNT(*) AS n FROM cmcalls_members WHERE client_id='race'").first()).n,0);
 config.M.sheets.find(s=>s.name==='П').automatic=true;config.M.sheets.find(s=>s.name==='П').projectId='123';await d.prepare("UPDATE settings SET data=? WHERE id='base-settings'").bind(JSON.stringify({config})).run();await assert.rejects(()=>loadCMProject(d,p.id,p.revision,crypto.randomUUID(),now),/СК/);
+j=await saveCMSchedule(d,j.id,{...s,cycleDays:1,enabled:true},j.revision);
+await d.prepare("UPDATE clients SET data=json_set(data,'$.owner',''),version=version+1 WHERE id='race'").run();
+await assert.rejects(()=>runCMCalls(d,now),/СК/);
+assert.equal((await d.prepare("SELECT COUNT(*) AS n FROM cmcalls_members WHERE client_id='race'").first()).n,1,'one conflicted project does not block another base');
 assert.equal((await d.prepare('SELECT COUNT(*) AS n FROM orders').first()).n,1);d.close();console.log('CMCalls projects: persistence, shared selection, ownership, repeated loads, schedule and weekend passed');

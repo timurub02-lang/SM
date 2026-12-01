@@ -547,8 +547,17 @@ The existing bundled sync-base worker runs local loading in a separate error
 boundary, Monday–Friday after the configured Moscow time, once per project/day.
 It skips missed days and caps each portion by remaining project candidates. The
 same base/sheet cannot have another active CMCalls schedule, and existing SK or
-external CRMCalls schedules block local enabling/loading. Loading is disabled by
+external CRMCalls schedules block local enabling/loading. This is a local check:
+SK and external CRMCalls are unchanged and may later be enabled; CMCalls then
+reports the conflict and skips that project. Other CMCalls projects continue,
+and cmcalls-health exposes the failed project names in this tab. Loading is disabled by
 default and requires administrator confirmation in the UI. No service or root
 installer changes are required. Rollback stops new local loads; retain project
-and membership tables and distribution dates. These tables are intentionally not
-part of any generic client deletion flow; unresolved merge references fail closed.
+and membership tables and distribution dates. Client merging preserves CMCalls memberships through the existing audited
+reference move; same-project membership collisions fail closed.
+
+The optional employee.cmcallsAccess JSON boolean defaults to false and requires
+administrator changes. It is desired access only, with no SIP provisioning or
+automatic enabling. Existing Oktell connections remain stored and operational;
+the old creation block is hidden in the employee form. No employee schema
+migration is needed.

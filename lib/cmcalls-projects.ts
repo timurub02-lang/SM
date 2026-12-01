@@ -53,14 +53,15 @@ export async function previewCMProject(d:Db,id:string,input:unknown,now=new Date
 }
 export async function loadCMProject(d:Db,id:string,revision:string,requestId:string,now=new Date(),automatic=false){
  const p=await project(d,id);if(p.revision!==revision)throw Error('Настройки изменились. Обновите проект.');
+ const snapshotSql="SELECT id,data FROM (SELECT id,data FROM settings WHERE id='base-settings' OR id LIKE 'crmcalls-project-%' UNION ALL SELECT id,data FROM cmcalls_projects) ORDER BY id";
+ const settingsSnapshot=JSON.stringify((await d.prepare(snapshotSql).all()).results);
  const s=cmScheduleInput.parse(p);await validateSchedule(d,p,{...s,enabled:true});
- const settingsSnapshot=JSON.stringify((await d.prepare("SELECT id,data FROM settings WHERE id='base-settings' OR id LIKE 'crmcalls-project-%' ORDER BY id").all()).results);
  const {rows,dailyCount}=await previewCMProject(d,id,s,now),today=moscowDate(now),at=now.toISOString(),token=crypto.randomUUID(),loadId=automatic?`${id}:${today}`:`${id}:${z.uuid().parse(requestId)}`;
  if(await d.prepare('SELECT id FROM cmcalls_loads WHERE id=?').bind(loadId).first())return {loaded:0,repeated:true};
  const tables=new Set((await d.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map((r:any)=>r.name));
  const guards=(tables.has('base_dispatch_items')?" AND NOT EXISTS(SELECT 1 FROM base_dispatch_items i WHERE i.client_id=c.id AND i.state IN ('pending','sending','unknown'))":'')+(tables.has('crmcalls_items')?" AND NOT EXISTS(SELECT 1 FROM crmcalls_items i WHERE i.client_id=c.id AND i.state IN ('sending','submitted','unknown'))":'');
  const result=await d.batch([
-  d.prepare("INSERT OR IGNORE INTO cmcalls_loads(id,project_id,created_at,token) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM cmcalls_projects WHERE id=? AND json_extract(data,'$.revision')=?) AND ?=(SELECT json_group_array(json_object('id',id,'data',data)) FROM (SELECT id,data FROM settings WHERE id='base-settings' OR id LIKE 'crmcalls-project-%' ORDER BY id))").bind(loadId,id,at,token,id,revision,settingsSnapshot),
+  d.prepare("INSERT OR IGNORE INTO cmcalls_loads(id,project_id,created_at,token) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM cmcalls_projects WHERE id=? AND json_extract(data,'$.revision')=?) AND ?=(SELECT json_group_array(json_object('id',id,'data',data)) FROM (SELECT id,data FROM (SELECT id,data FROM settings WHERE id='base-settings' OR id LIKE 'crmcalls-project-%' UNION ALL SELECT id,data FROM cmcalls_projects) ORDER BY id))").bind(loadId,id,at,token,id,revision,settingsSnapshot),
   ...rows.slice(0,dailyCount).flatMap((r:any)=>[
    d.prepare(`INSERT OR IGNORE INTO cmcalls_members(project_id,client_id,loaded_at,load_id) SELECT ?,c.id,?,? FROM clients c WHERE c.id=? AND c.version=? AND COALESCE(json_extract(c.data,'$.owner'),'')='' AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.client_id=c.id AND json_extract(o.data,'$.status') NOT IN ('refused','redeemed','returned')) ${guards} AND EXISTS(SELECT 1 FROM cmcalls_loads WHERE id=? AND token=?) AND EXISTS(SELECT 1 FROM cmcalls_projects WHERE id=? AND json_extract(data,'$.revision')=?)`).bind(id,at,loadId,r.id,r.version,loadId,token,id,revision),
    d.prepare("UPDATE clients SET data=json_set(data,'$.distributedAt',?),version=version+1 WHERE id=? AND version=? AND EXISTS(SELECT 1 FROM cmcalls_members WHERE project_id=? AND client_id=? AND load_id=?)").bind(automatic?workDate(today,1):today,r.id,r.version,id,r.id,loadId)
@@ -72,5 +73,7 @@ export async function loadCMProject(d:Db,id:string,revision:string,requestId:str
 export async function runCMCalls(d:Db,now=new Date()){
  const today=moscowDate(now),weekday=new Date(today+'T12:00:00Z').getUTCDay();if(weekday===0||weekday===6)return;
  const time=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit',hour12:false}).format(now);
- for(const p of await cmProjects(d))if(p.enabled&&p.sendTime<=time)await loadCMProject(d,p.id,p.revision,'',now,true);
+ const errors:string[]=[];
+ for(const p of await cmProjects(d))if(p.enabled&&p.sendTime<=time){try{await loadCMProject(d,p.id,p.revision,'',now,true);}catch(e){errors.push(p.name+': '+(e instanceof Error?e.message:'Ошибка загрузки'));}}
+ if(errors.length)throw Error(errors.join('; '));
 }
