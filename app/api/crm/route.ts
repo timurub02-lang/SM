@@ -1,3 +1,4 @@
+import {prepareCRMCallsEmployeeSave} from '@/lib/crmcalls-employee-save';
 import {prepareCMCallsAccess} from '@/lib/cmcalls-access';
 import {managesWorkDepartment,coversHead} from '@/lib/head-vacation';
 import {canReviewOrders,reviewRole} from '@/lib/order-review-access';
@@ -919,15 +920,22 @@ async function handlePOST(request:Request){
    if(enabled&&!account&&!passwordHash)throw Error("Задайте пароль для включения входа сотрудника");
   }
   const cmcallsAccess=prepareCMCallsAccess(employee,data.role,existing,p.employee.cmcallsAccess);
+  if(p.employee.crmcallsLink!==undefined&&(!existing||!(employee?.role==='admin'||employee?.role==='department_head')))throw Error('Связь CRMCalls недоступна');
+  const crmcallsLink=await prepareCRMCallsEmployeeSave(d,p.employee.crmcallsLink,eid,data.role,enabled);
   const oktell=prepareOktellLink(employee,data,existing,p.employee.oktellRequested);
   const rateLedger=p.employee.leaderRates!==undefined?await d.prepare("SELECT data FROM settings WHERE id='premium-ledger'").first<{data:string}>():null;
   const rateEdit=p.employee.leaderRates!==undefined?editLeaderRates(employee,existing,s.employees,p.employee.leaderRates,rateLedger?JSON.parse(rateLedger.data):null):null;
   if(rateEdit&&data.role!=='department_head')throw Error('Проценты доступны только руководителю');
   const saved=json({...data,cmcallsAccess,...(existing?.vacation&&data.role==="department_head"&&existing.department===data.department?{vacation:existing.vacation}:{}),...(existing?.cashDisabled?{cashDisabled:true}:{}),...(existing?.canCreateRedemptionStaff&&data.role==='redemption'?{canCreateRedemptionStaff:true}:{}),...(data.role==='department_head'&&existing?.leaderPremium?{leaderPremium:rateEdit?.terms??existing.leaderPremium}:{}),...(oktell?{oktell}:{}),id:eid,...(!p.id?{version:1}:{})});
   const rateGuard=rateEdit?.changed?(rateLedger?" AND EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger' AND data=?)":" AND NOT EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger')"):'';
-  const statements=[p.id?d.prepare("UPDATE employees SET data=?,version=version+1 WHERE id=? AND version=?"+rateGuard).bind(saved,eid,p.version,...(rateEdit?.changed&&rateLedger?[rateLedger.data]:[])):d.prepare("INSERT INTO employees(id,data) VALUES(?,?)").bind(eid,saved)];
+  const crmcallsGuard=crmcallsLink?" AND EXISTS(SELECT 1 FROM settings WHERE id='crmcalls-incoming-config' AND data=?)":'';
+  const statements=[p.id?d.prepare("UPDATE employees SET data=?,version=version+1 WHERE id=? AND version=?"+rateGuard+crmcallsGuard).bind(saved,eid,p.version,...(rateEdit?.changed&&rateLedger?[rateLedger.data]:[]),...(crmcallsLink?[crmcallsLink.before]:[])):d.prepare("INSERT INTO employees(id,data) VALUES(?,?)").bind(eid,saved)];
   const guard="EXISTS(SELECT 1 FROM employees WHERE id=? AND data=? AND version=?)";
   const args=[eid,saved,p.id?p.version+1:1];
+  if(crmcallsLink){
+   statements.push(d.prepare(`UPDATE settings SET data=? WHERE id='crmcalls-incoming-config' AND data=? AND ${guard}`).bind(crmcallsLink.after,crmcallsLink.before,...args));
+   if(crmcallsLink.userId)statements.push(d.prepare(`UPDATE crmcalls_incoming SET state='pending',reason='' WHERE state='review' AND reason='Сопоставьте оператора CRMCalls с действующим оператором CRM' AND json_extract(data,'$.user.id')=? AND ${guard}`).bind(crmcallsLink.userId,...args));
+  }
   if(rateEdit?.changed&&rateLedger)statements.push(d.prepare(`UPDATE settings SET data=? WHERE id='premium-ledger' AND data=? AND ${guard}`).bind(json(rateEdit.ledger),rateLedger.data,...args));
   if(personalAuth()){
    if(passwordHash)statements.push(d.prepare(`INSERT INTO auth_accounts(employee_id,password_hash,enabled) SELECT ?,?,? WHERE ${guard} ON CONFLICT(employee_id) DO UPDATE SET password_hash=excluded.password_hash,enabled=excluded.enabled`).bind(eid,passwordHash,enabled?1:0,...args));
