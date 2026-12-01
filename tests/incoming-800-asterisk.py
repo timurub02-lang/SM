@@ -33,9 +33,10 @@ def main():
         with wave.open(str(sounds / "crm800-greeting.wav"), "wb") as wav:
             wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
             wav.writeframes(bytes(32000))
-        queue = work / "queue.sqlite"
-        cfg = work / "pbx.json"
-        cfg.write_text(json.dumps({"node":"fixture", "routes":{"mtt":"+78000000001","megafon":"+78000000002"}}))
+        queue = Path(sys.argv[1]) if len(sys.argv)>1 else work / "queue.sqlite"
+        cfg = Path(sys.argv[2]) if len(sys.argv)>2 else work / "pbx.json"
+        if len(sys.argv)==1:
+            cfg.write_text(json.dumps({"node":"fixture", "routes":{"mtt":"+78000000002","megafon":"+78000000001"}}))
         agi = work / "capture"
         agi.write_text('#!/bin/sh\nexec /usr/bin/python3 "' + str(pbx / "crm-incoming-800.py") +
                        '" "$@" --config "' + str(cfg) + '" --db "' + str(queue) + '"\n')
@@ -43,8 +44,8 @@ def main():
         contexts = (pbx / "crm-incoming-800.extensions.conf").read_text()
         contexts = contexts.replace("/usr/local/libexec/crm-incoming-800.py", str(agi))
         (work / "extensions.conf").write_text("[general]\nstatic=yes\n" + contexts +
-            "\n[fixture]\nexten => mtt,1,Set(CALLERID(num)=79990000001)\n same => n,Goto(crm800-mtt,s,1)\n"
-            "exten => megafon,1,Set(CALLERID(num)=79990000002)\n same => n,Goto(crm800-megafon,s,1)\n")
+            "\n[fixture]\nexten => mtt,1,Set(CALLERID(num)=79990000801)\n same => n,Goto(crm800-mtt,s,1)\n"
+            "exten => megafon,1,Set(CALLERID(num)=79990000802)\n same => n,Goto(crm800-megafon,s,1)\n")
         (work / "modules.conf").write_text("[modules]\nautoload=no\n" +
             "".join("load => " + name + ".so\n" for name in
                     ("pbx_config","res_speech","res_agi","app_stack","app_playback","format_wav","codec_ulaw",
@@ -77,7 +78,7 @@ def main():
                 wait_for(lambda: "0 active channels" in cli("core show channels"))
                 with sqlite3.connect(queue) as db:
                     rows = db.execute("SELECT json_extract(payload,'$.route'),json_extract(payload,'$.phone'),state FROM queue ORDER BY 1").fetchall()
-                assert rows == [("megafon","+79990000002","pending"),("mtt","+79990000001","pending")], rows
+                assert rows == [("megafon","+79990000802","pending"),("mtt","+79990000801","pending")], rows
                 log.flush()
                 log.seek(0)
                 output=log.read()

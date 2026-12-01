@@ -119,6 +119,9 @@ jobs:
           python3 tests/inventory.py
           python3 tests/pbx-call-queue.py
           python3 tests/incoming-800-queue.py
+          sudo systemctl mask --runtime asterisk.service
+          sudo apt-get install -y --no-install-recommends asterisk asterisk-modules
+          sudo unshare --net bash -ec 'ip link set lo up; exec runuser -u "$1" -- "$2" --experimental-strip-types tests/incoming-800-http.mjs --asterisk' _ "$(id -un)" "$(command -v node)"
           python3 tests/phone-analysis.py
           python3 tests/phone-replacement-pbx.py
       - name: Upload isolated 8-800 prerelease tooling (never installed automatically)
