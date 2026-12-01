@@ -115,6 +115,7 @@ export function warehouseReadOnly(role:Employee['role']){
 }
 export function mayCallEndpoint(e:Employee,url:URL,method:string,p:any){
  const path=url.pathname;
+ if(path==='/api/cmcalls-agent')return ['GET','POST'].includes(method)&&e.role==='operator'&&e.cmcallsAccess===true;
  if(path==='/api/cmcalls')return e.role==='admin'&&['GET','POST'].includes(method);
  if(path==='/api/crmcalls-employee')return ['GET','POST'].includes(method)&&['admin','department_head'].includes(e.role);
  if(path==='/api/call-reviews')return canReviewCalls(e)&&['GET','POST'].includes(method);

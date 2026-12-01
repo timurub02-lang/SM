@@ -1,0 +1,20 @@
+[Unit]
+Description=CMCalls isolated VM106 dispatcher
+After=network-online.target asterisk.service
+Wants=network-online.target
+Requires=asterisk.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/cmcalls/worker.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/cmcalls /etc/asterisk
+
+[Install]
+WantedBy=multi-user.target
