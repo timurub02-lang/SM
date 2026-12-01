@@ -35,5 +35,9 @@ try{
  assert.equal(adminStats.find(s=>s.id==='other').name,'Выкуп (buyer2)');
  const buyerView=await redemptionStats(d,{id:'buyer',role:'redemption'},'2026-10-16');
  assert.ok(buyerView.every(s=>s.role==='department_head'));
+ await d.prepare('UPDATE employees SET data=? WHERE id=?').bind(JSON.stringify({name:'Иван',role:'department_head',department:'1'}),'ivan').run();
+ await d.prepare('UPDATE employees SET data=? WHERE id=?').bind(JSON.stringify({name:'Мария',role:'department_head',department:'MNV_'}),'maria').run();
+ const labels=Object.fromEntries((await redemptionStats(d,admin,'2026-10-16')).map(s=>[s.id,s.departmentLabel]));
+ assert.equal(labels.ivan,'SKP');assert.equal(labels.maria,'MNV');assert.equal(labels.buyer,undefined);
  console.log('Stats passed: independent authors, unique orders, first ND, overwrites, Moscow day, archive cutoff, role visibility');
 }finally{d.close();}

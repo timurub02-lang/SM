@@ -1,5 +1,6 @@
 import type {ActivityDb as Db} from './activity-store.ts';
 import type {Employee} from './crm.ts';
+import {departments} from './department-directory.ts';
 import {dayPlus,validDate} from './redemption.ts';
 
 export async function redemptionStats(d:Db,actor:Employee,day:string,archive=false){
@@ -28,6 +29,8 @@ export async function redemptionStats(d:Db,actor:Employee,day:string,archive=fal
   const duplicate=v.role==='redemption'&&entries.some(other=>other.id!==v.id&&other.role===v.role&&other.name===v.name);
   const login=byId.get(v.id)?.login;
   const name=duplicate&&login&&login!==v.name?v.name+' ('+login+')':v.name;
-  return {id:v.id,name,role:v.role,count:v.orders.size};
+  const department=v.role==='department_head'&&byId.get(v.id)?.department;
+  return {id:v.id,name,role:v.role,count:v.orders.size,
+   ...(department?{departmentLabel:(departments[department]||department).replace(/_+$/,'')}:{})};
  }).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'ru'));
 }
