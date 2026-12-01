@@ -18,6 +18,8 @@ try{
  assert.match(offline,/notice amber/);assert.match(offline,/Повторить/);
  assert.doesNotMatch(offline,/return-reconciliation-alert|СДЭК отметил вручение|Сверьте возвраты/);
  const pending=[{id:'LV-test',number:'123',deliveredAt:'2026-11-15T15:00:00Z',stockHandled:true}];
+ assert.equal(render(pending,'','admin'),'');
+ assert.match(render(pending,'','chief_logistic'),/return-reconciliation-alert/);
  assert.match(render(pending),/return-reconciliation-alert/);assert.match(render(pending),/СДЭК отметил вручение/);
  assert.match(render(pending,'Не удалось обновить список возвратов'),/return-reconciliation-alert/);
  assert.equal(render([{...pending[0],check:{state:'confirmed'}}]),'');
