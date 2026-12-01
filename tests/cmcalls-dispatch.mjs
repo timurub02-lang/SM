@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {openDatabase} from '../server/sqlite.ts';
+import {initialBaseSettings} from '../lib/base-policy.ts';
+import {createCMProject,controlCMProject} from '../lib/cmcalls-projects.ts';
+import {cmEndpoint,cmManifest,cmReadiness,cmClaim,cmAuthorize,cmEvent,initCMDispatch} from '../lib/cmcalls-dispatch.ts';
+const d=openDatabase(':memory:'),now=Date.parse('2026-12-01T10:00:00Z'),instance=crypto.randomUUID();
+process.env.CMCALLS_INSTANCE_ID=instance;process.env.CMCALLS_DIAL_ENABLED='1';
+for(const sql of ['CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE employees(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE auth_accounts(employee_id TEXT PRIMARY KEY,enabled INTEGER)','CREATE TABLE clients(id TEXT PRIMARY KEY,phone TEXT,data TEXT,version INTEGER DEFAULT 1)','CREATE TABLE orders(id TEXT PRIMARY KEY,client_id TEXT,data TEXT)'])await d.prepare(sql).run();
+await d.prepare('INSERT INTO settings VALUES(?,?)').bind('base-settings',JSON.stringify({config:initialBaseSettings()})).run();
+await initCMDispatch(d);
+for(const base of ['M','J']){
+ const p=await createCMProject(d,{name:base,base});p.sheet='П';p.desiredState='running';await d.prepare('UPDATE cmcalls_projects SET data=? WHERE id=?').bind(JSON.stringify(p),p.id).run();
+ const op='op'+base,c='client'+base;
+ await d.prepare('INSERT INTO employees VALUES(?,?)').bind(op,JSON.stringify({id:op,role:'operator',cmcallsAccess:true,baseAccess:base})).run();
+ await d.prepare('INSERT INTO auth_accounts VALUES(?,1)').bind(op).run();
+ await d.prepare("INSERT INTO cmcalls_agents VALUES(?,'ready',?)").bind(op,now).run();
+ await d.prepare('INSERT INTO clients(id,phone,data) VALUES(?,?,?)').bind(c,'7999000000'+(base==='M'?'1':'2'),JSON.stringify({id:c,phone:'7999000000'+(base==='M'?'1':'2'),baseType:base,sheet:'П',owner:''})).run();
+ await d.prepare('INSERT INTO cmcalls_members VALUES(?,?,?,?)').bind(p.id,c,new Date(now).toISOString(),'load').run();
+}
+const h={instanceId:instance,reachable:true,trunkReady:false,endpoints:['M','J'].map(b=>cmEndpoint('op'+b)),version:'20.6'};
+await cmManifest(d,h,now);assert.equal((await cmReadiness(d,now)).ready,false);assert.equal(await cmClaim(d,instance,now),null);
+await cmManifest(d,{...h,trunkReady:true},now);
+assert.equal((await cmReadiness(d,now+16000)).ready,false,'stale heartbeat cannot dial');
+process.env.CMCALLS_DIAL_ENABLED='0';assert.equal(await cmClaim(d,instance,now),null);process.env.CMCALLS_DIAL_ENABLED='1';
+const a=await cmClaim(d,instance,now),b=await cmClaim(d,instance,now);assert(a&&b);assert.notEqual(a.id,b.id);assert.equal(a.operatorId,'op'+a.base);assert.equal(b.operatorId,'op'+b.base);assert.equal(await cmClaim(d,instance,now),null,'locks protect both agents and clients');
+assert.equal(await cmAuthorize(d,a.id,instance,now),true);assert.equal(await cmAuthorize(d,a.id,instance,now),false,'authorization single-use');
+const row=await d.prepare('SELECT data FROM cmcalls_projects WHERE id=?').bind(b.projectId).first(),p=JSON.parse(row.data);
+await controlCMProject(d,p.id,'pause',p.revision,crypto.randomUUID(),'admin');assert.equal(await cmAuthorize(d,b.id,instance,now),false,'pause fences queued commands');
+const updated=JSON.parse((await d.prepare('SELECT data FROM cmcalls_projects WHERE id=?').bind(p.id).first()).data);
+await assert.rejects(()=>controlCMProject(d,p.id,'clear',updated.revision,crypto.randomUUID(),'admin'),/дождитесь/);
+const event={id:crypto.randomUUID(),callId:a.id,type:'unknown',reason:'connection_lost'};await cmEvent(d,event,instance,now);await cmEvent(d,event,instance,now);
+assert.equal((await d.prepare('SELECT COUNT(*) n FROM cmcalls_call_events').first()).n,1);
+assert.equal((await d.prepare('SELECT closed_at FROM cmcalls_attempts WHERE id=?').bind(a.id).first()).closed_at,null,'unknown never silently releases reservation');
+await cmEvent(d,{...event,id:crypto.randomUUID(),type:'ended'},instance,now);assert.equal((await d.prepare('SELECT state FROM cmcalls_agents WHERE employee_id=?').bind(a.operatorId).first()).state,'break');
+await cmEvent(d,{...event,id:crypto.randomUUID(),type:'bridged'},instance,now);assert.equal((await d.prepare('SELECT state FROM cmcalls_attempts WHERE id=?').bind(a.id).first()).state,'ended');
+d.close();console.log('CMCalls dispatcher: trunk/heartbeat gates, M/J routing, locks, pause fencing, one-use authorization, event deduplication passed');

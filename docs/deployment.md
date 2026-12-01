@@ -580,3 +580,47 @@ actor, prior project and removed membership references with idempotent command
 IDs. Physical clients/orders and external provider contacts are never deleted.
 No Asterisk project registry or queue is claimed to exist until an adapter is
 implemented and verified separately against the isolated new Asterisk instance.
+
+### Isolated CMCalls dispatcher (VM106)
+
+`/api/cmcalls-worker` is a separate machine endpoint, authenticated with a new
+32+ character `CMCALLS_WORKER_TOKEN` and exact `CMCALLS_INSTANCE_ID` in the CRM
+environment. Never use credentials from VM101. VM106 pulls the project manifest,
+so creation/deletion is reflected without copying customer lists to Asterisk.
+The CRM owns contacts and sends only one authorized attempt to the worker.
+
+Install `scripts/cmcalls/{diagnostic.py,worker.py}` separately on verified VM106,
+with the root-owned identity marker described in the diagnostic code. The worker
+uses HTTPS to CRM and loopback AMI only. `worker.json` is root-only and contains
+url, token, amiSecret and `trunkEnabled:false`. AMI user cmcalls needs read
+call,user,system and write originate; do not grant command/config permissions.
+Install the provided empty default/CMCalls dialplan only on VM106. Configure a
+new private UDP transport named cmcalls-udp and include cmcalls-agents.conf and
+cmcalls-trunk.conf; leave the trunk file empty. The worker generates dedicated
+SIP profiles only for enabled, active CMCalls operators with explicit M or J.
+Secrets remain in /var/lib/cmcalls/worker.sqlite, not in CRM/browser/log output.
+This does not register operators' phones; phone/browser connection is a separate
+step before a live test. No production endpoint/trunk/settings are reused.
+
+`CMCALLS_DIAL_ENABLED=0` is mandatory at initial installation. Readiness also
+requires a fresh 15-second heartbeat, a qualified cmcalls-trunk contact and a
+registered operator endpoint. Project Start is rejected without readiness; there
+is no stored latent start. Operators must explicitly renew Ready every <30s via
+the authenticated cmcalls-agent endpoint; the existing admin-only rollout does
+not yet expose the operator panel. No Ready operators means no calls.
+
+Claims use exclusive client/operator locks, current shared eligibility, active
+account, exact M/J and a final one-use revision check before dialing. The worker
+persists before sending AMI Originate. Lost replies/restarts never redial; unknown
+attempts keep their locks pending investigation. Events use a durable local
+outbox and unique IDs. Pause stops new authorizations, not established calls.
+Clear/delete refuse unresolved attempts; pause and resolve them first. Completed
+calls leave the operator on break, requiring an explicit Ready action. A customer
+answer is not human/robot detection. AMD, browser audio, recordings and result/order
+UI are not implemented by this adapter and must not be claimed as operational.
+
+Initial verification must show reachable=true, trunkReady=false, no new channels,
+correct M/J manifests and Start rejected. Real calls require a later configured
+trunk, registered test operator and an explicitly authorized test number. Rollback:
+stop cmcalls-worker on VM106 and set CMCALLS_DIAL_ENABLED=0 in CRM; keep attempts,
+local SQLite outbox and project history. Never use VM101 for installation/testing.
