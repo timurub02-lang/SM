@@ -109,7 +109,7 @@ try{
  const linkRead=await call(employeePath,cookies.department_head);assert.equal(linkRead.status,200,linkRead.text);
  const link=JSON.parse(linkRead.text);assert.equal(link.name,'Тест CRMCalls оператор');assert.ok(!('config' in link));assert.ok(!('operators' in link));assert.ok(!linkRead.text.includes('secretHash'));
  for(const role of ['operator','chief_logistic','logistic','courier','redemption','purchasing'])assert.equal((await call(employeePath,cookies[role])).status,403);
- const outsider={id:'outside-op',name:'Other department',role:'operator',department:'outside',version:1};
+ const outsider={id:'outside-op',login:'outside-op',name:'Other department',role:'operator',department:'outside',version:1};
  d.prepare('INSERT INTO employees(id,data) VALUES(?,?)').run(outsider.id,JSON.stringify(outsider));
  for(const method of ['GET','POST']){
   const denied=await call('/api/crmcalls-employee?employeeId=outside-op',cookies.department_head,method==='POST'?{employeeId:'outside-op',name:link.name,revision:link.revision}:undefined);
@@ -124,6 +124,22 @@ try{
  const unlink=await call('/api/crmcalls-employee',cookies.department_head,{...baseLink,name:'',revision:reloadLink.revision});assert.equal(unlink.status,200,unlink.text);
  const relink=await call('/api/crmcalls-employee',cookies.department_head,{...baseLink,revision:JSON.parse(unlink.text).revision});assert.equal(relink.status,200,relink.text);
  assert.equal((await call('/api/crmcalls?incoming=1',cookies.department_head)).status,403);
+ // The normal employee Save commits the mapping and profile together.
+ d.prepare("UPDATE employees SET data=json_set(data,'$.department','1') WHERE id IN ('operator','department_head')").run();
+ const profile={name:'Тест operator',alias:'Общее сохранение',login:'operator',skLogin:'',role:'operator',department:'1',salary:0,bonus:7,baseAccess:'M',accessEnabled:true};
+ const savedLink=JSON.parse((await call(employeePath,cookies.admin)).text);
+ const currentVersion=()=>d.prepare("SELECT version FROM employees WHERE id='operator'").get().version;
+ const saveProfile=changes=>call('/api/crm',cookies.admin,{action:'saveEmployee',id:'operator',version:currentVersion(),employee:{...profile,...changes}});
+ const beforeProfile=d.prepare("SELECT data FROM employees WHERE id='operator'").get().data;
+ const invalid=await saveProfile({crmcallsLink:{name:'Неизвестный сотрудник',revision:savedLink.revision}});assert.equal(invalid.status,400,invalid.text);
+ assert.equal(d.prepare("SELECT data FROM employees WHERE id='operator'").get().data,beforeProfile,'Invalid mapping does not partially save profile');
+ const unlinked=await saveProfile({crmcallsLink:{name:'',revision:savedLink.revision}});assert.equal(unlinked.status,200,unlinked.text);
+ const emptyLink=JSON.parse((await call(employeePath,cookies.admin)).text);assert.equal(emptyLink.name,'');
+ const staleProfile=d.prepare("SELECT data FROM employees WHERE id='operator'").get().data;
+ const stale=await saveProfile({alias:'Не сохранять',crmcallsLink:{name:link.name,revision:savedLink.revision}});assert.equal(stale.status,400,stale.text);assert.equal(d.prepare("SELECT data FROM employees WHERE id='operator'").get().data,staleProfile);
+ const linked=await saveProfile({crmcallsLink:{name:link.name,revision:emptyLink.revision}});assert.equal(linked.status,200,linked.text);
+ assert.equal(JSON.parse((await call(employeePath,cookies.admin)).text).name,link.name);
+ assert.equal(JSON.parse(d.prepare("SELECT data FROM employees WHERE id='operator'").get().data).alias,profile.alias);
  console.log('CRMCalls HTTP: all non-admin roles denied, identity/CSRF, protected sheets, secret masking, preview, CAS and disabled scheduling passed');
  if(process.env.CRMCALLS_UI_TEST==='1'){
   console.log('Synthetic UI available on '+origin+'; admin / '+password);
