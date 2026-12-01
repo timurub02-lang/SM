@@ -475,7 +475,15 @@ body:has(.courier-design-aurora){background:#191a1e}
 
 .incoming-tabs{display:flex;align-items:center;flex-wrap:wrap;width:fit-content}.incoming-tabs button{white-space:nowrap}
 
-.redemption-heading-row{display:flex;align-items:flex-start;gap:24px;flex-wrap:wrap}.redemption-mini-stats{display:flex;align-items:center;gap:4px;flex-wrap:wrap;flex:1;min-width:250px}.redemption-mini-stats>span{padding:7px 10px;font-size:14px}.redemption-stat{display:inline-flex;align-items:center;gap:10px;background:#ffffffc9;border-radius:9px;color:#26364e}.redemption-stat b{font-variant-numeric:tabular-nums}
+.redemption-header{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 24px}
+.redemption-controls,.redemption-summary{display:grid;align-content:start;gap:4px;min-width:0}
+.redemption-controls{flex:1 1 680px}
+.redemption-controls>.incoming-tabs{justify-self:start;max-width:100%}
+.redemption-controls>small,.redemption-controls>.notice{font-size:11px}
+.redemption-controls>.notice{margin:0;padding:2px 8px;justify-self:start}
+.redemption-summary{flex:1.2 1 420px}
+.redemption-summary>.redemption-day-counts{text-align:right;font-size:13px}
+.redemption-mini-stats{display:flex;align-items:center;gap:4px;flex-wrap:wrap;flex:1;min-width:250px}.redemption-mini-stats>span{padding:7px 10px;font-size:14px}.redemption-stat{display:inline-flex;align-items:center;gap:10px;background:#ffffffc9;border-radius:9px;color:#26364e}.redemption-stat b{font-variant-numeric:tabular-nums}
 
 .redemption-track-mode [data-slot=switch]{width:36px;height:22px;padding:2px}.redemption-track-mode [data-slot=switch-thumb]{width:16px;height:16px}
 .redemption-card-toolbar .browser-call-button{background:linear-gradient(#3095ff,#0978f5);border-color:#167ced;color:#fff;box-shadow:inset 0 1px 0 #ffffff49,0 3px 7px #1366d21b}
@@ -496,7 +504,7 @@ body:has(.courier-design-aurora){background:#191a1e}
 .redemption-grid .redemption-comments{min-width:180px;width:220px;max-width:220px}
 .redemption-grid .redemption-comment-preview{max-width:186px}
 
-.redemption-mini-stats .redemption-stat-buyout{background:#e2f2ef;color:#235750}.redemption-toolbar>.redemption-day-counts{font-size:13px;margin-left:auto;padding-left:2px}
+.redemption-mini-stats .redemption-stat-buyout{background:#e2f2ef;color:#235750}
 
 .redemption-grid .redemption-operator-return{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left}.redemption-operator-plus{font-size:17px;line-height:22px;min-width:22px;text-align:center}
 

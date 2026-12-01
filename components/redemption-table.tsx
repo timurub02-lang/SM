@@ -116,33 +116,40 @@ export function RedemptionTable({employee,settings,setSettings,operatorQueue=fal
  }
  const trackHeading=canSelectTracks?<label className="redemption-track-mode" title="Включено — выделяются и копируются только треки"><span>Трек СДЭК</span><Switch aria-label="Выделять только треки" checked={tracksOnly} onCheckedChange={setTrackSelectionEnabled}/></label>:'Трек СДЭК';
  return <div className="stack redemption" ref={trackContainer}>{!incomingRequest&&<>
-  {!operatorQueue&&<div className="redemption-heading-row"><div className="tabs-line incoming-tabs" role="group" aria-label="Разделы таблицы выкупа">{tabs.map(t=><button type="button" key={t.id} data-state={(historyTab?'all':tab)===t.id?'active':'inactive'} aria-pressed={(historyTab?'all':tab)===t.id} onClick={()=>{setTab(t.id);setArchive('');}}>{t.label}</button>)}</div>{data.stats?.length>0&&(!archiveOrder||employee.role==='admin')&&<div className="tabs-line redemption-mini-stats" role="group" aria-label="Обработано заказов" title="За день каждый заказ засчитывается сотруднику один раз. НД засчитывается только первым действием дня.">
-   <span className="muted">Обработано · {dateLabel(actionDay)}</span>
-   {['department_head','redemption'].map(role=>data.stats.filter((s:any)=>(s.role||'department_head')===role).map((s:any)=>
-    <span key={s.id} className={'redemption-stat'+(role==='redemption'?' redemption-stat-buyout':'')} title={(role==='redemption'?'Отдел выкупа':'РК')+' · '+s.name}>
-     <span>{s.departmentLabel||s.name}</span><b>{s.count}</b>
-    </span>
-   ))}
-  </div>}</div>}
-  {operatorQueue&&<small className="muted">На обработку — до 48 часов Пн–Пт, но не позже конца срока хранения. Укажите дату доставки или «На возврат». После срока заказ автоматически вернётся отделу выкупа.</small>}
-  {historyTab&&<small className="muted">Введите короткий или полный номер заказа, чтобы увидеть его текущее состояние и историю по дням.</small>}
-  {tab==='returns'&&<small className="muted">Введите возвратную накладную. Серые заказы ожидают проверки СДЭК и остаются здесь до подтверждения. После проверки заказ автоматически уйдёт в возврат логисту для приёма на склад.</small>}
-  {tab==='confirm'&&<small className="muted">Подтверждённые заказы остаются здесь серыми до конца дня. Сотрудник выкупа нажимает «Проверен», чтобы скрыть проверенный заказ сразу. Затем заказы скрываются до назначенной даты выкупа и возвращаются в основную таблицу.</small>}
-  <div className="redemption-toolbar">
-   <input aria-label="Поиск заказа в таблице" placeholder="Номер заказа, трек, клиент или оператор" value={search} onChange={e=>{
-    setSearch(e.target.value);
-    if(e.target.value.trim()&&!mainTableOnly&&!operatorQueue){setTab('all');setArchive('');}
-   }}/>
-   <button className="secondary" onClick={()=>{void load();if(numberSearch)setArchiveRefresh(v=>v+1);}}>Обновить</button>
-   {!historyTab&&<button className="secondary" disabled={!search.trim()} onClick={()=>void history(search.trim())}>История по номеру заказа</button>}
-   {historyTab&&!query&&<label>Показать <select value={archive} onChange={e=>{
-    setArchive(e.target.value);setTab(e.target.value?'archive':'all');
-   }}><option value="">Сейчас</option>{data.archives.map((a:any)=><option key={a.day} value={a.day}>Таблица за {dateLabel(a.day)}</option>)}</select></label>}
-   {!operatorQueue&&!archiveOrder&&tab!=='archive'&&data.stats?.length>0&&<small className="muted redemption-day-counts">За сегодня: {data.dayCounts?.total||0} · Утром: {data.dayCounts?.morning||0} · Добавилось: {data.dayCounts?.added||0} · Без автора: {data.dayCounts?.withoutAuthor||0}</small>}</div>
-
+  <div className="redemption-header">
+   <div className="redemption-controls">
+    {!operatorQueue&&<div className="tabs-line incoming-tabs" role="group" aria-label="Разделы таблицы выкупа">{tabs.map(t=><button type="button" key={t.id} data-state={(historyTab?'all':tab)===t.id?'active':'inactive'} aria-pressed={(historyTab?'all':tab)===t.id} onClick={()=>{setTab(t.id);setArchive('');}}>{t.label}</button>)}</div>}
+    {operatorQueue&&<small className="muted">На обработку — до 48 часов Пн–Пт, но не позже конца срока хранения. Укажите дату доставки или «На возврат». После срока заказ автоматически вернётся отделу выкупа.</small>}
+    {historyTab&&<small className="muted">Введите короткий или полный номер заказа, чтобы увидеть его текущее состояние и историю по дням.</small>}
+    {tab==='returns'&&<small className="muted">Введите возвратную накладную. Серые заказы ожидают проверки СДЭК и остаются здесь до подтверждения. После проверки заказ автоматически уйдёт в возврат логисту для приёма на склад.</small>}
+    {tab==='confirm'&&<small className="muted">Подтверждённые заказы остаются здесь серыми до конца дня. Сотрудник выкупа нажимает «Проверен», чтобы скрыть проверенный заказ сразу. Затем заказы скрываются до назначенной даты выкупа и возвращаются в основную таблицу.</small>}
+    <div className="redemption-toolbar">
+     <input aria-label="Поиск заказа в таблице" placeholder="Номер заказа, трек, клиент или оператор" value={search} onChange={e=>{
+      setSearch(e.target.value);
+      if(e.target.value.trim()&&!mainTableOnly&&!operatorQueue){setTab('all');setArchive('');}
+     }}/>
+     <button className="secondary" onClick={()=>{void load();if(numberSearch)setArchiveRefresh(v=>v+1);}}>Обновить</button>
+     {!historyTab&&<button className="secondary" disabled={!search.trim()} onClick={()=>void history(search.trim())}>История по номеру заказа</button>}
+     {historyTab&&!query&&<label>Показать <select value={archive} onChange={e=>{
+      setArchive(e.target.value);setTab(e.target.value?'archive':'all');
+     }}><option value="">Сейчас</option>{data.archives.map((a:any)=><option key={a.day} value={a.day}>Таблица за {dateLabel(a.day)}</option>)}</select></label>}
+    </div>
+    <small className="muted">Архив — 20:00 МСК · Подготовка заданий на завтра — 20:00 МСК. {data.config.automatic?'Отправка в СК включена.':'Отправка в СК выключена.'} {rows.length} заказов.</small>
+    {nightLocked&&<p className="notice">{redemptionNightNotice}</p>}
+   </div>
+   {!operatorQueue&&data.stats?.length>0&&(!archiveOrder||employee.role==='admin')&&<div className="redemption-summary">
+    <div className="tabs-line redemption-mini-stats" role="group" aria-label="Обработано заказов" title="За день каждый заказ засчитывается сотруднику один раз. НД засчитывается только первым действием дня.">
+     <span className="muted">Обработано · {dateLabel(actionDay)}</span>
+     {['department_head','redemption'].map(role=>data.stats.filter((s:any)=>(s.role||'department_head')===role).map((s:any)=>
+      <span key={s.id} className={'redemption-stat'+(role==='redemption'?' redemption-stat-buyout':'')} title={(role==='redemption'?'Отдел выкупа':'РК')+' · '+s.name}>
+       <span>{s.departmentLabel||s.name}</span><b>{s.count}</b>
+      </span>
+     ))}
+    </div>
+    {!archiveOrder&&tab!=='archive'&&<small className="muted redemption-day-counts">За сегодня: {data.dayCounts?.total||0} · Утром: {data.dayCounts?.morning||0} · Добавилось: {data.dayCounts?.added||0} · Без автора: {data.dayCounts?.withoutAuthor||0}</small>}
+   </div>}
+  </div>
   {archiveOrder&&<h3>Сейчас</h3>}
-  <small className="muted">Архив — 20:00 МСК · Подготовка заданий на завтра — 20:00 МСК. {data.config.automatic?'Отправка в СК включена.':'Отправка в СК выключена.'} {rows.length} заказов.</small>
-  {nightLocked&&<p className="notice">{redemptionNightNotice}</p>}
   <div className="redemption-scroll"><table className={'redemption-grid'+(tracksOnly?' redemption-tracks-only':'')}><thead><tr><th>Номер заказа</th><th>{trackHeading}</th><th>Статус</th><th aria-sort={peopleSort?.column==='operator'?(peopleSort.ascending?'ascending':'descending'):'none'}><button type="button" className="redemption-column-sort" onClick={()=>sortPeople('operator')}>Оператор <span aria-hidden="true">{peopleSort?.column==='operator'?(peopleSort.ascending?'↑':'↓'):'↕'}</span></button></th>{operatorQueue&&<><th>Причина возврата</th><th>Осталось</th></>}<th>Дата</th><th>Действие{['work','archive','operator'].includes(tab)?' · '+dateLabel(actionDay).slice(0,5):''}</th><th>Результат</th><th aria-sort={peopleSort?.column==='author'?(peopleSort.ascending?'ascending':'descending'):'none'}><button type="button" className="redemption-column-sort" onClick={()=>sortPeople('author')}>Автор <span aria-hidden="true">{peopleSort?.column==='author'?(peopleSort.ascending?'↑':'↓'):'↕'}</span></button></th><th>Комментарии</th><th>СХ</th>{['confirm','returns'].includes(tab)&&<th>Подтверждение</th>}</tr></thead><tbody>{rows.map((r:any)=>{const confirmed=tab==='confirm'&&dateConfirmedToday(r,data.day);const scheduled=operatorReturnScheduled(r);const returned=tab==='returns'&&r.result==='returned';const held=returned||confirmed||scheduled||awaitingOperator(r)&&!operatorQueue;const locked=held||tab==='archive'||nightLocked||['returned','delivered'].includes(r.result);return <tr key={r.order_id} className={held?'redemption-held':link===r.order_id?'redemption-highlight':''}>
    <td title={r.clientName+(r.testOnly?" · Тестовый":"")}><button className="link" disabled={held&&!confirmed&&!returned&&!operatorQueue} onClick={()=>void openOrder(r)}>{r.order_id}</button></td><td><RedemptionTrack track={r.track} tracksOnly={tracksOnly}/>{confirmed&&<small className="redemption-held-label">Дата подтверждена</small>}{held&&!confirmed&&!returned&&<small className="redemption-held-label">{scheduled?`У оператора · с ${dateLabel(r.operatorReturn.startsAt)} 09:00`:"У оператора · до "} {!scheduled&&new Date(r.operatorReturn.deadline).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'})}</small>}</td><td>{cdekStatuses.find(s=>s.code===r.status)?.label||r.status||'—'}</td><td>{['admin','redemption'].includes(employee.role)&&tab==='work'&&!['delivered','returned'].includes(r.result)&&!awaitingOperator(r)?<button disabled={nightLocked} className="link redemption-operator-return" title="Вернуть оператору" aria-label={`Вернуть заказ ${r.order_id} оператору ${r.login||'—'}`} onClick={()=>{setReturning(r);setReturnReason(returnReasons[0]);setReturnComment('');}}><span>{r.login||'—'}</span><span className="redemption-operator-plus" aria-hidden="true">+</span></button>:r.login||'—'}</td>{operatorQueue&&<><td>{r.operatorReturn.reason}{r.operatorReturn.comment&&<small> · {r.operatorReturn.comment}</small>}<small> · {r.operatorReturn.author}</small></td><td><ReturnCountdown deadline={r.operatorReturn.deadline} startsAt={r.operatorReturn.startsAt}/></td></>}<td>{dateLabel(dayOf(new Date(r.entered_at)))}</td>
    {['confirm','returns'].includes(tab)&&<td><button type="button" className={'redemption-action action-'+(r.action||'')} title={tab==='confirm'?'Изменить действие и результат':'Посмотреть историю действий'} disabled={held&&!confirmed&&!returned&&!operatorQueue} onClick={()=>tab==='confirm'?void openOrder(r):setActionHistory(r)}>{actions[r.action as keyof typeof actions]||'История'} <span aria-hidden="true">▾</span></button></td>}
