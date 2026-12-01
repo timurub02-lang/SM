@@ -60,7 +60,7 @@ export function CMCallsPhone({actorId}:{actorId:string}){
  }
  async function answer(){try{await phone.current?.answer();}catch{setError('Не удалось принять звонок. Проверьте доступ к микрофону.');}}
  async function hangup(){try{await phone.current?.hangup();}catch{setError('Не удалось завершить звонок. Проверьте соединение.');}}
- async function echo(){setBusy(true);setError('');try{await change('break');await phone.current?.call('sip:echo@crm.smanalytics.ru');setCall('talking');}catch{setError('Проверка звука недоступна');}finally{setBusy(false);}}
+ async function echo(){setBusy(true);setError('');try{const v=await request('break');setState(v.state);if(v.state==='busy')throw Error('call active');await phone.current?.call('sip:echo@crm.smanalytics.ru');setCall('talking');}catch{setError('Проверка звука недоступна');}finally{setBusy(false);}}
  const live=call==='ringing'||call==='talking';
  if(impersonation)return null;
  return <aside className="cm-browser-phone" aria-label="Гарнитура CMCalls">
