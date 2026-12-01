@@ -1,3 +1,4 @@
+import {prepareCMCallsAccess} from '@/lib/cmcalls-access';
 import {managesWorkDepartment,coversHead} from '@/lib/head-vacation';
 import {canReviewOrders,reviewRole} from '@/lib/order-review-access';
 import {needsHandoffReview,confirmByHead,canHeadRequestEdit} from '@/lib/head-confirmation';
@@ -917,11 +918,12 @@ async function handlePOST(request:Request){
    if(p.employee.password)passwordHash=await hashPassword(p.employee.password);
    if(enabled&&!account&&!passwordHash)throw Error("Задайте пароль для включения входа сотрудника");
   }
+  const cmcallsAccess=prepareCMCallsAccess(employee,data.role,existing,p.employee.cmcallsAccess);
   const oktell=prepareOktellLink(employee,data,existing,p.employee.oktellRequested);
   const rateLedger=p.employee.leaderRates!==undefined?await d.prepare("SELECT data FROM settings WHERE id='premium-ledger'").first<{data:string}>():null;
   const rateEdit=p.employee.leaderRates!==undefined?editLeaderRates(employee,existing,s.employees,p.employee.leaderRates,rateLedger?JSON.parse(rateLedger.data):null):null;
   if(rateEdit&&data.role!=='department_head')throw Error('Проценты доступны только руководителю');
-  const saved=json({...data,...(existing?.vacation&&data.role==="department_head"&&existing.department===data.department?{vacation:existing.vacation}:{}),...(existing?.cashDisabled?{cashDisabled:true}:{}),...(existing?.canCreateRedemptionStaff&&data.role==='redemption'?{canCreateRedemptionStaff:true}:{}),...(data.role==='department_head'&&existing?.leaderPremium?{leaderPremium:rateEdit?.terms??existing.leaderPremium}:{}),...(oktell?{oktell}:{}),id:eid,...(!p.id?{version:1}:{})});
+  const saved=json({...data,cmcallsAccess,...(existing?.vacation&&data.role==="department_head"&&existing.department===data.department?{vacation:existing.vacation}:{}),...(existing?.cashDisabled?{cashDisabled:true}:{}),...(existing?.canCreateRedemptionStaff&&data.role==='redemption'?{canCreateRedemptionStaff:true}:{}),...(data.role==='department_head'&&existing?.leaderPremium?{leaderPremium:rateEdit?.terms??existing.leaderPremium}:{}),...(oktell?{oktell}:{}),id:eid,...(!p.id?{version:1}:{})});
   const rateGuard=rateEdit?.changed?(rateLedger?" AND EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger' AND data=?)":" AND NOT EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger')"):'';
   const statements=[p.id?d.prepare("UPDATE employees SET data=?,version=version+1 WHERE id=? AND version=?"+rateGuard).bind(saved,eid,p.version,...(rateEdit?.changed&&rateLedger?[rateLedger.data]:[])):d.prepare("INSERT INTO employees(id,data) VALUES(?,?)").bind(eid,saved)];
   const guard="EXISTS(SELECT 1 FROM employees WHERE id=? AND data=? AND version=?)";
