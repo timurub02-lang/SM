@@ -525,3 +525,30 @@ adjustment; it is not carried into future periods.
 Only operator E-51a2a15a-0a6 (including an administrator's existing impersonation session) has the read-only «Открепились» tab in «Мои клиенты». It shows immutable names, release times and reasons for ten rolling days; no phone/card/order actions are exposed. The authenticated GET endpoint derives the employee from the session, never request parameters. Distribution, retention and ownership rules are unchanged.
 
 Base initialization adds operator_release_history and an ownership-change trigger. A one-time backfill takes recent saved release metadata and available release notices, without editing clients, orders or finances. Reassignment does not remove history. The additive history table has no operational client reference and survives merges and application rollback; expiry is a read filter, not client deletion. Automatic retention events now also retain the former owner and release reason. No separate worker is required.
+
+## Own CMCalls projects (separate from external CRMCalls)
+
+The administrator-only CMCalls tab creates local projects with an immutable M/J
+base. Project cards are blue/pink, and dialing remains paused. The employee's
+existing baseAccess is the routing prerequisite for future calling; this release
+neither provisions phones nor starts calls.
+
+Projects, memberships and idempotent load receipts use additive cmcalls_projects,
+cmcalls_members and cmcalls_loads tables. Preview is read-only. An explicit portion
+load or enabled workday schedule uses the shared distributionCandidates and
+floor(eligible/cycleDays) rule. Membership and shared distributedAt are committed
+atomically with client-version, ownership, active-order and in-flight export
+guards. Same-project members are excluded. Queued memberships do not permanently
+reserve a client from SK; shared oldest-first rotation changes after loading, not
+a guaranteed cycle-length embargo. Before future dialing, eligibility must be
+checked again. Source client fields remain in CRM without copies or renaming.
+
+The existing bundled sync-base worker runs local loading in a separate error
+boundary, Monday–Friday after the configured Moscow time, once per project/day.
+It skips missed days and caps each portion by remaining project candidates. The
+same base/sheet cannot have another active CMCalls schedule, and existing SK or
+external CRMCalls schedules block local enabling/loading. Loading is disabled by
+default and requires administrator confirmation in the UI. No service or root
+installer changes are required. Rollback stops new local loads; retain project
+and membership tables and distribution dates. These tables are intentionally not
+part of any generic client deletion flow; unresolved merge references fail closed.
