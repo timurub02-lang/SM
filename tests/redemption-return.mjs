@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {openDatabase} from '../server/sqlite.ts';
-import {operatorReturnCount,inRedemptionTab,initRedemption,redemptionRows,editRedemption,syncRedemption,awaitingOperator,awaitingReturn,awaitingDateConfirmation,canSeeRedemption,inWorkday,returnReasons} from '../lib/redemption.ts';
+import {operatorReturnCount,inEmployeeWorkTable,inRedemptionTab,initRedemption,redemptionRows,editRedemption,syncRedemption,awaitingOperator,awaitingReturn,awaitingDateConfirmation,canSeeRedemption,inWorkday,returnReasons} from '../lib/redemption.ts';
 import {redemptionLeads} from '../lib/redemption-dispatch.ts';
 const d=openDatabase(':memory:'),now=new Date('2026-10-16T10:00:00Z');
 const op={id:'op',name:'Operator',role:'operator',department:'1'},head={id:'head',name:'Head',role:'department_head',department:'1'},buyer={id:'buyer',name:'Buyer',role:'redemption'};
@@ -21,6 +21,14 @@ try{
  await assert.rejects(edit({...head,department:'2'},workSend,new Date('2026-10-16T13:01:00+03:00')),/недоступен/);
 
  await edit({...head,department:'2'},workSend);assert(awaitingOperator(await row()));assert.equal((await row()).manager,op.id);
+ const heldRow=await row();
+ for(const sourceTab of ['work','confirm','returns']){
+  const held={...heldRow,operatorReturn:{...heldRow.operatorReturn,sourceTab}};
+  assert(inEmployeeWorkTable(held,head,'2026-10-16'));
+  assert(!inEmployeeWorkTable(held,{...head,department:'2'},'2026-10-16'));
+  assert(!inEmployeeWorkTable(held,op,'2026-10-16'));
+  assert.equal(inEmployeeWorkTable(held,buyer,'2026-10-16'),sourceTab==='work');
+ }
  for(const actor of [op,head,buyer,{...op,id:'other'},{...head,department:'2'}])assert.equal(await operatorReturnCount(d,actor),(await redemptionRows(d)).filter(r=>awaitingOperator(r)&&canSeeRedemption(actor,r,false)).length);
  assert(canSeeRedemption(op,await row(),false));assert(!canSeeRedemption({...head,department:'2'},await row(),true));
  await d.prepare("UPDATE redemption_entries SET data=? WHERE order_id='o'").bind(original).run();
