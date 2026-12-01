@@ -61,7 +61,7 @@ try{
   assert.equal((await startCard(cookie,{...body,skUserId:'999'})).status,403);
   assert.equal((await startCard(cookie,{...body,phoneKey:'stale'})).status,409);
   if(target.mode==='order'){
-   assert.equal((await startCard(cookie,{...body,orderId:'o-two'})).status,400);
+   assert.equal((await startCard(cookie,{...body,orderId:'o-two'})).status,403);
    body.clientId='c-two'; // The order relationship determines the recipient.
   }
   const attempt=await startCard(cookie,{...body,number:'+79990000999'});
