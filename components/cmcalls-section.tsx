@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useState} from 'react';
 import {CalendarDays,Headphones,Plus,RefreshCw,Settings,Play,Pause,Trash2,ListX} from 'lucide-react';
 import {toast} from 'sonner';
+import {Tabs,TabsList,TabsTrigger,TabsContent} from '@/components/ui/tabs';
 import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle} from '@/components/ui/dialog';
 import type {CMProject} from '@/lib/cmcalls-projects';
 import './crmcalls.css';
@@ -12,8 +13,9 @@ export function CMCallsSection({actorId}:{actorId:string}){
  const call=useCallback(async(body?:unknown)=>{const response=await fetch('/api/cmcalls?actorId='+encodeURIComponent(actorId),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});const value:any=await response.json();if(!response.ok)throw Error(value.error||'Ошибка CMCalls');return value;},[actorId]);
  const load=useCallback(async()=>{try{setData(await call());setError('');}catch(e){setError((e as Error).message);}},[call]);
  useEffect(()=>{void load();},[load]);
- return <div className="cmcalls-section">
-  <nav className="cm-tabs" aria-label="Разделы CMCalls"><button aria-current="page">Проекты{data&&<span> · {data.projects.length}</span>}</button></nav>
+ return <Tabs value="projects" className="cmcalls-section order-status-tabs">
+  <TabsList className="tabs-line" aria-label="Разделы CMCalls"><TabsTrigger value="projects">Проекты{data&&<> · {data.projects.length}</>}</TabsTrigger></TabsList>
+  <TabsContent value="projects" className="cmcalls-section">
   <div className="cm-toolbar"><div><h2>Проекты CMCalls</h2><p>Мужская и женская базы — отдельные проекты и команды.</p></div><div className="action-buttons"><button className="secondary" onClick={()=>void load()}><RefreshCw size={17}/>Обновить</button><button className="primary" onClick={()=>{setName('');setBase('M');setCreating(true);}}><Plus size={17}/>Добавить проект</button></div></div>
   {error&&<p role="alert">{error}</p>}{data?.health&&!data.health.ok&&<p role="alert">Загрузка по расписанию требует внимания: {data.health.error}</p>}
   {!data&&!error&&<p role="status">Загрузка…</p>}
@@ -22,7 +24,7 @@ export function CMCallsSection({actorId}:{actorId:string}){
   <p className="cmcalls-note">{data?.readiness.reason||'Обзвон пока не подключён.'} База проекта должна совпадать с базой оператора в карточке сотрудника.</p>
   <Dialog open={creating} onOpenChange={setCreating}><DialogContent className="form-dialog cm-dialog"><DialogHeader><DialogTitle>Новый проект</DialogTitle><DialogDescription>Название и база определяют проект и подходящую команду операторов.</DialogDescription></DialogHeader><label className="cm-field">Название<input value={name} maxLength={100} onChange={e=>setName(e.target.value)} placeholder="Например, Пассив"/></label><fieldset className="cm-base-picker"><legend>База клиентов</legend>{(['M','J'] as const).map(value=><button type="button" className={'base-'+value} aria-pressed={base===value} onClick={()=>setBase(value)} key={value}>{value==='M'?'М · Мужская':'Ж · Женская'}</button>)}</fieldset><button className="primary" disabled={busy||!name.trim()} onClick={async()=>{setBusy(true);try{await call({action:'create',project:{name,base}});setCreating(false);await load();toast.success('Проект создан');}catch(e){toast.error((e as Error).message);}finally{setBusy(false);}}}>Создать проект</button></DialogContent></Dialog>
   {selected&&data&&<ProjectSettings project={selected} data={data} call={call} close={()=>setSelected(null)} saved={async()=>{setSelected(null);await load();}}/>}
- </div>;
+ </TabsContent></Tabs>;
 }
 function ProjectSettings({project,data,call,close,saved}:{project:CMProject;data:Dashboard;call:(body?:unknown)=>Promise<any>;close:()=>void;saved:()=>Promise<void>}){
  const [form,setForm]=useState({sheet:project.sheet||data.sheets[project.base][0]||'',cycleDays:project.cycleDays,sendTime:project.sendTime,enabled:project.enabled}),[preview,setPreview]=useState<{total:number;available:number;dailyCount:number;plan:{date:string;count:number}[]}|null>(null),[busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState(false),[requestId]=useState(()=>crypto.randomUUID());
