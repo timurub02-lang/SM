@@ -5,6 +5,9 @@ import sqlite3
 import sys
 import time
 import unittest
+import tempfile
+from unittest.mock import patch
+from types import SimpleNamespace
 import uuid
 sys.path.insert(0,str(Path('scripts/cmcalls').resolve()))
 from worker import Worker, valid_command
@@ -29,5 +32,14 @@ class WorkerTests(unittest.TestCase):
  def test_injection_and_expiry(self):
   for field,value in [('phone','79990000001\r\nAction: Command'),('endpoint','production'),('base','both'),('expiresAt',0)]:
    c={**self.c,field:value};self.assertFalse(valid_command(c))
+
+ def test_webrtc_profiles_and_secret_validation(self):
+  with tempfile.TemporaryDirectory() as directory:
+   target=Path(directory)/'agents.conf'
+   with patch('worker.Path',return_value=target),patch('worker.os.chown'),patch('grp.getgrnam',return_value=SimpleNamespace(gr_gid=0)),patch('worker.subprocess.run'):
+    self.w.sync_agents([{'endpoint':self.c['endpoint'],'base':'M','phonePassword':'a'*64}])
+    text=target.read_text();self.assertIn('webrtc=yes',text);self.assertIn('transport=cmcalls-ws',text);self.assertIn('context=cmcalls-browser',text);self.assertNotIn('cmcalls-trunk',text)
+    with self.assertRaises(ValueError):self.w.sync_agents([{'endpoint':self.c['endpoint'],'base':'M','phonePassword':'bad\nconfig'}])
+    self.w.sync_agents([]);self.assertNotIn('type=endpoint',target.read_text())
 
 unittest.main()

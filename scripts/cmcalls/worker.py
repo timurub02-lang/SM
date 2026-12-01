@@ -129,10 +129,10 @@ class Worker:
             endpoint = a['endpoint']
             if not ENDPOINT.fullmatch(endpoint) or a['base'] not in ('M', 'J'):
                 raise ValueError('Invalid operator')
-            with self.db:
-                self.db.execute('INSERT OR IGNORE INTO agents VALUES(?,?)', (endpoint, secrets.token_hex(24)))
-            password = self.db.execute('SELECT secret FROM agents WHERE endpoint=?', (endpoint,)).fetchone()[0]
-            blocks.append(f"[{endpoint}]\ntype=endpoint\ntransport=cmcalls-udp\ncontext=default\ndisallow=all\nallow=alaw,ulaw\nauth={endpoint}-auth\naors={endpoint}\ndirect_media=no\nrtp_symmetric=yes\nforce_rport=yes\nrewrite_contact=yes\n[{endpoint}-auth]\ntype=auth\nauth_type=userpass\nusername={endpoint}\npassword={password}\n[{endpoint}]\ntype=aor\nmax_contacts=1\nremove_existing=yes\nqualify_frequency=15\n")
+            password = a.get('phonePassword', '')
+            if not re.fullmatch(r'[a-f0-9]{64}', password):
+                raise ValueError('Invalid browser credential')
+            blocks.append(f"[{endpoint}]\ntype=endpoint\ntransport=cmcalls-ws\ncontext=cmcalls-browser\ndisallow=all\nallow=ulaw,alaw\nwebrtc=yes\ndtls_auto_generate_cert=yes\nmedia_use_received_transport=yes\nauth={endpoint}-auth\naors={endpoint}\ndirect_media=no\nrtp_symmetric=yes\nforce_rport=yes\nrewrite_contact=yes\n[{endpoint}-auth]\ntype=auth\nauth_type=userpass\nusername={endpoint}\npassword={password}\n[{endpoint}]\ntype=aor\nmax_contacts=1\nremove_existing=yes\nqualify_frequency=15\n")
         text = '\n'.join(blocks)
         path = Path('/etc/asterisk/cmcalls-agents.conf')
         if path.exists() and path.read_text() == text:
@@ -177,7 +177,8 @@ class Worker:
                     self.flush()
                     manifest = self.api('heartbeat', self.availability())
                     self.sync_agents(manifest['agents'])
-                    (ROOT / 'projects.json.tmp').write_text(json.dumps(manifest, ensure_ascii=False))
+                    public_manifest = {**manifest, 'agents': [{k: v for k, v in a.items() if k != 'phonePassword'} for a in manifest['agents']]}
+                    (ROOT / 'projects.json.tmp').write_text(json.dumps(public_manifest, ensure_ascii=False))
                     os.replace(ROOT / 'projects.json.tmp', ROOT / 'projects.json')
                     if manifest['readiness']['ready']:
                         c = self.api('claim')['command']

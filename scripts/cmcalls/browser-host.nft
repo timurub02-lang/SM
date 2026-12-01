@@ -1,0 +1,11 @@
+# Additive VM106-only rules. Never reload/flush the host ruleset to install these.
+insert rule inet cmcalls_lab_guard forward ip saddr 10.20.0.10 ip daddr 10.21.106.2 tcp dport 8088 accept comment "CMCalls browser WSS private"
+insert rule inet cmcalls_lab_guard forward iifname "vmbr106" ip saddr 10.21.106.2 ct state established,related accept comment "CMCalls browser return"
+insert rule inet cmcalls_lab_guard forward iifname "enp1s0f0" ip daddr 10.21.106.2 udp dport 30000-30199 ct status dnat accept comment "CMCalls browser SRTP"
+add rule inet host_filter forward ip saddr 10.20.0.10 ip daddr 10.21.106.2 tcp dport 8088 accept comment "CMCalls browser WSS private"
+add rule inet host_filter forward iifname "enp1s0f0" ip daddr 10.21.106.2 udp dport 30000-30199 ct status dnat accept comment "CMCalls browser SRTP"
+table ip cmcalls_browser_nat {
+ chain prerouting { type nat hook prerouting priority -101; policy accept;
+  iifname "enp1s0f0" ip daddr 185.162.93.10 udp dport 30000-30199 dnat to 10.21.106.2
+ }
+}

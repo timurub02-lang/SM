@@ -10,6 +10,7 @@ export async function initCMDispatch(d:Db){
  await d.prepare("CREATE TABLE IF NOT EXISTS cmcalls_attempts(id TEXT PRIMARY KEY,instance_id TEXT NOT NULL,project_id TEXT NOT NULL,revision TEXT NOT NULL,client_id TEXT NOT NULL,employee_id TEXT NOT NULL,data TEXT NOT NULL,state TEXT NOT NULL,created_at INTEGER NOT NULL,closed_at INTEGER,last_event TEXT)").run();
  await d.prepare('CREATE UNIQUE INDEX IF NOT EXISTS cmcalls_client_lock ON cmcalls_attempts(client_id) WHERE closed_at IS NULL').run();
  await d.prepare('CREATE UNIQUE INDEX IF NOT EXISTS cmcalls_agent_lock ON cmcalls_attempts(employee_id) WHERE closed_at IS NULL').run();
+ await d.prepare('CREATE TABLE IF NOT EXISTS cmcalls_browser_sessions(employee_id TEXT PRIMARY KEY,token TEXT NOT NULL,password TEXT NOT NULL,expires_at INTEGER NOT NULL)').run();
  await d.prepare('CREATE TABLE IF NOT EXISTS cmcalls_call_events(id TEXT PRIMARY KEY,call_id TEXT NOT NULL,data TEXT NOT NULL)').run();
 }
 export const cmHeartbeat=z.object({instanceId:z.uuid(),reachable:z.boolean(),trunkReady:z.boolean(),endpoints:z.array(z.string().regex(/^cm-[a-f0-9]{24}$/)).max(500),version:z.string().max(100)});
@@ -23,7 +24,7 @@ export async function cmManifest(d:Db,input:unknown,now=Date.now()){
  await initCMDispatch(d);
  await d.prepare("INSERT INTO settings(id,data) VALUES('cmcalls-adapter',?) ON CONFLICT(id) DO UPDATE SET data=excluded.data").bind(JSON.stringify({...h,at:now})).run();
  const projects=(await d.prepare("SELECT data FROM cmcalls_projects WHERE COALESCE(json_extract(data,'$.deletedAt'),'')='' ORDER BY id").all()).results.map((r:any)=>JSON.parse(r.data));
- const agents=(await d.prepare("SELECT e.id,e.data FROM employees e JOIN auth_accounts a ON a.employee_id=e.id AND a.enabled=1 WHERE json_extract(e.data,'$.role')='operator' AND json_extract(e.data,'$.cmcallsAccess')=1 AND COALESCE(json_extract(e.data,'$.dismissedAt'),'')=''").all()).results.map((r:any)=>({id:r.id,endpoint:cmEndpoint(r.id),base:JSON.parse(r.data).baseAccess})).filter((a:any)=>['M','J'].includes(a.base));
+ const agents=(await d.prepare(`SELECT e.id,e.data,b.password FROM employees e JOIN cmcalls_browser_sessions b ON b.employee_id=e.id AND b.expires_at>${now} JOIN auth_accounts a ON a.employee_id=e.id AND a.enabled=1 WHERE json_extract(e.data,'$.role')='operator' AND json_extract(e.data,'$.cmcallsAccess')=1 AND COALESCE(json_extract(e.data,'$.dismissedAt'),'')=''`).all()).results.map((r:any)=>({id:r.id,endpoint:cmEndpoint(r.id),base:JSON.parse(r.data).baseAccess,phonePassword:r.password})).filter((a:any)=>['M','J'].includes(a.base));
  return {projects:projects.map((p:any)=>({id:p.id,name:p.name,base:p.base,revision:p.revision,state:p.desiredState||'paused'})),agents,readiness:await cmReadiness(d,now)};
 }
 export async function cmClaim(d:Db,instanceId:string,now=Date.now()){
@@ -66,6 +67,6 @@ export async function cmEvent(d:Db,input:unknown,instanceId:string,now=Date.now(
  await d.batch([
   d.prepare('INSERT OR IGNORE INTO cmcalls_call_events(id,call_id,data) VALUES(?,?,?)').bind(e.id,e.callId,data),
   d.prepare(`UPDATE cmcalls_attempts SET state=?,closed_at=?,last_event=? WHERE id=? AND closed_at IS NULL AND ${guard}`).bind(e.type,done?now:null,e.id,e.callId,e.id,data),
-  ...(done?[d.prepare(`UPDATE cmcalls_agents SET state='break' WHERE employee_id=? AND EXISTS(SELECT 1 FROM cmcalls_attempts WHERE id=? AND last_event=?) AND ${guard}`).bind(a.employee_id,e.callId,e.id,e.id,data)]:[])
+  ...(done?[d.prepare(`UPDATE cmcalls_agents SET state='processing' WHERE employee_id=? AND EXISTS(SELECT 1 FROM cmcalls_attempts WHERE id=? AND last_event=?) AND ${guard}`).bind(a.employee_id,e.callId,e.id,e.id,data)]:[])
  ]);
 }

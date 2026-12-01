@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {openDatabase} from '../server/sqlite.ts';
+import {cmBrowserSession} from '../lib/cmcalls-browser.ts';
+import {cmManifest,cmEndpoint} from '../lib/cmcalls-dispatch.ts';
+const d=openDatabase(':memory:'),now=Date.now();
+for(const sql of ['CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE employees(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE auth_accounts(employee_id TEXT PRIMARY KEY,enabled INTEGER)','CREATE TABLE cmcalls_projects(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE clients(id TEXT PRIMARY KEY,data TEXT)'])await d.prepare(sql).run();
+process.env.CMCALLS_INSTANCE_ID=crypto.randomUUID();
+for(const id of ['one','two']){await d.prepare('INSERT INTO employees VALUES(?,?)').bind(id,JSON.stringify({role:'operator',cmcallsAccess:true,baseAccess:'M'})).run();await d.prepare('INSERT INTO auth_accounts VALUES(?,1)').bind(id).run();}
+const c=await cmBrowserSession(d,'one','connect','',now);assert.equal(c.password.length,64);
+await assert.rejects(()=>cmBrowserSession(d,'one','connect','',now+1),/другой вкладке/);
+await assert.rejects(()=>cmBrowserSession(d,'two','heartbeat',c.token,now+1),/истекло/);
+await assert.rejects(()=>cmBrowserSession(d,'one','ready',c.token,now+1),/зарегистрирована/);
+const h={instanceId:process.env.CMCALLS_INSTANCE_ID,reachable:true,trunkReady:false,endpoints:[cmEndpoint('one')],version:'20'};
+let m=await cmManifest(d,h,now+2);assert.equal(m.agents.length,1);assert.equal(m.agents[0].phonePassword,c.password);assert.equal(m.readiness.ready,false);
+assert.equal((await cmBrowserSession(d,'one','ready',c.token,now+3)).state,'ready');
+await cmBrowserSession(d,'one','disconnect',c.token,now+4);
+assert.equal((await cmManifest(d,h,now+5)).agents.length,0);
+await assert.rejects(()=>cmBrowserSession(d,'one','heartbeat',c.token,now+5),/истекло/);
+const next=await cmBrowserSession(d,'one','connect','',now+6);assert.notEqual(next.password,c.password);
+await assert.rejects(()=>cmBrowserSession(d,'one','heartbeat',next.token,now+46007),/истекло/);
+d.close();console.log('CMCalls browser lease: duplicate tabs, cross-operator tokens, registration gate, expiry, secret rotation, no trunk passed');
