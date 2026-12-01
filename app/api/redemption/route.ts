@@ -9,7 +9,7 @@ import {initReplacement,confirmReplacementCourier} from '@/lib/phone-replacement
 import {authenticated} from '@/lib/api-auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
-import {redemptionHeadScope,operatorReturnCount,prepareIncomingRedemption,inRedemptionTab,syncRedemption,redemptionRows,redemptionConfig,editRedemption,canSeeRedemption,awaitingOperator,awaitingReturn,awaitingDateConfirmation,inWorkday,dayOf,redemptionEditHours,requireRedemptionEditHours} from '@/lib/redemption';
+import {redemptionHeadScope,operatorReturnCount,prepareIncomingRedemption,inEmployeeWorkTable,inRedemptionTab,syncRedemption,redemptionRows,redemptionConfig,editRedemption,canSeeRedemption,awaitingOperator,awaitingReturn,awaitingDateConfirmation,inWorkday,dayOf,redemptionEditHours,requireRedemptionEditHours} from '@/lib/redemption';
 import {cdekStatuses} from '@/lib/cdek-statuses';
 import {skorozvonToken} from '@/lib/skorozvon';
 export const dynamic='force-dynamic';
@@ -24,7 +24,7 @@ export const GET=authenticated(async req=>{try{
  const all=await redemptionRows(d,!!q.get('id')),archives=(await d.prepare('SELECT day,at FROM redemption_archives ORDER BY day DESC').all()).results;
  const confirmation=q.get('tab')==='confirm',returns=q.get('tab')==='returns',allOrders=q.get('tab')==='all';if((confirmation||returns)&&!['admin','redemption'].includes(e.role))return Response.json({error:'Access denied'},{status:403});
  let rows=all;if(allOrders)rows=all;else if(q.get('tab')==='operator')rows=all.filter(awaitingOperator);else if(returns)rows=all.filter((r:any)=>inRedemptionTab(r,'returns',dayOf()));else if(confirmation)rows=all.filter((r:any)=>inRedemptionTab(r,'confirm',dayOf()));else if(q.get('archive')||q.get('tab')==='archive'){const a=await d.prepare('SELECT data FROM redemption_archives WHERE day=?').bind(q.get('archive')||'').first<{data:string}>();const zones=new Map(all.map((r:any)=>[r.order_id,r.timeZone]));rows=JSON.parse(a?.data||'[]').map((r:any)=>({...r,timeZone:zones.get(r.order_id)||r.timeZone}));}
- else if(!q.get('id'))rows=all.filter((r:any)=>inRedemptionTab(r,'work',dayOf())&&(!awaitingOperator(r)||['admin','redemption'].includes(e.role)));
+ else if(!q.get('id'))rows=all.filter((r:any)=>inEmployeeWorkTable(r,e,dayOf()));
  const {headsAll,until}=redemptionHeadScope();
  const authorLabel=await redemptionAuthorLabel(d);
  rows=rows.filter((r:any)=>canSeeRedemption(e,r,headsAll)&&(!q.get('id')||r.order_id===q.get('id'))).map(({phone,...r}:any)=>({...r,author:authorLabel(r)}));
@@ -53,7 +53,7 @@ export const GET=authenticated(async req=>{try{
   courier=await d.prepare('SELECT c.* FROM replacement_couriers c JOIN replacement_assignments a ON a.id=c.assignment_id WHERE a.order_id=? AND a.released_at IS NULL').bind(q.get('id')).first();
  }
  const stats=await redemptionStats(d,e,q.get('archive')||dayOf(),!!q.get('archive')||q.get('tab')==='archive');
- const workRows=all.filter((r:any)=>canSeeRedemption(e,r,headsAll)&&inRedemptionTab(r,'work',dayOf())&&(!awaitingOperator(r)||['admin','redemption'].includes(e.role)));
+ const workRows=all.filter((r:any)=>canSeeRedemption(e,r,headsAll)&&inEmployeeWorkTable(r,e,dayOf()));
  const dayCounts=await redemptionDayCounts(d,all,e,headsAll);
  const serverNow=new Date();
  return Response.json({stats,dayCounts,workCount:workRows.length,returnCount:['admin','redemption'].includes(e.role)?all.filter((r:any)=>inRedemptionTab(r,'returns',dayOf())).length:0,confirmationCount:['admin','redemption'].includes(e.role)?all.filter((r:any)=>inRedemptionTab(r,'confirm',dayOf())).length:0,rows,archives,history,matches,config:{...cfg,headsAll},headScopeMs:e.role==='department_head'?Math.max(0,until-Date.now()):undefined,day:dayOf(),closed:redemptionEditHours(serverNow).closed,serverTime:serverNow.getTime(),jobs,calls,courier});

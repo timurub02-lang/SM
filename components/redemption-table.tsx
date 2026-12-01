@@ -13,7 +13,7 @@ import {SettingsRulesTabs} from './settings-rules-tabs';
 import {toast} from 'sonner';
 import {Copy} from 'lucide-react';
 import type {Employee} from '@/lib/crm';
-import {redemptionNightNotice,redemptionDateLimit,futureRedemptionDate,redemptionNdCount,compareRedemptionRows,redemptionRowAuthor,compareRedemptionPeople,returnConfirmedToday,operatorReturnScheduled,dateConfirmedToday,inRedemptionTab,actions,results,allowedResults,dayOf,awaitingOperator,returnReasons,awaitingReturn,awaitingDateConfirmation} from '@/lib/redemption';
+import {redemptionNightNotice,redemptionDateLimit,futureRedemptionDate,redemptionNdCount,compareRedemptionRows,redemptionRowAuthor,compareRedemptionPeople,returnConfirmedToday,operatorReturnScheduled,dateConfirmedToday,inEmployeeWorkTable,inRedemptionTab,actions,results,allowedResults,dayOf,awaitingOperator,returnReasons,awaitingReturn,awaitingDateConfirmation} from '@/lib/redemption';
 import {isArchiveOrderNumber,normalizeOrderSearch} from '@/lib/order-search';
 import {cdekTrackingUrl} from '@/lib/order-tracking';
 import {cdekStatuses} from '@/lib/cdek-statuses';
@@ -92,7 +92,7 @@ export function RedemptionTable({employee,settings,setSettings,operatorQueue=fal
  async function openOrder(r:any){const revision=scopeRevision.current;if(tab==='archive'){setCardData(null);begin(r,true);return;}try{const response=await fetch('/api/redemption?id='+encodeURIComponent(r.order_id));const v=await response.json() as any;if(revision!==scopeRevision.current)return;if(!response.ok||!v.rows?.length)throw Error(v.error||'Заказ недоступен');setCardData(v);begin(v.rows[0],tab==='archive'||operatorReturnScheduled(r)||awaitingOperator(r)&&!operatorQueue);}catch(e){toast.error(String(e));}}
  const archiveOrder=tab==='archive'&&isArchiveOrderNumber(search.trim())?search.trim():'';
  if(!data)return <p>Загрузка таблицы выкупа…</p>;
- const baseRows=data.rows.filter((r:any)=>(tab==='all'||archive||(tab==='operator'?awaitingOperator(r):inRedemptionTab(r,tab,data.day)))&&[r.order_id,r.track,r.login,r.operator,r.clientName].some(x=>normalizeOrderSearch(String(x??'')).includes(normalizeOrderSearch(search)))).sort((a:any,b:any)=>compareRedemptionRows(a,b,tab,data.day));
+ const baseRows=data.rows.filter((r:any)=>(tab==='all'||archive||(tab==='operator'?awaitingOperator(r):tab==='work'?inEmployeeWorkTable(r,employee,data.day):inRedemptionTab(r,tab,data.day)))&&[r.order_id,r.track,r.login,r.operator,r.clientName].some(x=>normalizeOrderSearch(String(x??'')).includes(normalizeOrderSearch(search)))).sort((a:any,b:any)=>compareRedemptionRows(a,b,tab,data.day));
  const actionDay=archive||data.day;
  const rows=peopleSort?baseRows.sort((a:any,b:any)=>compareRedemptionPeople(a,b,peopleSort.column,peopleSort.ascending,tab,actionDay)):baseRows;
  const editLocked=cardReadOnly||operatorReturnScheduled(edit||{})||tab==='archive'||nightLocked||['returned','delivered'].includes(edit?.result)||edit?.result==='to_return'&&!awaitingOperator(edit);
