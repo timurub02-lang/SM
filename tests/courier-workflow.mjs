@@ -115,8 +115,8 @@ try{
  const read=async()=> (await d.prepare('SELECT data,version FROM orders').all()).results.map(r=>({...JSON.parse(r.data),version:r.version}));
  assert.equal(await reconcileOrderTimers(d,await read(),[]),true);
  const current=await read(),get=id=>current.find(o=>o.id===id);
- for(const id of ['courier-expired','logistic-expired','logistic-waiting','first-moscow'])assert.equal(get(id).status,'rework',id);
- for(const id of ['first-post','first-cdek','operator-expired'])assert.equal(get(id).status,'refused',id);
+ for(const id of ['courier-expired','logistic-expired','logistic-waiting','first-moscow','first-post','first-cdek'])assert.equal(get(id).status,'rework',id);
+ assert.equal(get('operator-expired').status,'refused');
  const migrated=get('logistic-waiting');
  assert.equal(migrated.courier.phase,'operator');assert.equal(migrated.courier.operatorBudgetMs,4*hour);
  assert.equal(migrated.courier.acceptedAt,logWork.courier.acceptedAt);assert.equal(migrated.contact,'none');assert.equal(migrated.due,'');
@@ -124,7 +124,7 @@ try{
  assert.equal(migrated.reworkDeadline,internalDeadline(migrated.courier.operatorStartedAt,4));
  assert.equal(get('operator-expired').courier.operatorBudgetMs,0);assert.equal(courierStage(get('operator-expired')),'return');
  assert.equal(courierDeadline(get('pending')),undefined);assert.equal(get('pending').status,'packing');assert.equal(get('disabled').status,'packing');assert.equal(get('approved').status,'shipping');
- assert.equal((await d.prepare('SELECT reserved FROM product_stock').first()).reserved,records.length-2);
+ assert.equal((await d.prepare('SELECT reserved FROM product_stock').first()).reserved,records.length);
  assert.equal((await d.prepare("SELECT COUNT(*) AS n FROM reminders WHERE employee_id='operator' AND json_extract(data,'$.kind')='courier'").first()).n,4);
  assert.equal(await reconcileOrderTimers(d,await read(),[]),false);
  // Old writes cannot win over a new decision, and accepting the physical return releases exactly once.
@@ -136,7 +136,7 @@ try{
  await d.prepare("UPDATE orders SET data=json_set(data,'$.warehouseReturnedAt',?) WHERE id='operator-expired'").bind(at).run();
  assert.equal((await d.prepare('SELECT reserved FROM product_stock').first()).reserved,reserve-1);
 }finally{d.close();}
-console.log('Moscow workflow: acceptance clock, stage ownership, operator shared budget, retired actions, legacy queue migration, stock custody, notifications and unchanged CDEK/Post passed.');
+console.log('Moscow workflow: acceptance clock, stage ownership, operator shared budget, retired actions, legacy queue migration, stock custody, notifications and CDEK/Post confirmation handback passed.');
 
 // Every Moscow phase exposes work ownership separately from physical custody.
 for(const [o,label,place] of [

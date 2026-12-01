@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {openDatabase} from '../server/sqlite.ts';
 import {reconcileOrderTimers} from '../lib/base-retention-store.ts';
-import {confirmationDeadline,confirmationStage,applyRetention} from '../lib/crm.ts';
+import {confirmationDeadline,confirmationStage,applyRetention,reworkHandoff} from '../lib/crm.ts';
 import {defaultOrderPolicy} from '../lib/order-policy.ts';
 import {inventorySQL} from '../lib/inventory-sql.ts';
 // Keep workday timer assertions independent of the day CI runs.
@@ -17,7 +17,7 @@ try{
  await db.prepare('INSERT INTO products(id,name_key,data) VALUES(?,?,?)').bind('product','test',JSON.stringify({name:'Test'})).run();
  await db.prepare('INSERT INTO stock_movements VALUES(?,?,?,?,?,?)').bind('stock','product',100,'Test','operator',old).run();
  const base={id:'first',clientId:client.id,manager:'operator',status:'confirm',items:[{name:'Test',quantity:1,price:100}],createdAt:old,updatedAt:fresh,contact:'callback',due:fresh,confirmationStartedAt:old,confirmationHours:48,round:1,extra:false,version:1};
- const orders=[base,{...base,id:'repeat',status:'extra'},{...base,id:'waiting',confirmationStartedAt:fresh},{...base,id:'disabled',confirmationHours:null},{...base,id:'check',status:'check'},{...base,id:'rework',status:'rework',reworkHours:96,reworkDeadline:new Date(now+96*3600000).toISOString()},{...base,id:'final',finalHandoffAt:new Date(now-25*3600000).toISOString(),finalConfirmHours:24},{...base,id:'final-disabled',finalHandoffAt:old,finalConfirmHours:null}];
+ const orders=[base,{...base,id:'repeat',status:'extra',contact:'missed',extra:true},{...base,id:'waiting',confirmationStartedAt:fresh},{...base,id:'disabled',confirmationHours:null},{...base,id:'check',status:'check'},{...base,id:'rework',status:'rework',reworkHours:96,reworkDeadline:new Date(now+96*3600000).toISOString()},{...base,id:'final',finalHandoffAt:new Date(now-25*3600000).toISOString(),finalConfirmHours:24},{...base,id:'final-disabled',finalHandoffAt:old,finalConfirmHours:null}];
  for(const o of orders)await db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').bind(o.id,o.clientId,JSON.stringify(o)).run();
  const read=async()=> (await db.prepare('SELECT data,version FROM orders').all()).results.map(r=>({...JSON.parse(r.data),version:r.version}));
  assert.equal(confirmationDeadline(base),new Date(now-3600000).toISOString());
@@ -43,8 +43,12 @@ try{
  const before=await read();
  assert.equal(await reconcileOrderTimers(db,before,[]),true);
  const after=await read();
- for(const o of after){assert.equal(o.status,['first','repeat','final'].includes(o.id)?'refused':orders.find(x=>x.id===o.id).status);}
- assert.equal((await db.prepare('SELECT reserved FROM product_stock').first()).reserved,5);
+ for(const o of after){assert.equal(o.status,['first','repeat'].includes(o.id)?'rework':o.id==='final'?'refused':orders.find(x=>x.id===o.id).status);}
+ assert.equal((await db.prepare('SELECT reserved FROM product_stock').first()).reserved,7);
+ for(const [id,reason] of [['first','Истёк срок подтверждения'],['repeat','Логист не дозвонился']]){
+  const order=after.find(o=>o.id===id);assert.equal(order.reason,reason);assert.equal(order.returnReason,reason);assert.ok(order.reworkDeadline);assert.ok(!order.cancelledAt);
+  const handoff=reworkHandoff(order,fresh,defaultOrderPolicy);assert.equal(handoff.finalHandoffAt,fresh);assert.equal(handoff.finalConfirmHours,defaultOrderPolicy.finalHours);
+ }
  assert.equal(await reconcileOrderTimers(db,await read(),[]),false);
  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM events').first()).n,5);
  assert.equal(applyRetention(client,after.filter(o=>o.status==='refused'),now).owner,'');
