@@ -103,6 +103,9 @@ export function BrowserPhone(props:{admin:boolean;actorId:string;oktellEnabled?:
 export function Incoming800CallButton({request,disabled}:{request:SkRequest;disabled:boolean}){
  const phone=useContext(PhoneContext);
  if(!phone?.openSkIncoming)return null;
- return <button type="button" className="secondary browser-call-button sk-call-trigger" disabled={disabled||phone.busy} onClick={()=>phone.openSkIncoming?.(request)}>Позвонить через СК</button>;
+ return <button type="button" className="primary browser-call-button sk-call-trigger" aria-haspopup="dialog" disabled={disabled||phone.busy} onClick={event=>{
+  event.preventDefault();
+  phone.openSkIncoming?.(request);
+ }}><Phone size={16} aria-hidden="true"/>Позвонить через СК</button>;
 }
 export function CallButton(props:Parameters<typeof LegacyCallButton>[0]&{allowSk?:boolean;separateIncoming800?:boolean;timeZone?:string;client?:Partial<Pick<Client,'city'|'address'|'addressParts'>>}){const phone=useContext(PhoneContext);const [now,setNow]=useState(()=>Date.now());useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),15000);return()=>clearInterval(timer);},[]);const time=clientLocalTime({city:'',address:'',...props.client},now,props.timeZone).split(' · ');if(props.target.mode==='client'||props.target.mode==='order'||props.target.mode==='incoming')return <div className={`call-route-buttons ${props.className||''}`} role="group" aria-label="Звонок клиенту">{props.allowSk&&phone?.openSk&&!(props.separateIncoming800&&phone.openSkIncoming)&&<button type="button" className="secondary browser-call-button sk-call-trigger" disabled={props.disabled||phone.busy} onClick={()=>{const target=props.target;if(target.mode==="order"||target.mode==="client"||target.mode==="incoming")phone.openSk?.({target,onPrepared:props.onPrepared,onCompleted:props.onCompleted});}}>Позвонить через СК</button>}<LegacyCallButton {...props} className="call-route-beeline" icon={<Phone size={17}/>}>Позвонить</LegacyCallButton><div className="call-client-time"><span><Clock3 size={15}/>{time[0]}</span>{time[1]&&<small>{time[1]}</small>}</div></div>;return <LegacyCallButton {...props}/>;}
