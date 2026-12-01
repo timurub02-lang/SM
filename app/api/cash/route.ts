@@ -33,7 +33,7 @@ async function handle(req:Request){
    if(target.cashDisabled)return Response.json({cashDisabled:true,operations:[]},{headers:{'Cache-Control':'no-store'}});
    if(target.role==='courier'){
     const rows=await d.prepare("SELECT data FROM orders WHERE json_extract(data,'$.courier.id')=? ORDER BY json_extract(data,'$.updatedAt') DESC").bind(target.id).all<{data:string}>();
-    return Response.json({operations:[],courierOrders:rows.results.map(r=>{const o=JSON.parse(r.data) as Order;return {id:o.id,status:o.status,courier:o.courier,redeemedAt:o.redeemedAt,returnedAt:o.returnedAt,warehouseReturnedAt:o.warehouseReturnedAt,paymentReceivedAt:o.paymentReceivedAt,reason:o.reason};})},{headers:{'Cache-Control':'no-store'}});
+    return Response.json({operations:[],courierOrders:rows.results.map(r=>{const o=JSON.parse(r.data) as Order;return {id:o.id,delivery:o.delivery,status:o.status,courier:o.courier,redeemedAt:o.redeemedAt,returnedAt:o.returnedAt,warehouseReturnedAt:o.warehouseReturnedAt,paymentReceivedAt:o.paymentReceivedAt,reason:o.reason};})},{headers:{'Cache-Control':'no-store'}});
    }
 
    const rows=await d.prepare('SELECT * FROM cash_operations WHERE sender=? OR recipient=? ORDER BY created_at DESC,id DESC').bind(target.id,target.id).all();
