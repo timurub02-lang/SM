@@ -46,7 +46,7 @@ try{
  await d.prepare("DELETE FROM sk_order_events WHERE call_id='9999'").run();
  assert.equal((await receiveSkOrderEvent(d,request(event(2),{'idempotency-key':'fixture-1'}),secret)).status,409);
  // A stalled LV HTTP call has no ownership of the SK consumer or its report path.
- await put('lv-incoming-import',{enabled:true,statusId:58});await put('lv-warehouse',{host:'fixture.leadvertex.ru',token:'fixture'});
+ await put('lv-incoming-import',{tollFreeEnabled:true,statusId:58});await put('lv-warehouse',{host:'fixture.leadvertex.ru',token:'fixture'});
  let releaseLv;const lv=syncLvIncoming(d,async()=>new Promise(resolve=>{releaseLv=()=>resolve(Response.json([]));}));
  while(!releaseLv)await new Promise(resolve=>setTimeout(resolve,1));
  const oneStarted=performance.now();assert.equal((await tick()).imported,1);const immediateMs=performance.now()-oneStarted;
