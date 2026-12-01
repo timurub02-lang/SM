@@ -118,6 +118,7 @@ jobs:
           python3 tests/blue-green-http.py --router
           python3 tests/inventory.py
           python3 tests/pbx-call-queue.py
+          python3 tests/cmcalls-diagnostic.py
           python3 tests/incoming-800-queue.py
           sudo systemctl mask --runtime asterisk.service
           sudo apt-get install -y --no-install-recommends asterisk asterisk-modules
