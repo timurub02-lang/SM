@@ -160,6 +160,7 @@ body.has-call-dock .workspace-content{padding-bottom:150px}
 .incoming-card{min-width:0;overflow:hidden;border:1px solid #b9ccf6;border-radius:20px;background:linear-gradient(135deg,#f8f9fc,#e9ecf2);box-shadow:inset 0 1px 0 #fff,0 8px 24px #34476708}
 .incoming-card-summary{display:block;list-style:none;cursor:pointer;color:#334155}
 .incoming-card-summary::-webkit-details-marker{display:none}
+.incoming-card-summary>.sk-call-trigger{margin:12px 22px 0;max-width:calc(100% - 44px)}
 .incoming-card-summary:focus-visible{outline:3px solid #6b9ff5;outline-offset:-4px;border-radius:20px}
 .incoming-card-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:22px 22px 18px;color:#7b8faa;font-size:12px;font-weight:650;letter-spacing:1px;text-transform:uppercase}
 .incoming-card-person{display:flex;align-items:center;gap:14px;padding:0 22px}

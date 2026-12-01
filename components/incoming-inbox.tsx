@@ -106,6 +106,7 @@ export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,e
    <summary className="incoming-card-summary">
     <div className="incoming-card-top"><span>Входящий · {new Date(item.at).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})}</span><PhoneIncoming size={20}/></div>
     <div className="incoming-card-person"><span className="avatar">{item.clientId?initials(item.clientName||'Клиент'):'?'}</span><strong>{item.clientName||'Неизвестный клиент'}</strong></div>
+    {skTarget&&<Incoming800CallButton disabled={busy} request={{target:skTarget,incoming800Id:item.id,onPrepared:id=>calls.current.set(item.id,id),onCompleted:()=>afterCall(item)}}/>}
     <div className="incoming-miss-row"><div>
     <p className="incoming-card-contact">{!hideClientPhone(employee.role)&&item.phone&&<>{item.phone} · </>}{free(item)?'Свободный клиент':item.clientId?'Наш клиент':'Неизвестный клиент'}</p>
     <div className="incoming-card-order-label">{item.hasActiveOrder?'Есть действующий заказ':'Без действующего заказа'}</div>
@@ -126,7 +127,6 @@ export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,e
    </div>}
 
    <div className="action-buttons incoming-contact-actions">
-   {skTarget&&<Incoming800CallButton disabled={busy} request={{target:skTarget,incoming800Id:item.id,onPrepared:id=>calls.current.set(item.id,id),onCompleted:()=>afterCall(item)}}/>}
    {!item.spam&&!item.clientId&&!item.closedAt&&['admin','department_head'].includes(employee.role)&&<IncomingClientLink incomingId={item.id} phone={item.phone} busy={busy} employees={employees} onCreate={(name,operatorId,baseType)=>onCreate(item.id,name,operatorId,baseType)} phoneOnly={employee.role==='department_head'} onLink={async(clientId,lookupPhone)=>{const ok=await onLink(item.id,clientId,lookupPhone);if(ok){setTab('known');setLinkedIncoming(item.id);}return ok;}}/>}
    {!item.spam&&item.clientId&&(employee.role==='admin'||canOpenClientCard(employee,clients.find(c=>c.id===item.clientId))||!item.closedAt&&(employee.role==='department_head'||employee.role==='operator'&&(item.assigneeId===employee.id||item.clientOwnerId===employee.id)))&&<button type="button" className="secondary" disabled={busy} onClick={()=>onOpenClient(item.clientId!,item.closedAt?undefined:item.id)}>Карточка клиента</button>}
    {!item.spam&&!item.closedAt&&(!item.clientId||assignedCallback(item)||sharedCallback(item))&&(['admin','department_head'].includes(employee.role)||employee.role==='operator'&&item.assigneeId===employee.id)&&<CallButton allowSk separateIncoming800={!!skTarget} client={clients.find(c=>c.id===item.clientId)} target={{mode:'incoming',incomingId:item.id}} onPrepared={id=>calls.current.set(item.id,id)} onCompleted={()=>afterCall(item)} disabled={busy}>Перезвонить</CallButton>}

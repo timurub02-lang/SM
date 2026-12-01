@@ -26,6 +26,10 @@ assert.equal(render('operator',{assigneeId:'actor'},[],'known').buttons.length,1
 assert.equal(render('operator',{clientOwnerId:'actor'},[{id:item.clientId,owner:'actor'}],'known').buttons.length,1);
 assert.equal(render('admin').skRequests.length,0);
 assert.equal(render('admin',{tollFree:true}).skRequests[0].incoming800Id,item.id);
+const assigned800=render('operator',{tollFree:true,assigneeId:'actor'},[],'known');
+const summary=assigned800.cards[0].props.children.find(child=>child?.type==='summary');
+assert.equal(assigned800.skRequests.length,1,'One call action per card');
+assert.ok(summary.props.children.some(child=>child?.props.request?.incoming800Id===item.id),'Assigned operator can call from the collapsed card');
 assert.equal(render('admin',{tollFree:true,closedAt:'closed'},[],'closed').skRequests.length,0);
 assert.equal(render('admin',{tollFree:true,spam:true},[],'spam').skRequests.length,0);
 const assignedFree={assigneeId:'team-operator',sharedQueue:false};
