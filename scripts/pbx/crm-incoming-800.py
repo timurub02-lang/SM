@@ -7,7 +7,9 @@ import os
 from pathlib import Path
 import re
 import signal
+import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 import uuid
@@ -162,9 +164,42 @@ def status(db):
                 errors={r["last_error"]: r["n"] for r in db.execute("SELECT last_error,count(*) n FROM queue WHERE last_error<>'' GROUP BY last_error")})
 
 
+def acknowledge(db, identity, reference):
+    if not re.fullmatch(r"AST800-[0-9a-f]{32}", identity or "") or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", reference or ""):
+        raise ValueError("Expected event ID and case reference")
+    with db:
+        db.execute("""CREATE TABLE IF NOT EXISTS operator_resolutions(
+                    id TEXT PRIMARY KEY,original_state TEXT NOT NULL,reference TEXT NOT NULL,resolved REAL NOT NULL)""")
+        db.execute("""INSERT OR IGNORE INTO operator_resolutions
+                    SELECT id,state,?,? FROM queue WHERE id=? AND state IN ('review','quarantine')""",
+                   (reference, time.time(), identity))
+        record = db.execute("SELECT reference FROM operator_resolutions WHERE id=?", (identity,)).fetchone()
+        if not record or record["reference"] != reference:
+            raise ValueError("No matching review or resolution")
+        db.execute("UPDATE queue SET state='resolved' WHERE id=? AND state IN ('review','quarantine')", (identity,))
+
+
+def report_health(db, cfg, directory):
+    registration = subprocess.run(
+        ["/usr/sbin/asterisk", "-rx", "pjsip show registration lv800-mf-reg"],
+        capture_output=True, text=True, timeout=3, check=False)
+    queue = status(db)
+    disk = shutil.disk_usage(directory)
+    health = dict(v=1, kind="health", node=cfg["node"],
+                  registered=bool(re.search(r"^\s*lv800-mf-reg/[^\n]*\bRegistered\b", registration.stdout, re.M)),
+                  oldestSeconds=int(queue["oldestPendingSeconds"]), diskFreePercent=100*disk.free/disk.total,
+                  review=queue["counts"].get("review", 0), quarantine=queue["counts"].get("quarantine", 0))
+    req = Request(cfg["url"], data=json.dumps(health).encode(), method="POST",
+                  headers={"Content-Type":"application/json","x-crm-incoming-key":cfg["key"]})
+    with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=3) as response:
+        if json.loads(response.read(256)).get("ok") is not True:
+            raise ValueError("Invalid health acknowledgement")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("agi", "worker", "once", "status"))
+    parser.add_argument("mode", choices=("agi", "worker", "once", "status", "ack"))
+    parser.add_argument("--reference", help="Case reference after manual resolution")
     parser.add_argument("route", nargs="?")
     parser.add_argument("--config", default="/etc/asterisk/crm-incoming-800.json")
     parser.add_argument("--db", default="/var/lib/sm-crm-incoming-800/queue.sqlite")
@@ -172,6 +207,9 @@ def main():
     if args.mode == "agi" and hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
     with connect(args.db) as db:
+        if args.mode == "ack":
+            acknowledge(db, args.route, args.reference)
+            return
         if args.mode == "status":
             print(json.dumps(status(db)))
             return
@@ -182,7 +220,14 @@ def main():
             deliver(db, cfg)
         else:
             validate_delivery(cfg)
+            next_health = 0.0
             while True:
+                if time.monotonic() >= next_health:
+                    try:
+                        report_health(db, cfg, Path(args.db).parent)
+                    except (OSError, ValueError, HTTPException, subprocess.SubprocessError):
+                        print("incoming800: health report unavailable", file=sys.stderr, flush=True)
+                    next_health = time.monotonic() + 60
                 if not deliver(db, cfg):
                     time.sleep(0.5)
 

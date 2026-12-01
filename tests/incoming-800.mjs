@@ -19,6 +19,13 @@ try{
  assert.equal((await incoming800Http(request('x'.repeat(4097)),()=>d,env)).status,413);
  assert.equal((await incoming800Http(request({...event('future'),at:new Date(Date.now()+120000).toISOString()}),()=>d,env)).status,400);
  await initIncoming800(d);
+ const health={v:1,kind:'health',node:'fixture-pbx',registered:true,oldestSeconds:0,diskFreePercent:80,review:0,quarantine:0};
+ assert.equal((await incoming800Http(request(health),()=>d,env)).status,200);
+ assert.equal((await incoming800Http(request({...health,node:'other'}),()=>d,env)).status,403);
+ assert.equal((await incoming800Http(request({...health,phone:'+79990000001'}),()=>d,env)).status,400);
+ assert.equal((await d.prepare("SELECT count(*) n FROM incoming_calls").first()).n,0);
+ const heartbeat=JSON.parse((await d.prepare("SELECT data FROM settings WHERE id='incoming-800-health'").first()).data);
+ assert(heartbeat.receivedAt>0&&heartbeat.registered);
  // Same delivery concurrently and after a lost acknowledgement only applies once.
  const receipts=await Promise.all(Array.from({length:12},()=>receiveIncoming800(d,event('same'))));
  assert(receipts.every(r=>r.disposition==='accepted'&&r.requestId===receipts[0].requestId));

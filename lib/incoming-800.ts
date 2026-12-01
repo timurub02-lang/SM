@@ -11,6 +11,11 @@ export const incoming800Schema = z.object({
  calledNumber:z.string().regex(/^\+7800[0-9]{7}$/), at:z.string().datetime()
 }).strict();
 export type Incoming800Event = z.infer<typeof incoming800Schema>;
+const healthSchema=z.object({
+ v:z.literal(1),kind:z.literal('health'),node:incoming800Schema.shape.node,
+ registered:z.boolean(),oldestSeconds:z.number().int().nonnegative(),
+ diskFreePercent:z.number().min(0).max(100),review:z.number().int().nonnegative(),quarantine:z.number().int().nonnegative()
+}).strict();
 type Receipt = {id:string; payload:string; disposition:string; request_id:string|null; reason:string};
 export class Incoming800Conflict extends Error {}
 const initialized = new WeakMap<Db,Promise<void>>();
@@ -73,13 +78,25 @@ export async function incoming800Http(req:Request,d:()=>Db,env:NodeJS.ProcessEnv
   routes=z.object({megafon:z.string().regex(/^\+7800[0-9]{7}$/).optional(),mtt:z.string().regex(/^\+7800[0-9]{7}$/).optional()}).strict().parse(JSON.parse(env.CRM_INCOMING_800_ROUTES||''));
   if(!/^[a-z0-9-]{1,64}$/.test(env.CRM_INCOMING_800_NODE||'')||!Object.keys(routes).length)throw Error();
  }catch{return Response.json({error:'Receiver configuration unavailable'},{status:503});}
- let p:Incoming800Event;
+ let body:unknown;
  try{
   const reader=req.body?.getReader();if(!reader)throw Error();let size=0;const chunks:Uint8Array[]=[];
   while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>4096){await reader.cancel();return Response.json({error:'Too large'},{status:413});}chunks.push(value);}
-  p=incoming800Schema.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-  if(Date.parse(p.at)>Date.now()+60000)throw Error();
+  body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
  }catch{return Response.json({error:'Invalid event'},{status:400});}
+ if(typeof body==='object'&&body!==null&&'kind' in body&&body.kind==='health'){
+  const parsed=healthSchema.safeParse(body);
+  if(!parsed.success)return Response.json({error:'Invalid health report'},{status:400});
+  if(parsed.data.node!==env.CRM_INCOMING_800_NODE)return Response.json({error:'Source not allowed'},{status:403});
+  try{
+   const data=JSON.stringify({...parsed.data,receivedAt:Math.floor(Date.now()/1000)});
+   await d().prepare("INSERT INTO settings(id,data) VALUES('incoming-800-health',?) ON CONFLICT(id) DO UPDATE SET data=excluded.data").bind(data).run();
+   return Response.json({ok:true});
+  }catch{return Response.json({error:'Temporarily unavailable'},{status:503});}
+ }
+ const parsed=incoming800Schema.safeParse(body);
+ if(!parsed.success||Date.parse(parsed.data.at)>Date.now()+60000)return Response.json({error:'Invalid event'},{status:400});
+ const p=parsed.data;
  if(p.node!==env.CRM_INCOMING_800_NODE||routes[p.route]!==p.calledNumber)return Response.json({error:'Source not allowed'},{status:403});
  try{return Response.json(await receiveIncoming800(d(),p));}
  catch(e){return Response.json({error:e instanceof Incoming800Conflict?'Event identity conflict':'Temporarily unavailable'},{status:e instanceof Incoming800Conflict?409:503});}

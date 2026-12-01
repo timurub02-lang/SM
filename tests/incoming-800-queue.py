@@ -39,6 +39,16 @@ class Tests(unittest.TestCase):
     def row(self):
         return self.db.execute('SELECT * FROM queue').fetchone()
 
+    def test_ack_after_manual_review(self):
+        identity = self.enqueue()
+        with self.assertRaises(ValueError):
+            m.acknowledge(self.db, identity, "case-1")
+        self.db.execute("UPDATE queue SET state='review',receipt='original'")
+        m.acknowledge(self.db, identity, "case-1")
+        m.acknowledge(self.db, identity, "case-1")
+        self.assertEqual(self.row()["state"], "resolved")
+        self.assertEqual(self.row()["receipt"], "original")
+
     def test_capture_and_restart(self):
         identity = self.enqueue()
         original = self.row()['payload']
