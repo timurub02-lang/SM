@@ -13,6 +13,25 @@ spec.loader.exec_module(m)
 
 
 class MonitorTests(unittest.TestCase):
+    def test_pbx_heartbeat_and_faults(self):
+        with tempfile.TemporaryDirectory() as name:
+            path = pathlib.Path(name) / 'crm.sqlite'
+            db = m.sqlite3.connect(path)
+            db.execute("CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)")
+            def report(**changes):
+                data = dict(receivedAt=1000, registered=True, oldestSeconds=0, diskFreePercent=80, review=0, quarantine=0)
+                data.update(changes)
+                db.execute("INSERT OR REPLACE INTO settings VALUES('incoming-800-health',?)", (json.dumps(data),))
+                db.commit()
+                return set(m.incoming_800_problems(path, 1100))
+            try:
+                self.assertEqual(report(), set())
+                self.assertEqual(report(receivedAt=500), {'incoming_health'})
+                self.assertEqual(report(registered=False, oldestSeconds=61, diskFreePercent=3, quarantine=1),
+                                 {'incoming_registration','incoming_delivery','incoming_disk','incoming_review'})
+            finally:
+                db.close()
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

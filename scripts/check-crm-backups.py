@@ -8,6 +8,7 @@ import os
 import pathlib
 import re
 import shutil
+import sqlite3
 import stat
 import subprocess
 import tempfile
@@ -32,6 +33,30 @@ def systemd(unit):
     result = subprocess.run(['systemctl', 'show', unit, '-p', 'LoadState,ActiveState,Result'],
                             capture_output=True, text=True, check=True, timeout=10)
     return dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+
+
+def incoming_800_problems(database, now):
+    try:
+        db = sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=2)
+        try:
+            row = db.execute("SELECT data FROM settings WHERE id='incoming-800-health'").fetchone()
+        finally:
+            db.close()
+        health = json.loads(row[0]) if row else {}
+        if not 0 <= now - health['receivedAt'] <= 180:
+            raise ValueError('stale heartbeat')
+        problems = {}
+        if not health['registered']:
+            problems['incoming_registration'] = '8-800: МегаФон потерял SIP-регистрацию.'
+        if health['oldestSeconds'] >= 60:
+            problems['incoming_delivery'] = '8-800: звонок ждёт доставки в CRM больше минуты.'
+        if health['diskFreePercent'] < 15:
+            problems['incoming_disk'] = '8-800: на диске АТС свободно менее 15%.'
+        if health['review'] or health['quarantine']:
+            problems['incoming_review'] = f"8-800: требуют разбора {health['review']}, в карантине {health['quarantine']}."
+        return problems
+    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+        return {'incoming_health': '8-800: нет свежего отчёта АТС. Проверьте службу доставки и связь с CRM.'}
 
 
 def inspect(root, policy, now, get_unit=systemd):
@@ -90,6 +115,8 @@ def inspect(root, policy, now, get_unit=systemd):
             problems['compaction_service'] = 'Сжатие копий не работает; проверьте журнал sm-crm-backup-compact.'
         if timer.get('LoadState') != 'loaded' or timer.get('ActiveState') != 'active':
             problems['compaction_timer'] = 'Таймер ежечасного сжатия копий не работает.'
+    if policy.get('require_incoming_800_health') is True:
+        problems.update(incoming_800_problems(pathlib.Path('/var/lib/sm-crm/crm.sqlite'), now))
     return problems, {'diskPercent': round(percent, 1), 'freeBytes': disk.free, 'backupBytes': total}
 
 
