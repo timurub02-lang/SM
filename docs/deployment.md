@@ -561,3 +561,22 @@ administrator changes. It is desired access only, with no SIP provisioning or
 automatic enabling. Existing Oktell connections remain stored and operational;
 the old creation block is hidden in the employee form. No employee schema
 migration is needed.
+
+### CMCalls project controls before phone connection
+
+Start currently rejects with the explicit not-connected reason and leaves the
+project paused; no health/settings flag can bypass the missing real adapter.
+There is no latent request that might start calls after a later installation.
+Pause saves the desired paused state, independent of contact-loading schedules.
+This release performs no remote operations and never hangs up a conversation.
+
+Clear/delete require administrator confirmation and a revision-bound transaction.
+Clear removes only local project memberships, leaving clients, orders and shared
+distributedAt unchanged, and disables automatic loading until explicitly enabled
+again in project settings. Delete
+also disables that schedule and soft-deletes the project from active lists. The
+project row, load receipts and action audit remain. cmcalls_actions stores the
+actor, prior project and removed membership references with idempotent command
+IDs. Physical clients/orders and external provider contacts are never deleted.
+No Asterisk project registry or queue is claimed to exist until an adapter is
+implemented and verified separately against the isolated new Asterisk instance.

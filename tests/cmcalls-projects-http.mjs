@@ -45,5 +45,14 @@ try{
  const loaded=await call('/api/cmcalls',cookies.admin,load);assert.equal(loaded.status,200,loaded.text);assert.equal(JSON.parse(loaded.text).loaded,2);
  assert.equal(JSON.parse((await call('/api/cmcalls',cookies.admin,load)).text).repeated,true);
  assert.equal(JSON.parse((await call('/api/cmcalls',cookies.admin)).text).projects[0].loaded,2);
+
+ const control={action:'control',id:project.id,revision:project.revision,requestId:crypto.randomUUID(),operation:'start'};
+ const blocked=await call('/api/cmcalls',cookies.admin,control);assert.equal(blocked.status,400);assert.match(blocked.text,/не подключена/);
+ assert.equal((await call('/api/cmcalls',cookies.operator,{...control,operation:'delete',confirmed:true})).status,403);
+ assert.equal((await call('/api/cmcalls',cookies.admin,{...control,operation:'clear'})).status,400);
+ assert.equal((await call('/api/cmcalls',cookies.admin,{...control,operation:'clear',confirmed:true})).status,200);
+ project=JSON.parse((await call('/api/cmcalls',cookies.admin)).text).projects[0];assert.equal(project.loaded,0);assert.equal(d.prepare('SELECT COUNT(*) n FROM clients').get().n,5);
+ assert.equal((await call('/api/cmcalls',cookies.admin,{...control,operation:'delete',revision:project.revision,requestId:crypto.randomUUID(),confirmed:true})).status,200);
+ assert.equal(JSON.parse((await call('/api/cmcalls',cookies.admin)).text).projects.length,0);
  console.log('CMCalls HTTP role, persistence, confirmation and idempotency passed');
 }finally{server?.kill();d.close();rmSync(dir,{recursive:true,force:true});}

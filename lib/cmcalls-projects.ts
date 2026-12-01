@@ -5,24 +5,25 @@ import {moscowDate,workDate} from './base-distribution.ts';
 import {crmcallsPlan} from './crmcalls.ts';
 import {readBaseDestination} from './base-destination.ts';
 export const cmProjectInput=z.object({name:z.string().trim().min(1).max(100),base:z.enum(['M','J'])});
-export type CMProject={id:string;name:string;base:'M'|'J';revision:string;createdAt:string;sheet:string;cycleDays:number;sendTime:string;enabled:boolean};
+export type CMProject={id:string;name:string;base:'M'|'J';revision:string;createdAt:string;sheet:string;cycleDays:number;sendTime:string;enabled:boolean;desiredState?:'paused'|'running';deletedAt?:string};
 export async function initCMCalls(d:Db){
  await d.prepare('CREATE TABLE IF NOT EXISTS cmcalls_projects(id TEXT PRIMARY KEY,data TEXT NOT NULL)').run();
  await d.prepare("CREATE UNIQUE INDEX IF NOT EXISTS cmcalls_enabled_sheet ON cmcalls_projects(json_extract(data,'$.base'),json_extract(data,'$.sheet')) WHERE json_extract(data,'$.enabled')=1").run();
+ await d.prepare('CREATE TABLE IF NOT EXISTS cmcalls_actions(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,action TEXT NOT NULL,actor_id TEXT NOT NULL,at TEXT NOT NULL,token TEXT NOT NULL,data TEXT NOT NULL)').run();
  await d.prepare('CREATE TABLE IF NOT EXISTS cmcalls_loads(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,created_at TEXT NOT NULL,token TEXT NOT NULL)').run();
  await d.prepare('CREATE TABLE IF NOT EXISTS cmcalls_members(project_id TEXT NOT NULL,client_id TEXT NOT NULL,loaded_at TEXT NOT NULL,load_id TEXT NOT NULL,PRIMARY KEY(project_id,client_id))').run();
 }
-export async function cmProjects(d:Db):Promise<CMProject[]>{await initCMCalls(d);return (await d.prepare('SELECT data FROM cmcalls_projects ORDER BY id').all()).results.map((r:any)=>JSON.parse(r.data));}
+export async function cmProjects(d:Db):Promise<CMProject[]>{await initCMCalls(d);return (await d.prepare("SELECT data FROM cmcalls_projects WHERE COALESCE(json_extract(data,'$.deletedAt'),'')='' ORDER BY id").all()).results.map((r:any)=>JSON.parse(r.data));}
 export async function createCMProject(d:Db,input:unknown){
  const p=cmProjectInput.parse(input);await initCMCalls(d);
- const project:CMProject={...p,id:crypto.randomUUID(),revision:crypto.randomUUID(),createdAt:new Date().toISOString(),sheet:'',cycleDays:10,sendTime:'21:00',enabled:false};
+ const project:CMProject={...p,id:crypto.randomUUID(),revision:crypto.randomUUID(),createdAt:new Date().toISOString(),sheet:'',cycleDays:10,sendTime:'21:00',enabled:false,desiredState:'paused'};
  await d.prepare('INSERT INTO cmcalls_projects(id,data) VALUES(?,?)').bind(project.id,JSON.stringify(project)).run();return project;
 }
 export async function cmDashboard(d:Db){
  const projects=await cmProjects(d),{config}=await readBaseDestination(d);
  const counts=(await d.prepare('SELECT project_id,COUNT(*) AS count FROM cmcalls_members GROUP BY project_id').all()).results;
  const health=await d.prepare("SELECT data FROM settings WHERE id='cmcalls-health'").first();
- return {health:health?JSON.parse(health.data):null,projects:projects.map(p=>({...p,loaded:Number(counts.find((r:any)=>r.project_id===p.id)?.count||0)})),sheets:{M:config.M.sheets.map(s=>s.name).filter(s=>!['К','ЧС','ПВ'].includes(s)),J:config.J.sheets.map(s=>s.name).filter(s=>!['К','ЧС','ПВ'].includes(s))}};
+ return {readiness:{ready:false,reason:cmCallsNotConnected},health:health?JSON.parse(health.data):null,projects:projects.map(p=>({...p,loaded:Number(counts.find((r:any)=>r.project_id===p.id)?.count||0)})),sheets:{M:config.M.sheets.map(s=>s.name).filter(s=>!['К','ЧС','ПВ'].includes(s)),J:config.J.sheets.map(s=>s.name).filter(s=>!['К','ЧС','ПВ'].includes(s))}};
 }
 
 export const cmScheduleInput=z.object({sheet:z.string().trim().min(1).max(31).refine(s=>!['К','ЧС','ПВ'].includes(s)),cycleDays:z.number().int().min(1).max(366),sendTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),enabled:z.boolean()});
@@ -76,4 +77,24 @@ export async function runCMCalls(d:Db,now=new Date()){
  const errors:string[]=[];
  for(const p of await cmProjects(d))if(p.enabled&&p.sendTime<=time){try{await loadCMProject(d,p.id,p.revision,'',now,true);}catch(e){errors.push(p.name+': '+(e instanceof Error?e.message:'Ошибка загрузки'));}}
  if(errors.length)throw Error(errors.join('; '));
+}
+
+
+export const cmCallsNotConnected='Новая АТС ещё не подключена к CRM. Запуск обзвона пока недоступен.';
+export async function controlCMProject(d:Db,id:string,action:'start'|'pause'|'clear'|'delete',revision:string,requestId:string,actorId:string,now=new Date()){
+ await initCMCalls(d);z.uuid().parse(requestId);
+ const prior=await d.prepare('SELECT project_id,action FROM cmcalls_actions WHERE id=?').bind(requestId).first();
+ if(prior){if(prior.project_id!==id||prior.action!==action)throw Error('Неверный повтор команды');return {repeated:true};}
+ const p=await project(d,id);if(p.revision!==revision)throw Error('Настройки изменились. Обновите проект.');
+ // No health/settings value can activate calls before a real adapter is implemented.
+ if(action==='start')throw Error(cmCallsNotConnected);
+ const at=now.toISOString(),token=crypto.randomUUID();
+ const next={...p,desiredState:'paused',revision:crypto.randomUUID(),...(action==='clear'?{enabled:false}:{}),...(action==='delete'?{deletedAt:at,enabled:false}:{})};
+ const statements=[
+  d.prepare("INSERT OR IGNORE INTO cmcalls_actions(id,project_id,action,actor_id,at,token,data) SELECT ?,?,?,?,?,?,json_object('project',json(data),'members',json((SELECT COALESCE(json_group_array(json_object('clientId',client_id,'loadedAt',loaded_at,'loadId',load_id)),'[]') FROM cmcalls_members WHERE project_id=? AND ?<>'pause'))) FROM cmcalls_projects WHERE id=? AND json_extract(data,'$.revision')=? AND COALESCE(json_extract(data,'$.deletedAt'),'')=''").bind(requestId,id,action,actorId,at,token,id,action,id,revision),
+  d.prepare('UPDATE cmcalls_projects SET data=? WHERE id=? AND EXISTS(SELECT 1 FROM cmcalls_actions WHERE id=? AND token=?)').bind(JSON.stringify(next),id,requestId,token),
+ ];
+ if(action==='clear'||action==='delete')statements.push(d.prepare('DELETE FROM cmcalls_members WHERE project_id=? AND EXISTS(SELECT 1 FROM cmcalls_actions WHERE id=? AND token=?)').bind(id,requestId,token));
+ const result=await d.batch(statements);if(!result[0].meta.changes){const repeated=await d.prepare('SELECT project_id,action FROM cmcalls_actions WHERE id=?').bind(requestId).first();if(repeated?.project_id===id&&repeated.action===action)return {repeated:true};throw Error('Настройки изменились. Обновите проект.');}
+ return {repeated:false,removed:action==='pause'?0:result[2].meta.changes};
 }
