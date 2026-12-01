@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState,type ReactNode,type Ref} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import {RedemptionTrack} from './redemption-track';
 import {cdekStatuses} from '@/lib/cdek-statuses';
 import type {ArchiveOrderDay} from '@/lib/redemption-archive';
@@ -7,25 +7,31 @@ import type {ArchiveOrderDay} from '@/lib/redemption-archive';
 
 const dateLabel=(iso:string)=>iso?iso.split('-').reverse().join('.'):'—';
 
-export function RedemptionArchiveDays({number,trackHeading,tracksOnly,tableRef}:{
- number:string;trackHeading:ReactNode;tracksOnly:boolean;tableRef:Ref<HTMLTableElement>;
-}){
- const [days,setDays]=useState<ArchiveOrderDay[]|null>(null),[error,setError]=useState('');
+export function useRedemptionArchiveDays(number:string,refresh:number,employeeId:string){
+ const [response,setResponse]=useState<{number:string;employeeId:string;days?:ArchiveOrderDay[];error?:string}|null>(null);
  useEffect(()=>{
+  if(!number)return;
   const request=new AbortController();
   const timer=setTimeout(async()=>{
    try{
     const response=await fetch('/api/redemption?archiveOrder='+encodeURIComponent(number),{signal:request.signal});
     const data=await response.json() as {days:ArchiveOrderDay[];error?:string};
     if(!response.ok)throw Error(data.error||'Не удалось загрузить архив');
-    if(!request.signal.aborted)setDays(data.days);
-   }catch(err){if(!request.signal.aborted)setError(err instanceof Error?err.message:'Не удалось загрузить архив');}
+    if(!request.signal.aborted)setResponse({number,employeeId,days:data.days});
+   }catch(err){if(!request.signal.aborted)setResponse({number,employeeId,error:err instanceof Error?err.message:'Не удалось загрузить архив'});}
   },250);
   return ()=>{clearTimeout(timer);request.abort();};
- },[number]);
+ },[number,refresh,employeeId]);
+ return response?.number===number&&response.employeeId===employeeId?response:null;
+}
+
+export function RedemptionArchiveDays({response,trackHeading,tracksOnly}:{
+ response:ReturnType<typeof useRedemptionArchiveDays>;trackHeading:ReactNode;tracksOnly:boolean;
+}){
+ const {days,error}=response||{};
  if(error)return <p role="alert">{error}</p>;
  if(!days?.length)return <p role="status">{days?'В доступном архиве этот номер не найден.':'Поиск по всем датам архива…'}</p>;
- return <div className="redemption-scroll"><table ref={tableRef} className={'redemption-grid'+(tracksOnly?' redemption-tracks-only':'')} aria-label="Заказ по дням архива"><thead><tr>
+ return <div className="redemption-scroll"><table className={'redemption-grid'+(tracksOnly?' redemption-tracks-only':'')} aria-label="Заказ по дням архива"><thead><tr>
   <th>Номер заказа</th><th>Дата архива</th><th>{trackHeading}</th><th>Статус</th><th>Оператор</th><th>Дата</th>
   <th>Действие</th><th>Результат</th><th>Автор</th><th>Комментарии за день</th><th>СХ</th>
  </tr></thead><tbody>{days.map(r=><tr key={r.day+'/'+r.orderId}>
