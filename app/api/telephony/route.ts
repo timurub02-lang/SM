@@ -25,8 +25,8 @@ export const GET=authenticated(async(req:Request)=>{
 export const POST=authenticated(async(req:Request)=>{
  if(!await allowed())return Response.json({error:'Телефония недоступна для этой роли'},{status:403});
  try{
-  const body=await req.json();
-  if(body?.action)return Response.json({error:'Неизвестный способ звонка'},{status:400});
+  const body=z.record(z.string(),z.unknown()).parse(await req.json());
+  if('action' in body)return Response.json({error:'Неизвестный способ звонка'},{status:400});
   const p=input.parse(body),c=config();
   const actor=(await getChatGPTUser())!.employee!;
   const account=phoneAccount(actor.id);
