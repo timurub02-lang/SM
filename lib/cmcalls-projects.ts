@@ -1,3 +1,4 @@
+import {cmReadiness,initCMDispatch} from './cmcalls-dispatch.ts';
 import {z} from 'zod';
 import type {ActivityDb as Db} from './activity-store.ts';
 import {distributionCandidates,dailyDistributionCount} from './base-dispatch.ts';
@@ -23,7 +24,7 @@ export async function cmDashboard(d:Db){
  const projects=await cmProjects(d),{config}=await readBaseDestination(d);
  const counts=(await d.prepare('SELECT project_id,COUNT(*) AS count FROM cmcalls_members GROUP BY project_id').all()).results;
  const health=await d.prepare("SELECT data FROM settings WHERE id='cmcalls-health'").first();
- return {readiness:{ready:false,reason:cmCallsNotConnected},health:health?JSON.parse(health.data):null,projects:projects.map(p=>({...p,loaded:Number(counts.find((r:any)=>r.project_id===p.id)?.count||0)})),sheets:{M:config.M.sheets.map(s=>s.name).filter(s=>!['К','ЧС','ПВ'].includes(s)),J:config.J.sheets.map(s=>s.name).filter(s=>!['К','ЧС','ПВ'].includes(s))}};
+ return {readiness:await cmReadiness(d),health:health?JSON.parse(health.data):null,projects:projects.map(p=>({...p,loaded:Number(counts.find((r:any)=>r.project_id===p.id)?.count||0)})),sheets:{M:config.M.sheets.map(s=>s.name).filter(s=>!['К','ЧС','ПВ'].includes(s)),J:config.J.sheets.map(s=>s.name).filter(s=>!['К','ЧС','ПВ'].includes(s))}};
 }
 
 export const cmScheduleInput=z.object({sheet:z.string().trim().min(1).max(31).refine(s=>!['К','ЧС','ПВ'].includes(s)),cycleDays:z.number().int().min(1).max(366),sendTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),enabled:z.boolean()});
@@ -86,15 +87,16 @@ export async function controlCMProject(d:Db,id:string,action:'start'|'pause'|'cl
  const prior=await d.prepare('SELECT project_id,action FROM cmcalls_actions WHERE id=?').bind(requestId).first();
  if(prior){if(prior.project_id!==id||prior.action!==action)throw Error('Неверный повтор команды');return {repeated:true};}
  const p=await project(d,id);if(p.revision!==revision)throw Error('Настройки изменились. Обновите проект.');
- // No health/settings value can activate calls before a real adapter is implemented.
- if(action==='start')throw Error(cmCallsNotConnected);
+ await initCMDispatch(d);
+ if(action==='start'){const readiness=await cmReadiness(d);if(!readiness.ready)throw Error(readiness.connected?readiness.reason:cmCallsNotConnected);}
+ if(['clear','delete'].includes(action)&&await d.prepare('SELECT id FROM cmcalls_attempts WHERE project_id=? AND closed_at IS NULL').bind(id).first())throw Error('Сначала поставьте проект на паузу и дождитесь завершения или проверки звонков');
  const at=now.toISOString(),token=crypto.randomUUID();
- const next={...p,desiredState:'paused',revision:crypto.randomUUID(),...(action==='clear'?{enabled:false}:{}),...(action==='delete'?{deletedAt:at,enabled:false}:{})};
+ const next={...p,desiredState:action==='start'?'running':'paused',revision:crypto.randomUUID(),...(action==='clear'?{enabled:false}:{}),...(action==='delete'?{deletedAt:at,enabled:false}:{})};
  const statements=[
-  d.prepare("INSERT OR IGNORE INTO cmcalls_actions(id,project_id,action,actor_id,at,token,data) SELECT ?,?,?,?,?,?,json_object('project',json(data),'members',json((SELECT COALESCE(json_group_array(json_object('clientId',client_id,'loadedAt',loaded_at,'loadId',load_id)),'[]') FROM cmcalls_members WHERE project_id=? AND ?<>'pause'))) FROM cmcalls_projects WHERE id=? AND json_extract(data,'$.revision')=? AND COALESCE(json_extract(data,'$.deletedAt'),'')=''").bind(requestId,id,action,actorId,at,token,id,action,id,revision),
+  d.prepare("INSERT OR IGNORE INTO cmcalls_actions(id,project_id,action,actor_id,at,token,data) SELECT ?,?,?,?,?,?,json_object('project',json(data),'members',json((SELECT COALESCE(json_group_array(json_object('clientId',client_id,'loadedAt',loaded_at,'loadId',load_id)),'[]') FROM cmcalls_members WHERE project_id=? AND ?<>'pause'))) FROM cmcalls_projects WHERE id=? AND json_extract(data,'$.revision')=? AND COALESCE(json_extract(data,'$.deletedAt'),'')='' AND (? NOT IN ('clear','delete') OR NOT EXISTS(SELECT 1 FROM cmcalls_attempts WHERE project_id=? AND closed_at IS NULL))").bind(requestId,id,action,actorId,at,token,id,action,id,revision,action,id),
   d.prepare('UPDATE cmcalls_projects SET data=? WHERE id=? AND EXISTS(SELECT 1 FROM cmcalls_actions WHERE id=? AND token=?)').bind(JSON.stringify(next),id,requestId,token),
  ];
  if(action==='clear'||action==='delete')statements.push(d.prepare('DELETE FROM cmcalls_members WHERE project_id=? AND EXISTS(SELECT 1 FROM cmcalls_actions WHERE id=? AND token=?)').bind(id,requestId,token));
  const result=await d.batch(statements);if(!result[0].meta.changes){const repeated=await d.prepare('SELECT project_id,action FROM cmcalls_actions WHERE id=?').bind(requestId).first();if(repeated?.project_id===id&&repeated.action===action)return {repeated:true};throw Error('Настройки изменились. Обновите проект.');}
- return {repeated:false,removed:action==='pause'?0:result[2].meta.changes};
+ return {repeated:false,removed:['pause','start'].includes(action)?0:result[2].meta.changes};
 }
