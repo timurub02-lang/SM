@@ -525,3 +525,15 @@ adjustment; it is not carried into future periods.
 Only operator E-51a2a15a-0a6 (including an administrator's existing impersonation session) has the read-only «Открепились» tab in «Мои клиенты». It shows immutable names, release times and reasons for ten rolling days; no phone/card/order actions are exposed. The authenticated GET endpoint derives the employee from the session, never request parameters. Distribution, retention and ownership rules are unchanged.
 
 Base initialization adds operator_release_history and an ownership-change trigger. A one-time backfill takes recent saved release metadata and available release notices, without editing clients, orders or finances. Reassignment does not remove history. The additive history table has no operational client reference and survives merges and application rollback; expiry is a read filter, not client deletion. Automatic retention events now also retain the former owner and release reason. No separate worker is required.
+
+## Isolated CMCalls diagnostic CLI
+
+`scripts/cmcalls/diagnostic.py` is manually installed only on the new VM106,
+not by this runtime release and never on VM101. See `scripts/cmcalls/README.md`
+for identity checks and installation. It reads Asterisk version and channel/call
+counts through fixed local commands; `probe` echoes validated identifiers.
+There is no network listener, call command, configuration write or project
+control. Successful diagnostics never imply dialing readiness. VM106 can stay
+without a network adapter while the CLI is verified through the guest agent.
+`python3 tests/cmcalls-diagnostic.py` covers the guards and bounded subprocess
+behavior without Asterisk, a network or real calls.
