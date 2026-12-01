@@ -624,3 +624,32 @@ correct M/J manifests and Start rejected. Real calls require a later configured
 trunk, registered test operator and an explicitly authorized test number. Rollback:
 stop cmcalls-worker on VM106 and set CMCALLS_DIAL_ENABLED=0 in CRM; keep attempts,
 local SQLite outbox and project history. Never use VM101 for installation/testing.
+
+### CMCalls browser phone (VM106 only)
+
+Enabled operators get a persistent headset panel, mounted outside section navigation.
+A user gesture requests microphone permission and a new 45-second browser lease;
+10-second heartbeats renew it. Parallel tabs are rejected. Only the authenticated,
+enabled M/J operator can receive their own ephemeral SIP credential. Impersonation
+is blocked. Credentials are no-store, in memory only, and rotated on reconnect.
+The worker receives active browser leases via the authenticated machine manifest,
+provisions WebRTC endpoints, and strips passwords from its project snapshot.
+Expired/revoked accounts disappear on the next poll. Missing/failed heartbeats stop
+browser readiness; calls still require all existing trunk and dispatch gates.
+
+Install browser-install.py with pinned worker.py and extensions.conf on verified,
+idle VM106 only. Back up first. It enables private HTTP/WebSocket8088 and DTLS-SRTP
+ports30000–30199 with a static public ICE candidate. browser-host.nft is additive:
+apply once, persist after cmcalls-lab.nft, never flush/reload unrelated host rules.
+browser-nginx.conf belongs only in CRM's existing TLS vhost; it proxies the new
+/cmcalls-phone/ws route to VM106, never the old PBX.
+Only the matching HTTPS Origin is accepted. SIP digest authentication is mandatory.
+No external browser-originated dial route exists; echo is a 15-second local audio
+check, not a trunk/customer call. Existing VM101 and old phone routes are unchanged.
+Networks blocking UDP may need a separately configured TURN relay; no unapproved
+third-party TURN credentials/service are used. Test browser audio on operator networks
+before enabling a trunk. No employees are enabled automatically by deployment.
+
+Rollback: stop new CMCalls browser sessions, restore VM106 backup and remove only
+its dedicated nginx location, NAT table and tagged browser firewall rules. Keep
+CMCALLS_DIAL_ENABLED=0 and trunkEnabled=false until a separate live-call task.

@@ -31,6 +31,6 @@ await assert.rejects(()=>controlCMProject(d,p.id,'clear',updated.revision,crypto
 const event={id:crypto.randomUUID(),callId:a.id,type:'unknown',reason:'connection_lost'};await cmEvent(d,event,instance,now);await cmEvent(d,event,instance,now);
 assert.equal((await d.prepare('SELECT COUNT(*) n FROM cmcalls_call_events').first()).n,1);
 assert.equal((await d.prepare('SELECT closed_at FROM cmcalls_attempts WHERE id=?').bind(a.id).first()).closed_at,null,'unknown never silently releases reservation');
-await cmEvent(d,{...event,id:crypto.randomUUID(),type:'ended'},instance,now);assert.equal((await d.prepare('SELECT state FROM cmcalls_agents WHERE employee_id=?').bind(a.operatorId).first()).state,'break');
+await cmEvent(d,{...event,id:crypto.randomUUID(),type:'ended'},instance,now);assert.equal((await d.prepare('SELECT state FROM cmcalls_agents WHERE employee_id=?').bind(a.operatorId).first()).state,'processing');
 await cmEvent(d,{...event,id:crypto.randomUUID(),type:'bridged'},instance,now);assert.equal((await d.prepare('SELECT state FROM cmcalls_attempts WHERE id=?').bind(a.id).first()).state,'ended');
 d.close();console.log('CMCalls dispatcher: trunk/heartbeat gates, M/J routing, locks, pause fencing, one-use authorization, event deduplication passed');

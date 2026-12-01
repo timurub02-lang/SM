@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """VM106-only pull dispatcher. Customer commands are durable and never redialled."""
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -37,6 +38,7 @@ class Worker:
         self.ami = None
         self.buffer = b''
         self.bridge = {}
+        self.provisioned = {}
         for (call_id,) in self.db.execute("SELECT id FROM calls WHERE state NOT IN ('ended','failed')").fetchall():
             self.event(call_id, 'unknown', 'worker_restarted')
 
@@ -121,7 +123,7 @@ class Worker:
         output = subprocess.run(['/usr/sbin/asterisk', '-rx', 'pjsip show contacts'], capture_output=True, timeout=3, check=True).stdout.decode()
         endpoints = sorted(set(re.findall(r'Contact:\s+(cm-[a-f0-9]{24})/\S+\s+\S+\s+Avail\b', output)))
         trunk = bool(self.config.get('trunkEnabled') is True and re.search(r'Contact:\s+cmcalls-trunk/\S+\s+\S+\s+Avail\b', output))
-        return {'instanceId': self.instance, 'reachable': True, 'trunkReady': trunk, 'endpoints': endpoints, 'version': h['asteriskVersion']}
+        return {'provisioned': self.provisioned, 'instanceId': self.instance, 'reachable': True, 'trunkReady': trunk, 'endpoints': endpoints, 'version': h['asteriskVersion']}
 
     def sync_agents(self, agents):
         blocks = ['; Generated for enabled CMCalls employees only.']
@@ -129,13 +131,15 @@ class Worker:
             endpoint = a['endpoint']
             if not ENDPOINT.fullmatch(endpoint) or a['base'] not in ('M', 'J'):
                 raise ValueError('Invalid operator')
-            with self.db:
-                self.db.execute('INSERT OR IGNORE INTO agents VALUES(?,?)', (endpoint, secrets.token_hex(24)))
-            password = self.db.execute('SELECT secret FROM agents WHERE endpoint=?', (endpoint,)).fetchone()[0]
-            blocks.append(f"[{endpoint}]\ntype=endpoint\ntransport=cmcalls-udp\ncontext=default\ndisallow=all\nallow=alaw,ulaw\nauth={endpoint}-auth\naors={endpoint}\ndirect_media=no\nrtp_symmetric=yes\nforce_rport=yes\nrewrite_contact=yes\n[{endpoint}-auth]\ntype=auth\nauth_type=userpass\nusername={endpoint}\npassword={password}\n[{endpoint}]\ntype=aor\nmax_contacts=1\nremove_existing=yes\nqualify_frequency=15\n")
+            password = a.get('phonePassword', '')
+            if not re.fullmatch(r'[a-f0-9]{64}', password):
+                raise ValueError('Invalid browser credential')
+            blocks.append(f"[{endpoint}]\ntype=endpoint\ntransport=cmcalls-ws\ncontext=cmcalls-browser\ndisallow=all\nallow=ulaw,alaw\nwebrtc=yes\ndtls_auto_generate_cert=yes\nmedia_use_received_transport=yes\nauth={endpoint}-auth\naors={endpoint}\ndirect_media=no\nrtp_symmetric=yes\nforce_rport=yes\nrewrite_contact=yes\n[{endpoint}-auth]\ntype=auth\nauth_type=userpass\nusername={endpoint}\npassword={password}\n[{endpoint}]\ntype=aor\nmax_contacts=1\nremove_existing=yes\nqualify_frequency=15\n")
         text = '\n'.join(blocks)
         path = Path('/etc/asterisk/cmcalls-agents.conf')
+        provisioned = {a['endpoint']: hashlib.sha256(a['phonePassword'].encode()).hexdigest() for a in agents}
         if path.exists() and path.read_text() == text:
+            self.provisioned = provisioned
             return
         temporary = path.with_suffix('.tmp')
         temporary.write_text(text)
@@ -144,6 +148,7 @@ class Worker:
         os.chown(temporary, 0, grp.getgrnam('asterisk').gr_gid)
         os.replace(temporary, path)
         subprocess.run(['/usr/sbin/asterisk', '-rx', 'pjsip reload'], capture_output=True, timeout=5, check=True)
+        self.provisioned = provisioned
 
     def originate(self, c):
         if not valid_command(c):
@@ -177,7 +182,8 @@ class Worker:
                     self.flush()
                     manifest = self.api('heartbeat', self.availability())
                     self.sync_agents(manifest['agents'])
-                    (ROOT / 'projects.json.tmp').write_text(json.dumps(manifest, ensure_ascii=False))
+                    public_manifest = {**manifest, 'agents': [{k: v for k, v in a.items() if k != 'phonePassword'} for a in manifest['agents']]}
+                    (ROOT / 'projects.json.tmp').write_text(json.dumps(public_manifest, ensure_ascii=False))
                     os.replace(ROOT / 'projects.json.tmp', ROOT / 'projects.json')
                     if manifest['readiness']['ready']:
                         c = self.api('claim')['command']
