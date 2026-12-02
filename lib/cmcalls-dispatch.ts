@@ -9,6 +9,10 @@ export const cmEndpoint=(id:string)=>'cm-'+createHash('sha256').update(id).diges
 export async function initCMDispatch(d:Db){
  await initCMWork(d);
  await d.prepare("CREATE TABLE IF NOT EXISTS cmcalls_agents(employee_id TEXT PRIMARY KEY,state TEXT NOT NULL DEFAULT 'break',seen_at INTEGER NOT NULL)").run();
+ // Separate timing table keeps older releases compatible with positional agent inserts.
+ await d.prepare('CREATE TABLE IF NOT EXISTS cmcalls_agent_timing(employee_id TEXT PRIMARY KEY,since INTEGER NOT NULL)').run();
+ await d.prepare("CREATE TRIGGER IF NOT EXISTS cmcalls_agent_started AFTER INSERT ON cmcalls_agents BEGIN INSERT OR REPLACE INTO cmcalls_agent_timing VALUES(NEW.employee_id,CAST(unixepoch('subsec')*1000 AS INTEGER)); END").run();
+ await d.prepare("CREATE TRIGGER IF NOT EXISTS cmcalls_agent_changed AFTER UPDATE OF state ON cmcalls_agents WHEN OLD.state<>NEW.state BEGIN INSERT OR REPLACE INTO cmcalls_agent_timing VALUES(NEW.employee_id,CAST(unixepoch('subsec')*1000 AS INTEGER)); END").run();
  await d.prepare("CREATE TABLE IF NOT EXISTS cmcalls_attempts(id TEXT PRIMARY KEY,instance_id TEXT NOT NULL,project_id TEXT NOT NULL,revision TEXT NOT NULL,client_id TEXT NOT NULL,employee_id TEXT NOT NULL,data TEXT NOT NULL,state TEXT NOT NULL,created_at INTEGER NOT NULL,closed_at INTEGER,last_event TEXT)").run();
  await d.prepare('CREATE UNIQUE INDEX IF NOT EXISTS cmcalls_client_lock ON cmcalls_attempts(client_id) WHERE closed_at IS NULL').run();
  await d.prepare('CREATE UNIQUE INDEX IF NOT EXISTS cmcalls_agent_lock ON cmcalls_attempts(employee_id) WHERE closed_at IS NULL').run();

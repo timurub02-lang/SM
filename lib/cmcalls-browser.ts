@@ -12,6 +12,7 @@ export async function cmBrowserSession(d:Db,id:string,action:string,token:string
   const r=await d.prepare('INSERT INTO cmcalls_browser_sessions VALUES(?,?,?,?) ON CONFLICT(employee_id) DO UPDATE SET token=excluded.token,password=excluded.password,expires_at=excluded.expires_at WHERE cmcalls_browser_sessions.expires_at<?').bind(id,t,password,now+45000,now).run();
   if(!r.meta.changes)throw Error('CMCalls уже подключён в другой вкладке. Отключите её или подождите 45 секунд.');
   await d.prepare("INSERT INTO cmcalls_agents VALUES(?,'break',?) ON CONFLICT(employee_id) DO UPDATE SET state='break',seen_at=excluded.seen_at").bind(id,now).run();
+  await d.prepare('UPDATE cmcalls_agent_timing SET since=? WHERE employee_id=?').bind(now,id).run();
   return {token:t,password,endpoint:cmEndpoint(id),ws:'/cmcalls-phone/ws'};
  }
  const r=await d.prepare('UPDATE cmcalls_browser_sessions SET expires_at=? WHERE employee_id=? AND token=? AND expires_at>?').bind(action==='disconnect'?0:now+45000,id,token,now).run();

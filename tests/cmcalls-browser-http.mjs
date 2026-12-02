@@ -40,6 +40,10 @@ try{
  assert.equal((await call('/api/cmcalls-agent',cookies.operator,{action:'heartbeat',token:'wrong'})).status,409);
  const status=await call('/api/cmcalls-agent',cookies.operator,{action:'heartbeat',token:credential.token});assert.equal(status.status,200,status.text);assert(!status.text.includes(credential.password));
 
+ assert.equal((await call('/api/cmcalls-activity',null)).status,401);
+ for(const role of Object.keys(cookies).filter(r=>r!=='admin'))assert.equal((await call('/api/cmcalls-activity',cookies[role])).status,403);
+ const activity=await call('/api/cmcalls-activity',cookies.admin);assert.equal(activity.status,200,activity.text);assert.equal(activity.headers.get('cache-control'),'no-store');assert(!activity.text.includes(credential.password));assert(!activity.text.includes(credential.token));
+ assert.equal((await call('/api/cmcalls-activity?actorId=admin',cookies.operator)).status,403);
  assert.equal((await call('/api/cmcalls-work',null)).status,401);
  for(const role of Object.keys(cookies).filter(r=>r!=='operator'))assert.equal((await call('/api/cmcalls-work',cookies[role])).status,403);
  assert.equal((await call('/api/cmcalls-work',cookies.operator)).status,200);
