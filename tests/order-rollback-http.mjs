@@ -39,7 +39,7 @@ try{
  let saved=JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get(order.id).data);assert.equal(saved.status,'check');assert.deepEqual(saved.items,order.items);assert.equal(saved.manager,order.manager);
  assert.notEqual((await call(cookie,{...payload(),version:oldVersion,to:'draft'})).status,200,'Stale version blocked');
  assert.equal((await call(cookie,{...payload(),to:'draft'})).status,200);
- saved=JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get(order.id).data);assert.ok(saved.draftRestartedAt);assert.equal(saved.createdAt,order.createdAt);
+ saved=JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get(order.id).data);assert.ok(saved.draftRestartedUntil);assert.equal(saved.createdAt,order.createdAt);
  assert.ok(db.prepare("SELECT count(*) n FROM events WHERE order_id=? AND data LIKE '%Возврат администратором%'").get(order.id).n>=2);
  console.log('Rollback HTTP: admin-only, CSRF, export barrier, stale version, audit and data preservation passed');
 }catch(e){console.error(logs);throw e;}finally{if(server&&server.exitCode===null){server.kill('SIGTERM');await once(server,'exit');}db.close();rmSync(dir,{recursive:true,force:true});}

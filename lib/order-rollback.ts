@@ -21,9 +21,9 @@ export function rollbackOrder(o:Order,to:Status,events:Event[],reason:string,at:
  if(!rollbackTargets(o,events).includes(to))throw Error('Заказ не проходил выбранный этап');
  if(!reason.trim())throw Error('Укажите причину возврата');
  const next={...o,status:to,updatedAt:at,reason:reason.trim(),contact:'none' as const,due:'',extra:to==='extra',timerCalendar:'weekdays-v1' as const};
- for(const key of ['adminReviewedAt','deliveryPackingAt','packingWaybillAt','noAnswerDeadline','confirmationStartedAt','confirmationHours','finalHandoffAt','finalConfirmHours','extraCallbackAt','reworkDeadline','reworkHours','returnKind','returnReason','clientWaiting','confirmationTimedOut','draftRestartedAt'] as const)delete next[key];
+ for(const key of ['adminReviewedAt','deliveryPackingAt','packingWaybillAt','noAnswerDeadline','confirmationStartedAt','confirmationHours','finalHandoffAt','finalConfirmHours','extraCallbackAt','reworkDeadline','reworkHours','returnKind','returnReason','clientWaiting','confirmationTimedOut','draftRestartedUntil'] as const)delete next[key];
  if(['draft','confirm','rework'].includes(to)){delete next.confirmedAt;delete next.confirmationAuthor;delete next.deliveryConfirmationAuthor;}
- if(to==='draft')next.draftRestartedAt=at;
+ if(to==='draft'){next.draftHours=null;next.draftRestartedUntil=policy.draftHours===null?undefined:internalDeadline(at,policy.draftHours);}
  if(to==='confirm'||to==='extra'){next.confirmationStartedAt=at;next.confirmationHours=to==='extra'?policy.extraConfirmationHours:policy.confirmationHours;next.noAnswerDeadline=confirmationDeadline(next);}
  if(to==='rework'){next.returnKind='clarification';next.returnReason=reason.trim();next.reworkHours=policy.reworkHours;next.reworkDeadline=policy.reworkHours===null?undefined:internalDeadline(at,policy.reworkHours);}
  if(o.packingWaybillAt)next.deliveryReset={at,calculation:!!o.deliveryReset?.calculation,waybill:true};
