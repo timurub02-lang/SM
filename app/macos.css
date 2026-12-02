@@ -810,7 +810,8 @@ body:has(.courier-design-aurora){background:#191a1e}
 .courier-cheatsheet{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;flex-shrink:0}
 
 /* One compact, top-aligned statistics table with normal vertical scrolling. */
-.operator-stats-dialog{width:96vw!important;max-width:1600px!important;top:12px!important;transform:translateX(-50%)!important;translate:none!important;max-height:calc(100dvh - 24px);padding:16px!important;gap:10px;overflow-y:auto}
+.operator-stats-dialog,.client-detail-dialog.masked-call-history-dialog{width:96vw!important;max-width:1600px!important;top:12px!important;transform:translateX(-50%)!important;translate:none!important;max-height:calc(100dvh - 24px)}
+.operator-stats-dialog{padding:16px!important;gap:10px;overflow-y:auto}
 .operator-stats-dialog .stack{gap:10px}
 .operator-stats-dialog .stats-period{padding:8px 12px;gap:12px;border-radius:10px}
 .operator-stats-dialog .stats-period label{display:flex;align-items:center;gap:8px}

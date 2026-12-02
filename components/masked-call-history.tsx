@@ -41,19 +41,24 @@ export function MaskedCallHistory(){
  </button><Dialog open={open} onOpenChange={setOpen}><DialogContent className="client-detail-dialog masked-call-history-dialog"><DialogHeader>
   <DialogTitle>Подмена</DialogTitle><DialogDescription>Сегодня по Москве. По часам показаны все вызовы к клиентам / разговоры дольше минуты после ответа.</DialogDescription>
  </DialogHeader><div className="sheet-body stack">
+  <div className="masked-call-toolbar"><div className="masked-call-filters">
+  <label className="masked-order-search"><span>Номер заказа</span><span className="search"><Search size={17} aria-hidden="true"/><input type="search" value={input} maxLength={120} placeholder="Поиск по заказу за всё время" onChange={e=>setInput(e.target.value)}/></span></label>
+  <div className="row" style={{display:'flex',flexWrap:'wrap',gap:6}}>{(Object.keys(callRanges) as CallRange[]).map(key=><button key={key} className={key===range?'primary':'secondary'} aria-pressed={key===range} onClick={()=>{setRange(key);setOffset(0);}}>{callRanges[key]} · {page?.counts?.[key]??'—'}</button>)}</div>
+  </div>
   {counts?.hours?<div className="masked-hour-strip" role="group" aria-label="Звонки по часам за сегодня, МСК" tabIndex={0}>
    {counts.hours.map((hour,i)=><div key={i} aria-current={i===counts.currentHour?'time':undefined}>
     <span>{String(i).padStart(2,'0')}:00</span><b>{i>counts.currentHour?'—':hour.total+' / '+hour.long}</b>
    </div>)}
   </div>:<small role="status">{counts?'Загрузка почасовой сводки…':'Почасовая сводка пока недоступна'}</small>}
-  <label className="stack"><span className="sr-only">Номер заказа</span><span className="search"><Search size={17} aria-hidden="true"/><input type="search" value={input} maxLength={120} placeholder="Поиск по заказу за всё время" onChange={e=>setInput(e.target.value)}/></span></label>
-  <div className="row" style={{display:'flex',flexWrap:'wrap',gap:6}}>{(Object.keys(callRanges) as CallRange[]).map(key=><button key={key} className={key===range?'primary':'secondary'} aria-pressed={key===range} onClick={()=>{setRange(key);setOffset(0);}}>{callRanges[key]} · {page?.counts?.[key]??'—'}</button>)}</div>
+  </div>
   <strong>{query?'За всё время · '+query:'Сегодня, МСК'}</strong>
-  {error?<p role="alert">Не удалось загрузить звонки. <button className="secondary" onClick={()=>setRefresh(v=>v+1)}>Повторить</button></p>:!page?<p role="status">Загрузка…</p>:page.rows.length===0?<p>Звонков по выбранным условиям нет.</p>:page.rows.map(call=><article key={call.id} className="settings-card">
-   <strong>{call.order_id}</strong><p>{stamp(call.claimed_at,'Europe/Moscow')} МСК · {call.bill_seconds==null?'Длительность пока неизвестна':call.bill_seconds+' сек после ответа'}</p>
-   <p>С номера {call.caller_number||'не определён'} на {call.number?'+'+call.number:'подменный номер'}</p>
+  {error?<p role="alert">Не удалось загрузить звонки. <button className="secondary" onClick={()=>setRefresh(v=>v+1)}>Повторить</button></p>:!page?<p role="status">Загрузка…</p>:page.rows.length===0?<p>Звонков по выбранным условиям нет.</p>:<div className="masked-calls-list">{page.rows.map(call=><article key={call.id} className="masked-call-row">
+   <strong>{call.order_id}</strong>
+   <time dateTime={call.claimed_at}>{stamp(call.claimed_at,'Europe/Moscow')} МСК</time>
+   <span>{call.bill_seconds==null?'Длительность пока неизвестна':call.bill_seconds+' сек после ответа'}</span>
+   <span>С номера {call.caller_number||'не определён'} на {call.number?'+'+call.number:'подменный номер'}</span>
    {call.recording?<audio controls preload="none" aria-label={'Запись по заказу '+call.order_id} src={'/api/call-history/recording?masked=1&id='+encodeURIComponent(call.id)}/>:<small>Записи нет</small>}
-  </article>)}
+  </article>)}</div>}
   {(offset>0||page?.more)&&<div className="row"><button disabled={offset===0} className="secondary" onClick={()=>setOffset(n=>Math.max(0,n-30))}>Назад</button> <button className="secondary" disabled={!page?.more} onClick={()=>setOffset(n=>n+30)}>Далее</button></div>}
  </div></DialogContent></Dialog></>;
 }
