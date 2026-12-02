@@ -65,6 +65,33 @@ try{
  const ledger=()=>JSON.parse(db.prepare("SELECT data FROM settings WHERE id='premium-ledger'").get().data);
  const act=(who,action,revision=ledger().revision)=>call('/api/premium/lifecycle',{cookie:cookies[who],body:{period,revision,action}});
  const stages=async()=>{const r=await call('/api/crm',{cookie:cookies.admin});assert.equal(r.status,200,r.text);return Object.fromEntries(r.data.orders.map(o=>[o.id,o.premiumStage?.status]));};
+ // Admin exclusion removes both operator and linked head commission atomically.
+ const savedOrder=db.prepare("SELECT data,version FROM orders WHERE id='o-one'").get();
+ const savedHeads=['head','head2'].map(id=>({id,...db.prepare('SELECT data,version FROM employees WHERE id=?').get(id)}));
+ for(const {id} of savedHeads)db.prepare("UPDATE employees SET data=json_set(data,'$.leaderPremium.links',json(?)) WHERE id=?").run(JSON.stringify([{operatorId:'one',rate:id==='head'?5:3}]),id);
+ const exclude=(who,excluded,reason='Client return',version=db.prepare("SELECT version FROM orders WHERE id='o-one'").get().version)=>call('/api/premium/exclusion',{cookie:cookies[who],body:{id:'o-one',version,exclude:excluded,reason}});
+ assert.equal((await exclude('one',true)).status,403);
+ assert.equal((await exclude('head',true)).status,403);
+ assert.equal((await exclude('admin',true,' ')).status,400);
+ assert.equal((await exclude('admin',true,'return',-1)).status,409);
+ assert.equal((await act('head','sign')).status,200);
+ assert.equal((await act('head2','sign')).status,200);
+ const snapshot=structuredClone(ledger().periods[period]);
+ let excluded=await exclude('admin',true);assert.equal(excluded.status,200,excluded.text);
+ const ep=ledger().periods[period];assert(!ep.orders.some(o=>o.id==='o-one'));assert.equal(ep.excludedOrders.length,1);
+ assert.deepEqual(ep.signatures,{});
+ for(const id of ['one','head','head2'])assert.equal(ep.rows.find(r=>r.employeeId===id).commission,0);
+ assert.equal(JSON.parse(db.prepare("SELECT data FROM orders WHERE id='o-one'").get().data).paymentReceivedAmount,1000);
+ assert(db.prepare("SELECT data FROM events WHERE order_id='o-one' AND data LIKE '%Client return%'").get());
+ assert.equal((await exclude('admin',true)).status,400);
+ assert.equal((await exclude('admin',false,'Mistake')).status,200);
+ assert.deepEqual(ledger().periods[period].rows.map(r=>r.payout),snapshot.rows.map(r=>r.payout));
+ assert.equal((await act('head','sign')).status,200);assert.equal((await act('head2','sign')).status,200);
+ const paidTest=ledger();paidTest.periods[period].status='paid';db.prepare("UPDATE settings SET data=? WHERE id='premium-ledger'").run(JSON.stringify(paidTest));
+ assert.equal((await exclude('admin',true)).status,400);
+ db.prepare("UPDATE settings SET data=? WHERE id='premium-ledger'").run(JSON.stringify(initial));
+ db.prepare("UPDATE orders SET data=?,version=? WHERE id='o-one'").run(savedOrder.data,savedOrder.version);
+ for(const h of savedHeads)db.prepare('UPDATE employees SET data=?,version=? WHERE id=?').run(h.data,h.version,h.id);
  for(const id of ['one','two']){
   const future={...JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get('o-'+id).data),id:'future-'+id,paymentReceivedAt:'2026-10-28T10:00:00Z'};
   db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(future.id,future.clientId,JSON.stringify(future));

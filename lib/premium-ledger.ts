@@ -6,7 +6,7 @@ import {premiumPeriods} from './premium-periods.ts';
 
 export type PayrollRow={dismissedAt?:string;roundTo50?:boolean;id:string;employeeId?:string;login:string;name:string;department:string;role:'operator'|'department_head';rate:number;volume:number;commission:number;salary:number;input:PremiumAdjustment;result:number|null;payout:number|null;terms?:Employee['leaderPremium']};
 export type PayrollOrder={id?:string;externalId:string;employeeId?:string;login:string;department:string;amount:number;amountUnknown?:boolean;historyOnly?:boolean};
-export type PayrollPeriod={status:'open'|'frozen'|'paid';source?:{name:string;sha256:string;importedAt:string};rows?:PayrollRow[];orders?:PayrollOrder[];frozenAt?:string;frozenBy?:string;paidAt?:string;paidBy?:string;signers?:{id:string;name:string;department:string}[];signatures:Record<string,{at:string;by:string;note?:string}>;knownReceipts?:string[];returns?:{at:string;by:string;rows:PayrollRow[];signatures:PayrollPeriod['signatures']}[]};
+export type PayrollPeriod={status:'open'|'frozen'|'paid';source?:{name:string;sha256:string;importedAt:string};rows?:PayrollRow[];orders?:PayrollOrder[];excludedOrders?:PayrollOrder[];financialOrders?:PayrollOrder[];frozenAt?:string;frozenBy?:string;paidAt?:string;paidBy?:string;signers?:{id:string;name:string;department:string}[];signatures:Record<string,{at:string;by:string;note?:string}>;knownReceipts?:string[];returns?:{at:string;by:string;rows:PayrollRow[];signatures:PayrollPeriod['signatures']}[]};
 export type PremiumLedger={rounding?:PremiumRounding;revision:string;activePeriod:string;initialPeriod:string;periods:Record<string,PayrollPeriod>;historyReconciled?:boolean};
 export const ledgerKey='premium-ledger';
 export const orderKey=(o:Order)=>o.legacyLv?.orderId||o.id.replace(/^LV-/, '');
@@ -22,14 +22,21 @@ export function recalculateRow(row:PayrollRow,input:PremiumAdjustment,rate:numbe
  const result=missing?null:roundPremium(raw,roundTo50);
  return {...row,roundTo50,rate,commission,salary,input,result,payout:result===null?null:Math.max(0,result)};
 }
-export function periodOrders(ledger:PremiumLedger,periodId:string,orders:Order[],employees:Employee[]):PayrollOrder[]{
+export function periodOrders(ledger:PremiumLedger,periodId:string,orders:Order[],employees:Employee[],includeExcluded=false):PayrollOrder[]{
+ const rows=financialPeriodOrders(ledger,periodId,orders,employees,includeExcluded);
+ if(includeExcluded||ledger.periods[periodId]?.status==='paid')return rows;
+ const excluded=new Set(orders.filter(o=>o.premiumExclusion).map(orderKey));
+ return rows.filter(o=>!excluded.has(o.externalId));
+}
+function financialPeriodOrders(ledger:PremiumLedger,periodId:string,orders:Order[],employees:Employee[],includeExcluded:boolean):PayrollOrder[]{
  const p=ledger.periods[periodId];if(!p)return [];
- if(p.orders)return p.orders;
+ if(includeExcluded&&p.financialOrders)return p.financialOrders;
+ if(p.orders)return [...p.orders,...(includeExcluded||p.status!=='paid'?p.excludedOrders||[]:[])];
  const period=premiumPeriods.find(x=>x.id===periodId);if(!period)return [];
- const used=new Set(Object.entries(ledger.periods).filter(([id])=>id!==periodId).flatMap(([,v])=>(v.orders||[]).map(o=>o.externalId)));
+ const used=new Set(Object.entries(ledger.periods).filter(([id])=>id!==periodId).flatMap(([,v])=>[...(v.orders||[]),...(includeExcluded?v.excludedOrders||[]:[])].map(o=>o.externalId)));
  const prior=Object.entries(ledger.periods).filter(([id,v])=>id<periodId&&v.status==='paid').sort(([a],[b])=>b.localeCompare(a))[0]?.[1];
  const known=new Set(prior?.knownReceipts||[]);
- return premiumOrders(orders,admin,employees).filter(r=>!used.has(orderKey(r.order))&&r.date<=period.cutoff&&(r.date>=period.from||!!prior&&!known.has(orderKey(r.order)))).map(r=>{
+ return premiumOrders(orders,admin,employees,true).filter(r=>!used.has(orderKey(r.order))&&r.date<=period.cutoff&&(r.date>=period.from||!!prior&&!known.has(orderKey(r.order))||!!r.order.premiumRestoredAt&&r.order.premiumRestoredAt.slice(0,10)>=period.from&&r.order.premiumRestoredAt.slice(0,10)<=period.cutoff)).map(r=>{
   const e=employees.find(e=>e.id===r.order.manager);
   return {id:r.order.id,externalId:orderKey(r.order),employeeId:r.order.manager,login:e?.login||'',department:e?.department||'',amount:premiumRemittance(r.order)?premiumRemittance(r.order)!.collectedCents/100:r.amount};
  });
@@ -99,7 +106,7 @@ export function freezePeriod(ledger:PremiumLedger,period:string,orders:Order[],e
  const signers=payrollSigners(departments,employees);
  if(departments.some(d=>signers.filter(s=>s.department===d).length!==1))throw Error('Не определён единственный подписант отдела');
  if(!signers.length)throw Error('В ведомости нет получателей');
- const frozen:PayrollPeriod={...p,status:'frozen',rows,orders:membership,signers,signatures:{},frozenAt:at,frozenBy:actor,knownReceipts:p.knownReceipts??premiumOrders(orders,admin,employees).map(r=>orderKey(r.order))};
+ const frozen:PayrollPeriod={...p,status:'frozen',rows,orders:membership,financialOrders:periodOrders(ledger,period,orders,employees,true),excludedOrders:periodOrders(ledger,period,orders,employees,true).filter(o=>!membership.some(m=>m.externalId===o.externalId)),signers,signatures:{},frozenAt:at,frozenBy:actor,knownReceipts:p.knownReceipts??premiumOrders(orders,admin,employees).map(r=>orderKey(r.order))};
  return {...ledger,revision:crypto.randomUUID(),periods:{...ledger.periods,[period]:frozen}};
 }
 export function signPeriod(ledger:PremiumLedger,period:string,actor:Employee,at:string){

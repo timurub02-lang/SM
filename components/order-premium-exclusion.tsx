@@ -1,0 +1,11 @@
+'use client';
+import {useState} from 'react';
+import type {Order} from '@/lib/crm';
+import {legacyPremiumPaid} from '@/lib/legacy-premium-paid';
+import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
+export function OrderPremiumExclusion({order,disabled}:{order:Order;disabled:boolean}){
+ const [open,setOpen]=useState(false),[reason,setReason]=useState(''),[saving,setSaving]=useState(false),[error,setError]=useState('');
+ if(order.premiumStage?.status==='paid'||legacyPremiumPaid(order)||order.status!=='redeemed'&&!order.premiumExclusion)return null;
+ const label=order.premiumExclusion?'Вернуть в премию':order.premiumStage?.status==='accrued'?'Убрать из премии':'Не учитывать в премии';
+ return <><button type="button" className="secondary" disabled={disabled||saving} onClick={()=>{setReason('');setError('');setOpen(true);}}>{label}</button><Dialog open={open} onOpenChange={v=>{if(!saving)setOpen(v);}}><DialogContent className="form-dialog"><DialogHeader><DialogTitle>{label}</DialogTitle><DialogDescription>{order.id} · Изменение действует на оператора и всех связанных РК. Подписи изменённых расчётов будут сняты.</DialogDescription></DialogHeader><form className="stack" onSubmit={async e=>{e.preventDefault();setSaving(true);setError('');try{const r=await fetch('/api/premium/exclusion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:order.id,version:order.version,exclude:!order.premiumExclusion,reason})});const data=await r.json() as {error?:string};if(!r.ok)throw Error(data.error||'Не удалось изменить премию');window.location.reload();}catch(e){setError(e instanceof Error?e.message:'Ошибка сохранения');setSaving(false);}}}>{order.premiumExclusion&&<p className="notice amber">Исключён из премии: {order.premiumExclusion.reason}</p>}<label className="field"><span>Причина · будет записана в историю заказа</span><textarea required maxLength={3000} disabled={saving} value={reason} onChange={e=>setReason(e.target.value)}/></label>{error&&<p role="alert">{error}</p>}<button className="primary" disabled={disabled||saving||!reason.trim()}>{saving?'Сохранение…':label}</button></form></DialogContent></Dialog></>;
+}

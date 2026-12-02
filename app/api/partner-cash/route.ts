@@ -67,7 +67,7 @@ async function handle(req:Request){
   const bank=await readPartnerBank(d,state.ledger!,period,state.orders,state.employees);
   const catalog=await readProductCosts(d);
   const {settings:closedSettings,...closedCalculation}=frozen?JSON.parse(frozen.data):{};
-  const calculation=frozen?closedCalculation as ReturnType<typeof partnerCalculation>:partnerCalculation(periodOrders(state.ledger!,period,state.orders,state.employees),state.orders,ledgerRows(state.ledger!,period,state.orders,state.employees,state.adjustments),settings,bank,catalog.prices);
+  const calculation=frozen?closedCalculation as ReturnType<typeof partnerCalculation>:partnerCalculation(periodOrders(state.ledger!,period,state.orders,state.employees,true),state.orders,ledgerRows(state.ledger!,period,state.orders,state.employees,state.adjustments),settings,bank,catalog.prices);
   if(frozen)settings=closedSettings;
   const {productUnitPrice,productPrices,warehouseProductPrices,...visibleSettings}=settings;
   const view=await partnerAccountView(period);const opening=view.opening,startPeriod=view.config.startPeriod;if(view.catalogRevision!==catalog.revision)throw Error('Себестоимость изменилась. Обновите кассу');

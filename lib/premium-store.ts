@@ -19,7 +19,7 @@ export async function savePremiumLedger(state:Awaited<ReturnType<typeof readPrem
  const partnerSettings:PartnerSettings=partnerDraft?JSON.parse(partnerDraft.data):{...defaultPartnerSettings,taxRate:partnerAccount?JSON.parse(partnerAccount.data).taxRate:null,bank:partnerAccount?JSON.parse(partnerAccount.data).bank??0:0};
  const bank=partnerAccount?await readPartnerBank(d,state.ledger!,period,state.orders,state.employees):undefined;
  const catalog=partnerAccount?await readProductCosts(d):undefined;
- const partnerReport=partnerAccount?partnerCalculation(next.periods[period].orders||[],state.orders,next.periods[period].rows||[],partnerSettings,bank,catalog!.prices):null;
+ const partnerReport=partnerAccount?partnerCalculation(next.periods[period].financialOrders??[...(next.periods[period].orders||[]),...(next.periods[period].excludedOrders||[])],state.orders,next.periods[period].rows||[],partnerSettings,bank,catalog!.prices):null;
  if(partnerReport&&partnerReport.remaining===null)throw Error('Заполните налог и проверьте товары и минуты СК в кассе Эмиля перед закрытием периода');
  if(partnerReport&&(partnerSettings.minutePrice??0)>0&&Date.parse(partnerSettings.minutes?.through||'')<Date.parse(premiumPeriods.find(p=>p.id===period)!.cutoff+'T23:59:59+03:00'))throw Error('Обновите минуты СК за весь период в кассе Эмиля перед закрытием');
  const partnerGuard=partnerAccount?" AND EXISTS(SELECT 1 FROM settings WHERE id='partner-cash-account' AND data=?) AND COALESCE((SELECT data FROM settings WHERE id=?),'')=? AND (SELECT json_group_array(json_array(id,data)) FROM (SELECT id,data FROM settings WHERE id LIKE 'cdek-bank-registry:%' ORDER BY id))=?":paid?" AND NOT EXISTS(SELECT 1 FROM settings WHERE id='partner-cash-account')":'';
