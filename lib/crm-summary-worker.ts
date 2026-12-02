@@ -1,3 +1,4 @@
+import {premiumReleaseGroups,premiumReleaseStatements} from './replacement-premium-release.ts';
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee,State} from './crm.ts';
 import {initPreparedModels,readModelSource,publishPreparedModels,scopeRevisionSql,type PreparedWrite} from './crm-read-model.ts';
@@ -51,13 +52,15 @@ export async function createSummaryWorker(writer:ActivityDb,reader:Reader,token=
    const financeChanged=!financial||financialKey!==key;
    const projection=financeChanged?await buildFinancialProjection(reader,now):financial!;
    if(financeChanged)stats.financialBuilds++;
-   return {source,key,projection,scopes,financeDue:financeChanged||now-lastFinance>=20000};
+   const financeDue=financeChanged||now-lastFinance>=20000;
+   const releases=financeDue?await premiumReleaseGroups(reader,projection.stageProjection.stages):{};
+   return {source,key,projection,scopes,financeDue,releases};
   });
   let published=true;
   if(financeSnapshot.financeDue){
    const {source,projection}=financeSnapshot;
    const rows:PreparedWrite[]=[{kind:'finance',scope:'global',data:projection},{kind:'finance-meta',scope:'global',data:{activePeriod:projection.activePeriod,nextPeriod:projection.stageProjection.nextPeriod}}].map(row=>({...row,sourceRevision:source.financeRevision,accessRevision:source.accessRevision,computedAt:now,validUntil:now+30000}));
-   published=await publishPreparedModels(writer,rows,await financialStageStatements(writer,projection),token);
+   published=await publishPreparedModels(writer,rows,[...await financialStageStatements(writer,projection),...premiumReleaseStatements(writer,financeSnapshot.releases)],token);
    if(published){financial=projection;financialKey=financeSnapshot.key;lastFinance=now;}else{stats.rejected++;financial=undefined;}
   }
   const active=new Set(financeSnapshot.scopes.map(e=>e.id));for(const id of lastSummaries.keys())if(!active.has(id))lastSummaries.delete(id);
