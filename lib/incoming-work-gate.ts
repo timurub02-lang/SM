@@ -22,6 +22,7 @@ const incomingActions=new Set(['missIncoming','closeIncoming','incomingResult','
 const orderActions=new Set(['saveOrder','confirmByHead','selectOrderPickupPoint','reportPostalBuyout','keepPostalSent','updateMoscowDetails','updateRecipientName','resolveOrderCancellation','resolveOrderEdit','completeOrderEdit','resolveShipmentRequest','clientWaiting','markPV','courierWorkflow','receivePayment','savePostalTracking','saveManualDeliveryCost','returnToWarehouse','markPackingWaybill','updateWaybillComment','selectCdekTariff','updateDelivery','updateOrder','transition','contact','comment']);
 const skActions=new Set(['updateOrder','updateRecipientName','updateDelivery','selectOrderPickupPoint','selectCdekTariff','saveManualDeliveryCost','comment']);
 export async function incomingWorkRequestAllowed(d:ActivityDb,e:Employee,url:URL,method:string,p:any,gate?:IncomingWorkGate){
+ if(url.pathname==='/api/cmcalls-work')return true;
  if(url.pathname==='/api/cmcalls-agent'&&['heartbeat','break','disconnect'].includes(p?.action))return true;
  const path=url.pathname,write=!['GET','HEAD'].includes(method);
  if(!write&&['/api/crm','/api/incoming-work-gate','/api/crm/changes','/api/operator-state','/api/telephony','/api/dadata','/api/crm/history','/api/call-history','/api/call-history/recording'].includes(path))return true;

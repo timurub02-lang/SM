@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {openDatabase} from '../server/sqlite.ts';
+import {initCMDispatch,cmEvent,cmManifest,cmEndpoint} from '../lib/cmcalls-dispatch.ts';
+import {cmPendingWork,cmSaveResult,cmNewOrder,cmOwnWork,cmCallbacks,cmCloseCallback} from '../lib/cmcalls-work.ts';
+import {cmBrowserSession} from '../lib/cmcalls-browser.ts';
+import {initSkOrders,acceptSkOrder} from '../lib/sk-order-import.ts';
+const d=openDatabase(':memory:'),now=Date.now();
+for(const sql of readFileSync(new URL('../drizzle/0000_cynical_monster_badoon.sql',import.meta.url),'utf8').split('--> statement-breakpoint'))await d.prepare(sql).run();
+await initSkOrders(d);await initCMDispatch(d);
+await d.prepare('CREATE TABLE auth_accounts(employee_id TEXT PRIMARY KEY,enabled INTEGER)').run();
+await d.prepare('CREATE TABLE cmcalls_projects(id TEXT PRIMARY KEY,data TEXT)').run();
+for(const id of ['one','two']){await d.prepare('INSERT INTO employees(id,data) VALUES(?,?)').bind(id,JSON.stringify({id,role:'operator',name:id,login:id,baseAccess:'M',cmcallsAccess:true,version:1})).run();await d.prepare('INSERT INTO auth_accounts VALUES(?,1)').bind(id).run();}
+const instance=crypto.randomUUID();process.env.CMCALLS_INSTANCE_ID=instance;
+const lease=await cmBrowserSession(d,'one','connect','',now);
+await cmManifest(d,{instanceId:instance,reachable:true,trunkReady:false,endpoints:[cmEndpoint('one')],version:'20'},now);
+let seq=0;
+async function call(owner=''){
+ const id=crypto.randomUUID(),client='c'+(++seq),phone='+79990000'+String(seq).padStart(3,'0');
+ await d.prepare('INSERT INTO clients(id,phone,data) VALUES(?,?,?)').bind(client,phone,JSON.stringify({id:client,name:'Synthetic',phone,address:'',city:'',baseType:'M',sheet:'П',owner,version:1})).run();
+ await d.prepare("INSERT INTO cmcalls_attempts VALUES(?,?,?,?,?,?,?,'answered',?,NULL,NULL)").bind(id,instance,'p','v',client,'one','{}',now).run();
+ assert.equal(await cmPendingWork(d,'one'),null,'client answer alone does not open operator card');
+ await cmEvent(d,{id:crypto.randomUUID(),callId:id,type:'bridged'},instance,now);
+ return id;
+}
+const end=id=>cmEvent(d,{id:crypto.randomUUID(),callId:id,type:'ended'},instance,now+1);
+let id=await call();assert.equal((await cmPendingWork(d,'one')).call_id,id);
+await assert.rejects(()=>cmOwnWork(d,'two',id),/недоступна/);
+await end(id);assert.equal((await cmPendingWork(d,'one')).result,'','hangup preserves work');
+await assert.rejects(()=>cmBrowserSession(d,'one','ready',lease.token,now+2),/результат/);
+await cmSaveResult(d,'one',id,{result:'refusal'},now+2);await cmSaveResult(d,'one',id,{result:'refusal'},now+2);
+assert.equal((await d.prepare('SELECT COUNT(*) n FROM events').first()).n,1);
+assert.equal((await cmBrowserSession(d,'one','heartbeat',lease.token,now+3)).state,'ready');assert.equal(await cmPendingWork(d,'one'),null);
+id=await call();await cmSaveResult(d,'one',id,{result:'callback',due:new Date(now+3600000).toISOString()},now);assert.equal((await cmBrowserSession(d,'one','heartbeat',lease.token,now+2)).state,'busy');await end(id);await cmBrowserSession(d,'one','heartbeat',lease.token,now+3);assert.equal((await d.prepare('SELECT COUNT(*) n FROM client_reminders').first()).n,1);assert.equal((await cmCallbacks(d,'one')).length,1);assert.equal((await cmCallbacks(d,'two')).length,0);await cmCloseCallback(d,'one',id);assert.equal((await cmCallbacks(d,'one')).length,0);
+id=await call();const parallel=await Promise.allSettled([cmNewOrder(d,'one',id),cmNewOrder(d,'one',id)]);assert.equal(parallel.filter(r=>r.status==='fulfilled').length,1);const order=parallel.find(r=>r.status==='fulfilled').value;assert.equal(order.state,'imported');assert.equal((await cmNewOrder(d,'one',id)).orderId,order.orderId);assert.equal((await d.prepare('SELECT COUNT(*) n FROM orders').first()).n,1);await end(id);
+assert.equal((await cmBrowserSession(d,'one','heartbeat',lease.token,now+3)).state,'processing');assert.equal((await cmBrowserSession(d,'one','break',lease.token,now+4)).state,'break');assert.equal(await cmPendingWork(d,'one'),null);
+id=await call('two');const held=await cmNewOrder(d,'one',id);assert.equal(held.state,'pending');assert.equal((await cmOwnWork(d,'one',id)).result,'permission');assert.equal((await d.prepare('SELECT COUNT(*) n FROM orders').first()).n,1);
+const transfer=await d.prepare('SELECT data FROM sk_order_transfers WHERE id=?').bind('cm:'+id).first();const accepted=await acceptSkOrder(d,JSON.parse(transfer.data),{id:'admin',role:'admin',name:'Admin'});assert.equal(accepted.state,'imported');
+await end(id);assert.equal((await cmBrowserSession(d,'one','ready',lease.token,now+5)).state,'ready');
+id=await call();await end(id);await cmEvent(d,{id:crypto.randomUUID(),callId:id,type:'bridged'},instance,now+2);assert.equal((await cmPendingWork(d,'one')).call_id,id);
+d.close();console.log('CMCalls results: bridge, isolation, durable processing, idempotent result/order, callback, manual break/ready, ownership approval passed');

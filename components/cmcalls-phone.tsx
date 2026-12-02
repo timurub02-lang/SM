@@ -31,8 +31,8 @@ export function CMCallsPhone({actorId}:{actorId:string}){
  useEffect(()=>{if(!connected)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[connected]);
  useEffect(()=>{
   if(!connected)return;let polling=false;
-  const poll=async()=>{if(polling)return;polling=true;try{const v=await request('heartbeat');if(!alive.current)return;setState(v.state);setNote(v.readiness?.reason||'');if(v.client)setClient(v.client);}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Связь потеряна');await disconnect();}finally{polling=false;}};
-  void poll();const timer=setInterval(()=>void poll(),10000);return()=>clearInterval(timer);
+  const poll=async()=>{if(polling)return;polling=true;try{const v=await request('heartbeat');if(!alive.current)return;setState(v.state);setNote(v.readiness?.reason||'');if(v.client)setClient(v.client);if(v.state==='ready'&&callRef.current==='processing'){setCall('idle');setClient(null);}}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Связь потеряна');await disconnect();}finally{polling=false;}};
+  void poll();const timer=setInterval(()=>void poll(),2000);const refresh=()=>void poll();window.addEventListener('cmcalls-work-updated',refresh);return()=>{clearInterval(timer);window.removeEventListener('cmcalls-work-updated',refresh);};
  },[connected]);
  async function connect(){
   if(working.current||impersonation)return;if(sharedPhone&&!sharedPhone.acquire('cmcalls')){setError('Сначала завершите другой звонок в CRM');return;}working.current=true;setBusy(true);setError('');const run=++generation.current;
@@ -55,13 +55,13 @@ export function CMCallsPhone({actorId}:{actorId:string}){
      onServerDisconnect:()=>{if(run===generation.current){setError('Соединение с CMCalls потеряно. Подключите гарнитуру снова.');void disconnect();}},
      onCallReceived:()=>{void(async()=>{try{const v=await request('heartbeat');if(!v.call){await p.hangup();return;}if(v.client)setClient(v.client);setCall('ringing');setState('busy');}catch{await p.hangup().catch(()=>{});}})();},
      onCallAnswered:()=>{setCall('talking');setState('busy');setMuted(false);void audio.current?.play().catch(()=>setError('Нажмите «Включить звук», чтобы слышать собеседника.'));},
-     onCallHangup:()=>{setCall('processing');setState('break');setMuted(false);void request('break').catch(()=>{});}
+     onCallHangup:()=>{setCall('processing');setState('break');setMuted(false);void request('heartbeat').catch(()=>{});}
     }
    });phone.current=p;await p.connect();await p.register();
   }catch(e){setError(e instanceof Error?e.message:'Не удалось подключить гарнитуру');await disconnect();}
  }
  async function change(next:'ready'|'break'){
-  setBusy(true);setError('');try{const v=await request(next);setState(v.state);if(next==='ready'){setCall('idle');setClient(null);}}catch(e){setError(e instanceof Error?e.message:'Не удалось изменить состояние');}finally{setBusy(false);}
+  setBusy(true);setError('');try{const v=await request(next);setState(v.state);if(next==='ready'||v.state==='break'){setCall('idle');setClient(null);}window.dispatchEvent(new Event('cmcalls-work-updated'));}catch(e){setError(e instanceof Error?e.message:'Не удалось изменить состояние');}finally{setBusy(false);}
  }
  async function answer(){try{await phone.current?.answer();}catch{setError('Не удалось принять звонок. Проверьте доступ к микрофону.');}}
  async function hangup(){try{await phone.current?.hangup();}catch{setError('Не удалось завершить звонок. Проверьте соединение.');}}
@@ -69,12 +69,12 @@ export function CMCallsPhone({actorId}:{actorId:string}){
  const live=call==='ringing'||call==='talking';
  if(impersonation)return null;
  const panel=<aside className="cm-browser-phone" aria-label="Гарнитура CMCalls">
-  <header role="status" aria-live="polite"><Headphones size={18}/><strong>CMCalls</strong><span>{!connected?'Не подключён':live?'Звонок':call==='processing'||state==='processing'?'Обработка':state==='ready'?'Готов':'Перерыв'}</span></header>
+  <header role="status" aria-live="polite"><Headphones size={18}/><strong>CMCalls</strong><span>{!connected?'Не подключён':live?'Звонок':call==='processing'||state==='processing'?'Постобработка':state==='ready'?'Готов':'Перерыв'}</span></header>
   {client&&<div><b>{client.name}</b><p>{client.phone}</p><p>{typeof client.address==='string'?client.address:''}</p></div>}
   {error&&<p role="alert">{error}</p>}
   {!connected?<button type="button" className="primary" disabled={busy} onClick={()=>void connect()}>{busy?'Подключение…':'Подключить гарнитуру'}</button>:<>
    <div className="action-buttons">
-    {!live&&<><button type="button" className="primary" disabled={busy||state==='busy'} onClick={()=>void change('ready')}>{call==='processing'?'Завершить обработку · Готов':'Готов'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>void change('break')}>Перерыв</button></>}
+    {!live&&<><button type="button" className="primary" disabled={busy||state==='busy'} onClick={()=>void change('ready')}>{call==='processing'?'Готов':'Готов'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>void change('break')}>Перерыв</button></>}
     {call==='ringing'&&<button type="button" className="primary" onClick={()=>void answer()}><Phone size={16}/>Принять</button>}
     {live&&<button type="button" className="secondary" onClick={()=>void hangup()}><PhoneOff size={16}/>Завершить</button>}
     {call==='talking'&&<button type="button" className="secondary" onClick={()=>{if(muted)phone.current?.unmute();else phone.current?.mute();setMuted(!muted);}}>{muted?<MicOff size={16}/>:<Mic size={16}/>}</button>}

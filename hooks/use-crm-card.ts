@@ -2,11 +2,11 @@ import {useEffect,useRef,useState,type SyntheticEvent} from 'react';
 import {readJsonResponse} from '@/lib/read-json-response';
 import type {State} from '@/lib/crm';
 
-export function useCrmCard(enabled:boolean,actor:string,target:{type:'client'|'order';id:string}|null,incomingId?:string){
- const endpoint=incomingId?'/api/incoming-order-client?':'/api/crm?';
- const key=enabled&&target?new URLSearchParams(incomingId?{view:'card',incomingId}:{part:'card',type:target.type,id:target.id}).toString():'';
+export function useCrmCard(enabled:boolean,actor:string,target:{type:'client'|'order';id:string}|null,incomingId?:string,cmCallId?:string){
+ const endpoint=cmCallId?'/api/cmcalls-work?':incomingId?'/api/incoming-order-client?':'/api/crm?';
+ const key=enabled&&target?new URLSearchParams(cmCallId?{callId:cmCallId}:incomingId?{view:'card',incomingId}:{part:'card',type:target.type,id:target.id}).toString():'';
  const [result,setResult]=useState<{key:string;data?:State;latest?:State;error?:string;stale?:boolean}>({key:''}),[attempt,retry]=useState(0);
- const targetKey=actor+':'+(target?target.type+':'+target.id:'')+':'+(incomingId||'');
+ const targetKey=actor+':'+(target?target.type+':'+target.id:'')+':'+(incomingId||'')+':'+(cmCallId||'');
  const draft=useRef({key:targetKey,touched:false});
  if(draft.current.key!==targetKey)draft.current={key:targetKey,touched:false};
  // shortcut: action controls also protect nested/portalled drafts until the card closes; use explicit draft state if finer refresh is needed.

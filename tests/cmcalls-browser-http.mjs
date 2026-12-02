@@ -39,6 +39,17 @@ try{
  assert.equal((await call('/api/cmcalls-agent',cookies.operator,{action:'ready',token:credential.token})).status,409);
  assert.equal((await call('/api/cmcalls-agent',cookies.operator,{action:'heartbeat',token:'wrong'})).status,409);
  const status=await call('/api/cmcalls-agent',cookies.operator,{action:'heartbeat',token:credential.token});assert.equal(status.status,200,status.text);assert(!status.text.includes(credential.password));
+
+ assert.equal((await call('/api/cmcalls-work',null)).status,401);
+ for(const role of Object.keys(cookies).filter(r=>r!=='operator'))assert.equal((await call('/api/cmcalls-work',cookies[role])).status,403);
+ assert.equal((await call('/api/cmcalls-work',cookies.operator)).status,200);
+ const workId=crypto.randomUUID();d.prepare("INSERT INTO cmcalls_work(call_id,employee_id,client_id,created_at) VALUES(?,?,?,?)").run(workId,'operator','c0',Date.now());
+ let card=await call('/api/cmcalls-work?callId='+workId,cookies.operator);assert.equal(card.status,200,card.text);assert.equal(JSON.parse(card.text).clients.length,1);assert.equal(JSON.parse(card.text).clients[0].id,'c0');
+ assert.equal((await call('/api/cmcalls-work?callId='+crypto.randomUUID(),cookies.operator)).status,403);
+ assert.equal((await call('/api/cmcalls-work',cookies.operator,{action:'result',callId:workId,result:'refusal'},{Origin:'https://evil.test'})).status,403);
+ const saved=await call('/api/cmcalls-work',cookies.operator,{action:'result',callId:workId,result:'refusal'});assert.equal(saved.status,200,saved.text);
+ assert.equal((await call('/api/cmcalls-work',cookies.operator,{action:'result',callId:workId,result:'robot'})).status,409);
+ assert.equal((await call('/api/cmcalls-work',cookies.operator,{action:'order',callId:workId})).status,409);
  op.cmcallsAccess=false;d.prepare('UPDATE employees SET data=? WHERE id=?').run(JSON.stringify(op),'operator');
  assert.equal((await call('/api/cmcalls-agent',cookies.operator,{action:'heartbeat',token:credential.token})).status,403);
  console.log('CMCalls browser HTTP: session auth, enablement, actor isolation, CSRF, secret privacy and revocation passed');
