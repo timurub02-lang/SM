@@ -1,12 +1,12 @@
 'use client';
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronUp,Minus,Phone,X} from 'lucide-react';
 import type {WidgetTarget,SkCallUpdate} from '@/lib/sk-widget-calls';
 
 export type SkConfig={origin:string;skUserId:string};
 export type SkRequest={target:WidgetTarget};
-const channel='sm-sk-phone-v1';
+const channel='sm-sk-phone-v2';
 // Only the restore button follows the frontmost card's focus scope. Moving the iframe would reload the phone.
 function MinimizedPhone({status,restore}:{status:string;restore:()=>void}){
   const [host,setHost]=useState<HTMLElement|null>(null);
@@ -41,94 +41,146 @@ async function record(id:string,event:SkCallUpdate){
   if(!r.ok)throw Error('Не удалось обновить историю звонка.');
   window.dispatchEvent(new Event('crm-call-updated'));
 }
+type Scenario={id:string;name:string;results:{id:string;name:string}[]};
+type Choice={key:string;label:string};
+type Phase='setup'|'preparing'|'dialing'|'connected'|'result'|'saved'|'failed';
 export function SkCallPanel({config,request,close}:{config:SkConfig;request:SkRequest;close:()=>void}){
-  const frame=useRef<HTMLIFrameElement>(null),alive=useRef(false),attempt=useRef(''),final=useRef(false),completed=useRef(false);
-  const [choices,setChoices]=useState<{key:string;label:string}[]>([]),[key,setKey]=useState('');
-  const [ready,setReady]=useState(false),[used,setUsed]=useState(false),[status,setStatus]=useState('Загрузка панели Скорозвона…'),[error,setError]=useState('');
-  const [progress,setProgress]=useState('');
-  const [minimized,setMinimized]=useState(false);
-  const dialog=useRef<HTMLDialogElement>(null);
+  const frame=useRef<HTMLIFrameElement>(null),dialog=useRef<HTMLDialogElement>(null);
+  const alive=useRef(false),attempt=useRef(''),final=useRef(false),unsaved=useRef(false);
+  const [choices,setChoices]=useState<Choice[]>([]),[key,setKey]=useState('');
+  const [phase,setPhase]=useState<Phase>('setup'),[ready,setReady]=useState(false),[login,setLogin]=useState(false);
+  const [status,setStatus]=useState('Подключение телефонии…'),[error,setError]=useState('');
+  const [autoUntil,setAutoUntil]=useState(()=>Date.now()+30000),[minimized,setMinimized]=useState(false);
+  const [scenarios,setScenarios]=useState<Scenario[]>([]),[scenario,setScenario]=useState(''),[result,setResult]=useState('');
+  const [saving,setSaving]=useState(false),[checked,setChecked]=useState(false);
+  const [saveUnconfirmed,setSaveUnconfirmed]=useState(false);
+  const selected=scenarios.find(s=>s.id===scenario);
+  const post=useCallback((type:string,fields:Record<string,unknown>={})=>{
+    frame.current?.contentWindow?.postMessage({channel,type,attempt:attempt.current,...fields},config.origin);
+  },[config.origin]);
   useLayoutEffect(()=>{
-    const panel=dialog.current;
-    if(!panel||minimized)return;
+    const panel=dialog.current;if(!panel||minimized)return;
     panel.showModal();
-    // Escape belongs to the phone while expanded, including when a CRM card has its own Escape listener.
-    const onKey=(e:KeyboardEvent)=>{
-      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setMinimized(true);}
-    };
+    const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setMinimized(true);}};
     window.addEventListener('keydown',onKey,true);
     return ()=>{window.removeEventListener('keydown',onKey,true);panel.close();};
   },[minimized]);
   useEffect(()=>{
     alive.current=true;
     const abort=new AbortController();
-    const timeout=window.setTimeout(()=>setStatus('Панель не ответила. Проверьте подключение или закройте окно.'),25000);
+    const timeout=window.setTimeout(()=>setStatus('Телефония не ответила. Закройте телефон и откройте снова.'),30000);
     void (async()=>{
       try{
         const r=await fetch('/api/telephony?'+new URLSearchParams({...request.target}),{cache:'no-store',signal:abort.signal});
-        const data=await r.json() as {phones?:{key:string;label:string}[];error?:string};
+        const data=await r.json();
         if(!r.ok||!data.phones?.length)throw Error(data.error||'У клиента нет доступного номера.');
-        if(alive.current){setChoices(data.phones);setKey(data.phones[0].key);}
-      }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Не удалось получить номера.');}
+        if(!abort.signal.aborted){setChoices(data.phones);setKey(data.phones[0].key);}
+      }catch(e){if(!abort.signal.aborted){setError(e instanceof Error?e.message:'Не удалось получить номера.');setPhase('failed');}}
     })();
     const receive=(e:MessageEvent)=>{
-      const data=e.data;
-      if(e.origin!==config.origin||e.source!==frame.current?.contentWindow||data?.channel!==channel)return;
-      if(data.type==='state'){
-        window.clearTimeout(timeout);
-        setReady(data.ready===true);setStatus(String(data.message||'').slice(0,180));return;
+      const d=e.data;
+      if(e.origin!==config.origin||e.source!==frame.current?.contentWindow||d?.channel!==channel)return;
+      if(d.type==='state'){
+        window.clearTimeout(timeout);setReady(d.ready===true);setLogin(d.login===true);
+        if(!attempt.current)setStatus(String(d.message||'').slice(0,200));
+        return;
       }
-      if(data.type!=='event'||!attempt.current||data.attempt!==attempt.current||final.current)return;
-      const event=data.event as SkCallUpdate;
-      if(!['connected','ended','answered-end','failed','unknown'].includes(event))return;
-      if(event!=='connected')final.current=true;
-      if(event==='answered-end')completed.current=true;
-      setProgress(event==='connected'?'Идёт разговор':event==='answered-end'?'Разговор завершён':event==='ended'?'Вызов завершён':event==='failed'?'Скорозвон отклонил набор':'Проверьте состояние вызова');
-      void record(attempt.current.replaceAll('-',''),event).catch(()=>{if(alive.current)setError('Не удалось обновить историю звонка.');});
+      if(d.type==='notice'){setError(String(d.message||'Проверьте состояние телефона.'));return;}
+      if(!attempt.current||d.attempt!==attempt.current)return;
+      if(d.type==='options'){
+        const items:Scenario[]=Array.isArray(d.scenarios)?d.scenarios:[];
+        setScenarios(items);setChecked(true);
+        setScenario(prev=>[prev,d.defaultScenario].find(id=>items.some(s=>s.id===id))||items[0]?.id||'');
+        return;
+      }
+      if(d.type==='saved'){unsaved.current=false;setSaving(false);setError('');setPhase('saved');setStatus('Результат сохранён в Скорозвоне');return;}
+      if(d.type==='save-error'){setSaving(false);setError(String(d.message));return;}
+      const event=d.event as SkCallUpdate;
+      if(d.type!=='event'||final.current||!['connected','ended','answered-end','failed','unknown'].includes(event))return;
+      final.current=event!=='connected';unsaved.current=event==='ended'||event==='answered-end';
+      setPhase(event==='connected'?'connected':unsaved.current?'result':'failed');
+      setError('');setStatus(event==='connected'?'Идёт разговор':event==='answered-end'?'Разговор завершён':event==='ended'?'Вызов завершён':event==='failed'?'Набор отклонён':'Состояние звонка неизвестно');
+      void record(attempt.current.replaceAll('-',''),event).catch(()=>{if(alive.current)setError('Не удалось обновить историю звонка в CRM.');});
     };
-    const warn=(e:BeforeUnloadEvent)=>{if(attempt.current&&!final.current){e.preventDefault();e.returnValue='';}};
+    const warn=(e:BeforeUnloadEvent)=>{if(attempt.current&&(!final.current||unsaved.current)){e.preventDefault();e.returnValue='';}};
     window.addEventListener('message',receive);window.addEventListener('beforeunload',warn);
     return ()=>{
       alive.current=false;abort.abort();window.clearTimeout(timeout);window.removeEventListener('message',receive);window.removeEventListener('beforeunload',warn);
       if(attempt.current&&!final.current)void record(attempt.current.replaceAll('-',''),'unknown').catch(()=>{});
     };
   },[config.origin,request]);
-  async function dial(){
+  const dial=useCallback(async()=>{
     if(attempt.current||!ready||!key||!frame.current?.contentWindow)return;
-    const id=crypto.randomUUID();attempt.current=id;setUsed(true);setProgress('Готовим вызов…');
+    const id=crypto.randomUUID();attempt.current=id;setPhase('preparing');setError('');setStatus('Готовим вызов…');
     try{
       const r=await fetch('/api/telephony',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request.target,phoneKey:key,action:'skCardDial',skUserId:config.skUserId,attemptId:id}),signal:AbortSignal.timeout(15000)});
-      const data=await r.json() as {id:string;number:string;error?:string};
+      const data=await r.json();
       if(!r.ok||data.id!==id.replaceAll('-','')||!/^\+7\d{10}$/.test(data.number))throw Error(data.error||'Не удалось подготовить звонок.');
       if(!alive.current||!frame.current?.contentWindow){await record(data.id,'unknown');return;}
-      frame.current.contentWindow.postMessage({channel,type:'dial',attempt:id,number:data.number},config.origin);
-      setProgress('Команда набора передана');
+      setPhase('dialing');setStatus('Набор…');post('dial',{number:data.number});
     }catch(e){
       final.current=true;
       void record(id.replaceAll('-',''),'unknown').catch(()=>{});
-      if(alive.current){setError(e instanceof Error?e.message:'Не удалось передать команду. Проверьте историю перед повтором.');setProgress('');}
+      if(alive.current){setPhase('failed');setStatus('Звонок не начат');setError(e instanceof Error?e.message:'Проверьте историю перед повтором.');}
     }
-  }
+  },[ready,key,config.skUserId,post,request]);
+  useEffect(()=>{
+    if(phase==='setup'&&choices.length===1&&ready&&Date.now()<autoUntil)void dial();
+  },[phase,choices.length,ready,autoUntil,dial]);
+  useEffect(()=>{
+    if(phase!=='result'||scenarios.length)return;
+    const timers=[250,1000,3000,7000].map(delay=>window.setTimeout(()=>post('options'),delay));
+    return ()=>timers.forEach(window.clearTimeout);
+  },[phase,scenarios.length,post]);
+  useEffect(()=>{
+    if(!saving)return;
+    const timeout=window.setTimeout(()=>{
+      setSaveUnconfirmed(true);
+      setError('Скорозвон пока не подтвердил сохранение. Проверьте этот звонок в отчёте перед повторной обработкой.');
+    },20000);
+    return ()=>window.clearTimeout(timeout);
+  },[saving]);
   function dismiss(){
-    if(attempt.current&&!final.current&&!window.confirm('Закрыть телефонную панель? Текущий вызов может прерваться.'))return;
+    if(saving&&!saveUnconfirmed)return;
+    if(unsaved.current&&!window.confirm('Закрыть телефон без сохранения результата?'))return;
+    if(attempt.current&&!final.current&&!window.confirm('Закрыть телефон и прервать текущий вызов?'))return;
     close();
   }
-  const summary=progress||(error?'Проверьте панель':ready?'Готов к звонку':status);
-  return <>{createPortal(<dialog ref={dialog} className="sk-call-panel" aria-label="Телефон"
-    onCancel={e=>{e.preventDefault();setMinimized(true);}}
-    onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>
-    <header className="sk-phone-heading"><Phone size={20} aria-hidden="true"/><h2>Телефон</h2>
-      <button type="button" aria-label="Свернуть телефон" title="Свернуть телефон" onClick={()=>setMinimized(true)}><Minus size={18}/></button>
-      <button type="button" aria-label="Закрыть телефон" title="Закрыть телефон" onClick={dismiss}><X size={18}/></button>
-    </header>
-    <div className="sk-phone-body">
-    {choices.length>1&&<label className="field">Телефон клиента<select value={key} disabled={used} onChange={e=>setKey(e.target.value)}>{choices.map(choice=><option value={choice.key} key={choice.key}>{choice.label.replace(/ · \+\d+$/,'')}</option>)}</select></label>}
-    <p role="status">{progress||status}{completed.current&&'. Сохраните результат в панели Скорозвона.'}</p>{error&&<p role="alert">{error}</p>}
-    <iframe ref={frame} src={config.origin+'/sk-phone/index.html'} title="Телефонная панель Скорозвона" allow="microphone; autoplay" sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="origin" onLoad={()=>{
-      setReady(false);frame.current?.contentWindow?.postMessage({channel,type:'init',operatorId:config.skUserId},config.origin);
-    }}/>
-    <div className="action-buttons"><button type="button" className="primary" disabled={!ready||!key||used||!!error} onClick={()=>void dial()}>Позвонить</button></div>
-    </div>
-  </dialog>,document.body)}
-  {minimized&&<MinimizedPhone status={summary} restore={()=>setMinimized(false)}/>}</>;
+  return <>{createPortal(<><iframe ref={frame} className="sk-audio-engine" aria-hidden="true" tabIndex={-1}
+    src={config.origin+'/sk-phone/index.html#crm-phone'} title="Аудиосвязь" allow="microphone; autoplay" sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="origin"
+    onLoad={()=>{if(!attempt.current)post('init',{operatorId:config.skUserId});else if(!final.current){final.current=true;setPhase('failed');setStatus('Телефон потерял соединение. Проверьте историю звонка.');void record(attempt.current.replaceAll('-',''),'unknown').catch(()=>{});}}}/>
+    <dialog ref={dialog} className="sk-call-panel" aria-label="Телефон" onCancel={e=>{e.preventDefault();setMinimized(true);}}
+      onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>
+      <header className="sk-phone-heading"><Phone size={20} aria-hidden="true"/><h2>Телефон</h2>
+        <button type="button" aria-label="Свернуть телефон" onClick={()=>setMinimized(true)}><Minus size={18}/></button>
+        <button type="button" aria-label="Закрыть телефон" disabled={saving&&!saveUnconfirmed} onClick={dismiss}><X size={18}/></button></header>
+      <div className="sk-phone-body">
+        <p role="status">{status}</p>{error&&<p role="alert">{error}</p>}
+        {phase==='setup'&&login&&<form className="sk-phone-form" onSubmit={e=>{
+          e.preventDefault();const form=e.currentTarget,fields=new FormData(form);
+          post('login',{email:String(fields.get('email')).trim(),apiKey:fields.get('apiKey')});
+          form.reset();setError('');setLogin(false);setStatus('Проверяем учётную запись…');setAutoUntil(Date.now()+30000);
+        }}>
+          <label className="field">Почта в Скорозвоне<input type="email" name="email" autoComplete="username" required maxLength={254}/></label>
+          <label className="field">Личный API-ключ<input name="apiKey" type="password" autoComplete="off" required maxLength={512}/></label>
+          <small>Ключ находится в Скорозвоне в разделе «Интеграции → API».</small>
+          <button className="primary" type="submit">Подключить телефон</button>
+        </form>}
+        {phase==='setup'&&choices.length>1&&<label className="field">Телефон клиента<select value={key} onChange={e=>setKey(e.target.value)}>
+          {choices.map(c=><option key={c.key} value={c.key}>{c.label.replace(/ · \+\d+$/,'')}</option>)}</select></label>}
+        {phase==='setup'&&ready&&key&&(choices.length>1||Date.now()>=autoUntil)&&<button type="button" className="primary" onClick={()=>void dial()}>Позвонить</button>}
+        {(phase==='dialing'||phase==='connected')&&<button type="button" className="primary phone-hangup" onClick={()=>post('hangup')}>Завершить звонок</button>}
+        {phase==='result'&&<div className="sk-phone-form">
+          {scenarios.length>1&&<label className="field">Сценарий<select disabled={saving} value={scenario} onChange={e=>{setScenario(e.target.value);setResult('');}}>
+            {scenarios.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
+          {selected?<><label className="field">Результат разговора<select disabled={saving} value={result} onChange={e=>setResult(e.target.value)}>
+            <option value="">Выберите результат</option>{selected.results.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+            <button type="button" className="primary" disabled={saving||!selected.results.some(r=>r.id===result)} onClick={()=>{
+              setError('');setSaveUnconfirmed(false);setSaving(true);post('save',{scenario,result});
+            }}>{saving?'Сохранение…':'Сохранить результат'}</button></>:<><p>{checked?'Для этого звонка Скорозвон пока не предоставил результаты сценария.':'Загружаем результаты сценария…'}</p>
+            <button type="button" className="secondary" onClick={()=>post('options')}>Обновить результаты</button></>}
+        </div>}
+      </div>
+    </dialog></>,document.body)}
+    {minimized&&<MinimizedPhone status={status} restore={()=>setMinimized(false)}/>}</>;
 }
