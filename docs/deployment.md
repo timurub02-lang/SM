@@ -653,3 +653,5 @@ before enabling a trunk. No employees are enabled automatically by deployment.
 Rollback: stop new CMCalls browser sessions, restore VM106 backup and remove only
 its dedicated nginx location, NAT table and tagged browser firewall rules. Keep
 CMCALLS_DIAL_ENABLED=0 and trunkEnabled=false until a separate live-call task.
+
+Admin order rollback uses the existing versioned order mutation. It only offers stages found in order transition history and rejects shipment/payment/return markers, outstanding requests, and a live CDEK shipment record (including pending/unknown) atomically at write time. It records the reason, invalidates packing readiness, and restarts the selected stage's processing timer. The additive `draftRestartedAt` keeps the original creation date while giving a returned draft a fresh deadline; older runtimes do not understand this draft deadline override, so assess returned drafts before rolling back the application. No shipment cancellation or financial mutation is performed.

@@ -1,3 +1,5 @@
+import {statuses} from '@/lib/crm';
+import {rollbackOrder} from '@/lib/order-rollback';
 import {prepareCRMCallsEmployeeSave} from '@/lib/crmcalls-employee-save';
 import {prepareCMCallsAccess} from '@/lib/cmcalls-access';
 import {managesWorkDepartment,coversHead} from '@/lib/head-vacation';
@@ -523,6 +525,18 @@ async function handlePOST(request:Request){
    d.prepare("INSERT INTO events(id,client_id,order_id,at,data) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND json_extract(data,'$._mutation')=?)").bind(e.id,c.id,o.id,e.at,json(e),o.id,mutation)
   ]);
   if(!result[0].meta.changes)throw Error('Заказ или клиент уже изменены. Обновите карточку и повторите');
+ }else if(p.action==='rollbackOrder'){
+  if(employee?.role!=='admin')throw Error('Доступно только администратору');
+  const o=s.orders.find(x=>x.id===p.id);if(!o)throw Error('Заказ не найден');
+  const to=z.enum(['draft','confirm','check','extra','packing','phone','rework']).parse(p.to),reason=z.string().trim().min(1).max(3000).parse(p.reason);
+  const history=(await d.prepare('SELECT data FROM events WHERE order_id=?').bind(o.id).all<{data:string}>()).results.map(r=>JSON.parse(r.data));
+  const next={...rollbackOrder(o,to,history,reason,now,s.settings.orderPolicy!),_mutation:id('M-')};
+  const e=ev(o.clientId,o.id,withOrderChanges('Возврат администратором: '+statuses[o.status]+' → '+statuses[to]+' · '+reason+(o.packingWaybillAt?' · прежняя накладная на сборку недействительна':''),o,next,s.employees));
+  const result=await d.batch([
+   d.prepare("UPDATE orders SET data=?,version=version+1 WHERE id=? AND version=? AND NOT EXISTS(SELECT 1 FROM settings WHERE id='cdek-shipment-' || orders.id AND json_extract(data,'$.state')<>'invalid')").bind(json(next),o.id,z.number().int().min(0).parse(p.version)),
+   d.prepare("INSERT INTO events(id,client_id,order_id,at,data) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND json_extract(data,'$._mutation')=?)").bind(e.id,o.clientId,o.id,e.at,json(e),o.id,next._mutation)
+  ]);
+  if(!result[0].meta.changes)throw Error('Заказ изменён или началась выгрузка. Обновите карточку');
  }else if(["confirmByHead","selectOrderPickupPoint","reportPostalBuyout","keepPostalSent","incomingBuyoutInfo","requestShipmentReturn","requestShipmentChange","resolveShipmentRequest","requestOrderEdit","resolveOrderEdit","completeOrderEdit","requestOrderCancellation","resolveOrderCancellation","updateLogisticComment","clientWaiting","markZvd","markPV","markBlacklist","courierAccept","courierOutcome","courierWorkflow","receivePayment","savePostalTracking","saveManualDeliveryCost","reconcileWarehouseReturn","returnToWarehouse","markPackingWaybill","updateWaybillComment","selectCdekTariff","updateDelivery","updateOrder","transition","contact","comment"].includes(p.action)){
   const o=s.orders.find(x=>x.id===p.id);if(!o)throw new Error("Заказ не найден");const c=s.clients.find(c=>c.id===o.clientId)!;if(!employee||(orderEditingLocked(employee,o)&&!["incomingBuyoutInfo","requestShipmentReturn","requestShipmentChange","resolveShipmentRequest","requestOrderEdit","resolveOrderEdit","completeOrderEdit","requestOrderCancellation","resolveOrderCancellation"].includes(p.action)&&!(p.action==='reportPostalBuyout')&&!(p.action==='updateLogisticComment'&&['admin','logistic','chief_logistic'].includes(employee.role))&&!(p.action==='clientWaiting'&&canOperatorReachClient(employee,o,s.employees))&&!(p.action==='updateOrder'&&p.operatorFollowup===true&&canOperatorAmendMissed(employee,o,s.employees))&&!(p.action==='updateOrder'&&canEditRecalledCourierOrder(o,employee,s.employees))&&!(p.action==='courierWorkflow'&&['claimDoor','resolveDoor'].includes(p.operation)&&canHandleCourierDoor(o,employee,s.employees))&&!(employee.role==="courier"&&["courierAccept","courierOutcome","courierWorkflow","contact"].includes(p.action))&&!(isLogistic(employee.role)&&p.action==="updateOrder"&&canLogisticEditOrder(o))))throw new Error("Этот заказ доступен вам только для просмотра");if(o.cdekDeleting)throw Error("СДЭК обрабатывает удаление. Дождитесь подтверждения");let next:Order & {_mutation:string}={...o,refusalHandoffAt:o.refusalHandoffAt||o.finalHandoffAt,updatedAt:now,_mutation:id("M-")};let text="";let cancellationIncoming:Awaited<ReturnType<typeof incomingForAction>>|undefined;let cashReceipt:ReturnType<typeof d.prepare>[]=[];let stockReturn:ReturnType<typeof d.prepare>[]=[];let incomingBuyout:Awaited<ReturnType<typeof incomingBuyoutUpdate>>|undefined;
   if(o.zvd&&!['markZvd','markPV','markBlacklist','comment','updateLogisticComment'].includes(p.action)&&!(canReviewOrders(employee)&&p.action==='transition'&&p.to==='packing'))throw Error('Заказ на ЗВД. Сначала администратор должен разрешить отправку');

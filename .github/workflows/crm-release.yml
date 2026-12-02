@@ -54,6 +54,7 @@ jobs:
           node tests/run-units.mjs
           node --experimental-strip-types tests/client-merge-http.mjs
           node --experimental-strip-types tests/operator-release-history-http.mjs
+          node --experimental-strip-types tests/order-rollback-http.mjs
           node --experimental-strip-types tests/crmcalls-http.mjs
           node --experimental-strip-types tests/cmcalls-projects-http.mjs
           node --experimental-strip-types tests/cmcalls-worker-http.mjs
