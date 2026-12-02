@@ -7,12 +7,37 @@ export type MaskedCallPage={rows:MaskedCall[];more:boolean;counts:Record<CallRan
 const secondsWhere:Record<CallRange,string>={
  all:'1',short:'c.bill_seconds BETWEEN 1 AND 59',medium:'c.bill_seconds BETWEEN 60 AND 119',long:'c.bill_seconds>=120'
 };
+const hourMs=3600000;
+export type MaskedCallSummary={total:number;long:number;alert:boolean;currentHour:number;hours:{total:number;long:number}[]};
+async function maskedCallSummary(d:ActivityDb,start:number,now:number):Promise<MaskedCallSummary>{
+ // The last long call clears an earlier alert, including one raised on a previous day.
+ const until=new Date(now).toISOString();
+ const {results}=await d.prepare(`SELECT substr(claimed_at,1,13) AS hour,COUNT(*) AS total,
+  COUNT(*) FILTER (WHERE bill_seconds>60) AS long FROM replacement_calls
+  WHERE direction='to_client' AND claimed_at<=? AND claimed_at>=min(?,coalesce((
+   SELECT claimed_at FROM replacement_calls WHERE direction='to_client' AND bill_seconds>60 AND claimed_at<=?
+   ORDER BY claimed_at DESC LIMIT 1),''))
+  GROUP BY hour ORDER BY hour`).bind(until,new Date(start).toISOString(),until).all();
+ const currentHour=Math.floor((now-start)/hourMs);
+ const hours=Array.from({length:24},()=>({total:0,long:0}));
+ let total=0,long=0,alert=false,previousShortHour=-Infinity;
+ for(const row of results){
+  const hour=Math.round((Date.parse(row.hour+':00:00Z')-start)/hourMs);
+  if(hour>=0){hours[hour]={total:row.total,long:row.long};total+=row.total;long+=row.long;}
+  if(row.long){alert=false;previousShortHour=-Infinity;}
+  else if(hour<currentHour){
+   if(hour===previousShortHour+1)alert=true;
+   previousShortHour=hour;
+  }
+ }
+ return {total,long,alert,currentHour,hours};
+}
 export async function maskedCallHistory(d:ActivityDb,now:number,details?:{query:string;range:CallRange;offset:number}){
  const day=new Date(now+3*3600000).toISOString().slice(0,10);
  const start=Date.parse(day+'T00:00:00+03:00');
  const dayBounds=[new Date(start).toISOString(),new Date(start+86400000).toISOString()];
  const today="c.direction='to_client' AND c.claimed_at>=? AND c.claimed_at<?";
- if(!details)return d.prepare('SELECT COUNT(*) AS total, COUNT(CASE WHEN c.bill_seconds>60 THEN 1 END) AS long FROM replacement_calls c WHERE '+today).bind(...dayBounds).first();
+ if(!details)return maskedCallSummary(d,start,now);
  const {query,range,offset}=details;
  const scope=query?"c.direction='to_client' AND instr(upper(c.order_id),upper(?))>0":today;
  const {results}=await d.prepare(`WITH scoped AS NOT MATERIALIZED (SELECT * FROM replacement_calls c WHERE ${scope}),
