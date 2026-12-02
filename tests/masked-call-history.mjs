@@ -21,7 +21,8 @@ try {
  }
  assert.deepEqual({...await maskedCallHistory(d,now)},{total:7,long:3});
  for(const [range,length] of [['all',7],['short',2],['medium',3],['long',1]]){
-  assert.equal((await maskedCallHistory(d,now,{range,query:'',offset:0})).rows.length,length);
+  const page=await maskedCallHistory(d,now,{range,query:'',offset:0});
+  assert.equal(page.rows.length,length);assert.deepEqual(page.counts,{all:7,short:2,medium:3,long:1});
  }
  const groups=await premiumReleaseGroups(d,stages);
  assert.deepEqual(groups['Начислено'],['a']);assert.deepEqual(groups['Выплачено'].sort(),['legacy','p']);
@@ -29,5 +30,10 @@ try {
  assert.deepEqual(await premiumReleaseGroups(d,stages),{});
  assert.equal((await d.prepare("SELECT id FROM replacement_assignments WHERE released_at IS NULL").first()).id,'regular');
  const history=await maskedCallHistory(d,now,{range:'all',query:'A',offset:0});
+ assert.deepEqual(history.counts,{all:8,short:2,medium:3,long:2});
+ const beyond=await maskedCallHistory(d,now,{range:'long',query:'A',offset:30});
+ assert.deepEqual(beyond,{rows:[],more:false,counts:history.counts});
+ const missing=await maskedCallHistory(d,now,{range:'all',query:'missing',offset:0});
+ assert.deepEqual(missing.counts,{all:0,short:0,medium:0,long:0});
  assert.equal(history.rows.length,8);assert.ok(history.rows.every(c=>c.number==='0'));assert.equal(history.rows.filter(c=>c.recording).length,7);
 } finally {d.close();}
