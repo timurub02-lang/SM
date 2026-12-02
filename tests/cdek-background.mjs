@@ -59,6 +59,11 @@ try{
  assert.equal((await syncCdekShipments(db,request)).changed,0);
  records.get(unknown.s.uuid).storage=undefined;
  await syncCdekShipments(db,request);assert.equal((await row('UNKNOWN')).cdekStorageUntil,'2026-10-16');
+ records.get(unknown.s.uuid).storage='2026-10-19T12:00:00Z';
+ records.get(unknown.s.uuid).status='DELIVERED';
+ await syncCdekShipments(db,request);
+ assert.equal((await row('UNKNOWN')).status,'redeemed');
+ assert.equal((await row('UNKNOWN')).cdekStorageUntil,'2026-10-16');
  await reset();await fixture('RETRY');mode='outage';assert.equal((await syncCdekShipments(db,request)).failed,1);assert.equal((await row('RETRY')).status,'shipping');assert.ok((await shipment('RETRY')).syncError);
  mode='identity';assert.equal((await syncCdekShipments(db,request)).failed,1);assert.equal((await row('RETRY')).status,'shipping');
  mode='return-label';assert.equal((await syncCdekShipments(db,request)).changed,0);assert.equal((await row('RETRY')).status,'shipping');

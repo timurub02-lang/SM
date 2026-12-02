@@ -9,7 +9,7 @@ export function cdekStatusPatch(order:Order&{cdekStatus?:{at:string;code:string;
  const raw=entity.keep_free_until;
  const storageAt=typeof raw==='string'&&/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(raw)?Date.parse(raw):NaN;
  const storageUntil=Number.isFinite(storageAt)?new Date(storageAt+3*3600000).toISOString().slice(0,10):'';
- const details={...transferred,...accepted,...(storageUntil&&storageUntil!==order.cdekStorageUntil?{cdekStorageUntil:storageUntil}:{})};
+ const details={...transferred,...accepted,...(storageUntil&&!order.cdekStorageUntil?{cdekStorageUntil:storageUntil}:{})};
  if(!latest)return Object.keys(details).length?details:null;const at=new Date(latest.date_time).toISOString();
  if(order.cdekStatus&&(Date.parse(at)<Date.parse(order.cdekStatus.at)||at===order.cdekStatus.at&&latest.code===order.cdekStatus.code&&revision===order.cdekStatus.revision))return Object.keys(details).length?details:null;
  const targets:Record<string,Status>={new:'draft',accepted:'check',cancelled:'refused',sent:'shipping',paid:'redeemed',returned:'returned'};
