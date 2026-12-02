@@ -655,3 +655,11 @@ its dedicated nginx location, NAT table and tagged browser firewall rules. Keep
 CMCALLS_DIAL_ENABLED=0 and trunkEnabled=false until a separate live-call task.
 
 Admin order rollback uses the existing versioned order mutation. It only offers stages found in order transition history and rejects shipment/payment/return markers, outstanding requests, and a live CDEK shipment record (including pending/unknown) atomically at write time. It records the reason, invalidates packing readiness, and restarts the selected stage's processing timer. The additive `draftRestartedUntil` keeps the original creation date while giving a returned draft a fresh deadline. Its legacy `draftHours` is null, so older runtimes safely suspend expiry rather than immediately cancelling the returned draft. No shipment cancellation or financial mutation is performed.
+
+### Additional client phone
+Administrators can add a normalized additional phone from the shared client card
+(opened through search or an order). `addClientPhone` preserves the primary phone,
+assignment and orders, checks the global phone index, and writes an audit event.
+Version and duplicate checks are repeated in the atomic update; the existing unique
+phone-index trigger protects concurrent changes. A conflict names the existing
+card and directs the admin to compare it manually; no automatic merge occurs.
