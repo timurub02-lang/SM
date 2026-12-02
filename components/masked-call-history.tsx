@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Search} from 'lucide-react';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
 import {callRanges,type CallRange,type MaskedCallPage,type MaskedCallSummary} from '../lib/masked-call-history';
@@ -11,6 +11,12 @@ async function readCalls<T>(params:URLSearchParams,signal:AbortSignal):Promise<T
  return response.json();
 }
 export function MaskedCallHistory(){
+ const activeRecording=useRef<HTMLAudioElement|null>(null);
+ function playRecording(next:HTMLAudioElement){
+  if(next.paused)return;
+  if(activeRecording.current!==next)activeRecording.current?.pause();
+  activeRecording.current=next;
+ }
  const [open,setOpen]=useState(false),[counts,setCounts]=useState<MaskedCallSummary|null>(null);
  const [input,setInput]=useState(''),[query,setQuery]=useState(''),[range,setRange]=useState<CallRange>('all'),[offset,setOffset]=useState(0);
  const [page,setPage]=useState<MaskedCallPage|null>(null),[error,setError]=useState(false);
@@ -57,7 +63,7 @@ export function MaskedCallHistory(){
    <time dateTime={call.claimed_at}>{stamp(call.claimed_at,'Europe/Moscow')} МСК</time>
    <span>{call.bill_seconds==null?'Длительность пока неизвестна':call.bill_seconds+' сек после ответа'}</span>
    <span>С номера {call.caller_number||'не определён'} на {call.number?'+'+call.number:'подменный номер'}</span>
-   {call.recording?<audio controls preload="none" aria-label={'Запись по заказу '+call.order_id} src={'/api/call-history/recording?masked=1&id='+encodeURIComponent(call.id)}/>:<small>Записи нет</small>}
+   {call.recording?<audio controls preload="none" onPlay={e=>playRecording(e.currentTarget)} aria-label={'Запись по заказу '+call.order_id} src={'/api/call-history/recording?masked=1&id='+encodeURIComponent(call.id)}/>:<small>Записи нет</small>}
   </article>)}</div>}
   {(offset>0||page?.more)&&<div className="row"><button disabled={offset===0} className="secondary" onClick={()=>setOffset(n=>Math.max(0,n-30))}>Назад</button> <button className="secondary" disabled={!page?.more} onClick={()=>setOffset(n=>n+30)}>Далее</button></div>}
  </div></DialogContent></Dialog></>;
