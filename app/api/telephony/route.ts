@@ -1,12 +1,13 @@
 import {clientPhones} from '@/lib/client-call-targets';
 import {authenticated} from '@/lib/api-auth';
+import {cookieToken} from '@/lib/auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
 import {z} from 'zod';
 import {createPhoneCall,initPhone,normalizeOutgoingNumber} from '@/lib/phone-store';
 
 import {phoneAccount,phoneRoles} from '@/lib/phone-accounts';
-import {reserveSkCall,readSkWidgetConfig,updateSkCall} from '@/lib/sk-widget-calls';
+import {reserveSkCall,readSkWidgetConfig,skLoginScope,updateSkCall} from '@/lib/sk-widget-calls';
 export const dynamic='force-dynamic';
 const input=z.discriminatedUnion('mode',[
  z.object({mode:z.literal('test')}),z.object({mode:z.literal('echo')}),
@@ -23,7 +24,7 @@ export const GET=authenticated(async(req:Request)=>{
  if(url.searchParams.has('mode')){try{const p=input.parse(Object.fromEntries(url.searchParams)),result=await clientPhones((await getChatGPTUser())!.employee!,p);return Response.json({phones:result.phones.map(({key,label})=>({key,label}))},{headers:{'Cache-Control':'no-store'}});}catch(e){return Response.json({error:e instanceof Error?e.message:'Не удалось получить номера'},{status:400});}}
  const c=config(),actor=(await getChatGPTUser())!.employee!;
  const skCardWidget=await readSkWidgetConfig(actor,process.env.CRM_ORIGIN||url.origin,db());
- return Response.json({configured:!!process.env.CRM_PHONE_RESULT_KEY,phone:c.phone,callerId:c.callerId,testMode:false,lines:25,cps:5,...(skCardWidget?{skCardWidget}:{})},{headers:{'Cache-Control':'no-store'}});
+ return Response.json({configured:!!process.env.CRM_PHONE_RESULT_KEY,phone:c.phone,callerId:c.callerId,testMode:false,lines:25,cps:5,...(skCardWidget?{skCardWidget:{...skCardWidget,loginScope:skLoginScope(cookieToken(req.headers),actor.id,skCardWidget)}}:{})},{headers:{'Cache-Control':'no-store'}});
 });
 export const POST=authenticated(async(req:Request)=>{
  if(!await allowed())return Response.json({error:'Телефония недоступна для этой роли'},{status:403});

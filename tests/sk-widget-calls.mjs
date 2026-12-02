@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {skWidgetConfig} from '../lib/sk-widget-calls.ts';
+import {skLoginScope,skWidgetConfig} from '../lib/sk-widget-calls.ts';
+import {rememberSkLogin,savedSkLogin,forgetSkLogin} from '../lib/sk-card-login.ts';
 
 const crm='https://crm.smanalytics.ru',origin='https://phone.smcrm.ru';
 const operator={id:'operator-10',role:'operator'};
@@ -19,7 +20,7 @@ for(const config of [{},{origin,pilots:{'operator-10':'21'},incoming800:true},{.
 
 const source=readFileSync(new URL('../public/sk-phone/phone.mjs',import.meta.url),'utf8');
 function fixture(href=origin+'/sk-phone/index.html'){
-  const native=href.endsWith('#crm-phone'),channel=native?'sm-sk-phone-v2':'sm-sk-phone-v1';
+  const channel=href.endsWith('#crm-card')?'sm-sk-phone-v3':href.endsWith('#crm-phone')?'sm-sk-phone-v2':'sm-sk-phone-v1';
   const messages=[],scripts=[],dialed=[],results=[];
   const parent={postMessage:(data,target)=>{assert.equal(target,crm);messages.push(data);}};
   const listeners=new Map(),modelEvents=new Map(),ours={id:1234,isEnded:()=>false,get:()=>9};
@@ -76,3 +77,29 @@ native.send('save',{attempt:'a',scenario:'9',result:'4'});assert.deepEqual(nativ
 const other=fixture(origin+'/sk-phone/index.html#crm-phone'),foreign=other.init();
 foreign.user.id=98;other.send('dial',payload);assert.equal(other.dialed.length,0);
 console.log('Card calling, account isolation, native hangup and confirmed provider results passed.');
+
+const card=fixture(origin+'/sk-phone/index.html#crm-card'),cardPhone=card.init();
+cardPhone.setResult=undefined;
+cardPhone.isResultFormOpened=undefined;
+card.send('dial',payload);
+assert.deepEqual(card.dialed,[payload.number]);
+card.modelEvents.get('call:ended')(card.ours);
+card.modelEvents.get('call:ended')(card.ours);
+card.send('options',{attempt:'a'});card.send('save',{attempt:'a',scenario:'9',result:'4'});
+assert.deepEqual(card.messages.filter(m=>m.type==='event').map(m=>m.event),['ended']);
+assert.equal(card.messages.some(m=>m.type==='options'),false);
+assert.deepEqual(card.results,[]);
+
+const values=new Map();
+Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{setItem:(k,v)=>values.set(k,v),getItem:k=>values.get(k),removeItem:k=>values.delete(k)}});
+const config={origin,skUserId:'21'},secret='s'.repeat(32);
+const scope=(session='a',actor='one',settings=config)=>skLoginScope(session.repeat(64),actor,settings,secret);
+const credentials={email:'one@example.test',apiKey:'sample-key-123'};
+await rememberSkLogin(scope(),credentials);
+assert.deepEqual(await savedSkLogin(scope()),credentials);
+assert.ok(![...values.values()].some(blob=>blob.includes(credentials.apiKey)||blob.includes(credentials.email)));
+for(const other of [scope('b'),scope('a','two'),scope('a','one',{...config,skUserId:'32'}),undefined]){
+ assert.equal(await savedSkLogin(other),null);
+}
+forgetSkLogin();assert.equal(await savedSkLogin(scope()),null);
+console.log('CRM results and encrypted login isolation passed.');

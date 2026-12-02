@@ -44,7 +44,9 @@ try{
  const removedDial=await call('/api/telephony',{cookie:cookies.one,body:{mode:'client',clientId:'c-one',action:'skWidgetDial'}});
  assert.equal(removedDial.status,400);
  assert.equal((await call('/api/telephony?mode=client&clientId=c-one&incoming800Id=old',{cookie:cookies.one})).status,410);
- assert.deepEqual(phoneStatus.data.skCardWidget,{origin:'https://phone.crm.test',skUserId:'101'});
+ const {loginScope,...cardConfig}=phoneStatus.data.skCardWidget;
+ assert.deepEqual(cardConfig,{origin:'https://phone.crm.test',skUserId:'101'});
+ assert.equal(Buffer.from(loginScope,'base64').length,32);
  const startCard=(cookie,body)=>call('/api/telephony',{cookie,body:{action:'skCardDial',attemptId:crypto.randomUUID(),...body}});
  for(const [actor,target,expectedClient,expectedOrder,number] of [
   ['one',{mode:'order',orderId:'o-one'},'c-one','o-one','+79990000001'],
