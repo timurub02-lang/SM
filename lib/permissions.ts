@@ -1,3 +1,4 @@
+import {canViewCMCalls} from './cmcalls-access.ts';
 import {canViewReleaseHistory} from './operator-release-access.ts';
 import {canReviewCalls} from './call-review-access.ts';
 import {managesWorkDepartment} from './head-vacation.ts';
@@ -117,8 +118,8 @@ export function warehouseReadOnly(role:Employee['role']){
 export function mayCallEndpoint(e:Employee,url:URL,method:string,p:any){
  const path=url.pathname;
  if(path==='/api/cmcalls-agent'||path==='/api/cmcalls-work')return ['GET','POST'].includes(method)&&e.role==='operator'&&e.cmcallsAccess===true;
- if(path==='/api/cmcalls-activity')return e.role==='admin'&&method==='GET';
- if(path==='/api/cmcalls')return e.role==='admin'&&['GET','POST'].includes(method);
+ if(path==='/api/cmcalls-activity')return canViewCMCalls(e)&&method==='GET';
+ if(path==='/api/cmcalls')return method==='GET'?canViewCMCalls(e):e.role==='admin'&&method==='POST';
  if(path==='/api/crmcalls-employee')return ['GET','POST'].includes(method)&&['admin','department_head'].includes(e.role);
  if(path==='/api/call-reviews')return canReviewCalls(e)&&['GET','POST'].includes(method);
  if(path==='/api/call-history/recording'&&url.searchParams.get('review')==='1')return canReviewCalls(e)&&method==='GET';

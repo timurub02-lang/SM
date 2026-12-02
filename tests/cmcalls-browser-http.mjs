@@ -19,6 +19,9 @@ try{
   d.prepare('INSERT INTO employees(id,data) VALUES(?,?)').run(role,JSON.stringify(e));
   d.prepare('INSERT INTO auth_accounts VALUES(?,?,1)').run(role,hash);
  }
+ const artem={id:'E-74ee9a8f-99d',login:'artem',name:'Test head',role:'department_head',department:'test',version:1};
+ d.prepare('INSERT INTO employees(id,data) VALUES(?,?)').run(artem.id,JSON.stringify(artem));
+ d.prepare('INSERT INTO auth_accounts VALUES(?,?,1)').run(artem.id,hash);
  d.prepare('INSERT INTO settings VALUES(?,?)').run('base-settings',JSON.stringify({config:initialBaseSettings()}));
  d.prepare('INSERT INTO settings VALUES(?,?)').run('crmcalls-connection',JSON.stringify({apiKey:key,revision:'v1'}));
  for(let i=0;i<5;i++)d.prepare('INSERT INTO clients(id,phone,data) VALUES(?,?,?)').run('c'+i,'7999000010'+i,JSON.stringify({id:'c'+i,phone:'7999000010'+i,name:'Клиент '+i,city:'Москва',address:'Тестовая улица',baseType:'M',sheet:'П',owner:''}));
@@ -44,6 +47,12 @@ try{
  for(const role of Object.keys(cookies).filter(r=>r!=='admin'))assert.equal((await call('/api/cmcalls-activity',cookies[role])).status,403);
  const activity=await call('/api/cmcalls-activity',cookies.admin);assert.equal(activity.status,200,activity.text);assert.equal(activity.headers.get('cache-control'),'no-store');assert(!activity.text.includes(credential.password));assert(!activity.text.includes(credential.token));
  assert.equal((await call('/api/cmcalls-activity?actorId=admin',cookies.operator)).status,403);
+ const artemLogin=await call('/api/auth/login',null,{login:'artem',password});assert.equal(artemLogin.status,200);const artemCookie=artemLogin.headers.get('set-cookie').split(';')[0];
+ for(const path of ['/api/cmcalls','/api/cmcalls-activity']){assert.equal((await call(path+'?actorId='+artem.id,artemCookie)).status,200);assert.equal((await call(path+'?actorId='+artem.id,cookies.department_head)).status,403);}
+ assert.equal((await call('/api/cmcalls?actorId='+artem.id,artemCookie,{action:'create',project:{name:'Forbidden',base:'M'}})).status,403);
+ assert.equal((await call('/api/cmcalls?actorId=admin',artemCookie,{action:'create',project:{name:'Forbidden',base:'M'}})).status,403);
+ assert.equal((await call('/api/cmcalls-agent',artemCookie,{action:'connect'})).status,403);
+
  assert.equal((await call('/api/cmcalls-work',null)).status,401);
  for(const role of Object.keys(cookies).filter(r=>r!=='operator'))assert.equal((await call('/api/cmcalls-work',cookies[role])).status,403);
  assert.equal((await call('/api/cmcalls-work',cookies.operator)).status,200);
