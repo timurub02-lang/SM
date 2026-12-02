@@ -16,7 +16,11 @@ const storageEntity={...entity,keep_free_until:'2026-10-16T16:59:59Z'};
 assert.deepEqual(cdekStatusPatch(stable,storageEntity,{},'r1'),{cdekStorageUntil:'2026-10-16'});
 const withStorage={...stable,cdekStorageUntil:'2026-10-16'};
 assert.equal(cdekStatusPatch(withStorage,storageEntity,{},'r1'),null);
-assert.deepEqual(cdekStatusPatch(withStorage,{...storageEntity,keep_free_until:'2026-10-18T21:30:00Z'}, {},'r1'),{cdekStorageUntil:'2026-10-19'});
-for(const value of [undefined,null,'bad','2026-10-18T21:30:00'])assert.equal(cdekStatusPatch(withStorage,{...entity,keep_free_until:value},{},'r1'),null);
+const laterStorage={...entity,keep_free_until:'2026-10-18T21:30:00Z'};
+assert.deepEqual(cdekStatusPatch(stable,laterStorage,{},'r1'),{cdekStorageUntil:'2026-10-19'});
+for(const value of [laterStorage.keep_free_until,'2026-10-12T12:00:00Z',null])
+ assert.equal(cdekStatusPatch(withStorage,{...entity,keep_free_until:value},{},'r1'),null);
+for(const value of [undefined,null,'bad','2026-10-18T21:30:00'])
+ assert.equal(cdekStatusPatch(stable,{...entity,keep_free_until:value},{},'r1'),null);
 assert.equal(cdekStatusPatch(stable,{...storageEntity,is_return:true},{},'r1'),null);
-console.log('Storage updates independently of status, Moscow date, missing/invalid values and return isolation passed');
+console.log('First storage date retained, Moscow date, missing/invalid values and return isolation passed');
