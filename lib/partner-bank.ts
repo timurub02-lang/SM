@@ -21,7 +21,7 @@ export function partnerBankForPeriod(ledger:PremiumLedger,period:string,orders:O
   for(const key of snapshot.report.bankKeys||[])owner.set(key,snapshot.period);
   for(const r of snapshot.report.receipts||[])if(r.slot!==undefined){const key=bankRegistryKey({...r,slot:r.slot});if(!snapshot.report.bankKeys?.includes(key))legacyClosed.add(key);}
  }
- for(const id of Object.keys(ledger.periods).filter(id=>id>=start).sort())for(const m of periodOrders(ledger,id,orders,staff)){
+ for(const id of Object.keys(ledger.periods).filter(id=>id>=start).sort())for(const m of periodOrders(ledger,id,orders,staff,true)){
   if(m.department!=='5'||m.historyOnly)continue;
   const o=(m.id?byId.get(m.id):undefined)||byExternal.get(m.externalId),r=o&&premiumRemittance(o);if(!r)continue;
   slots.add(r.slot);const key=bankRegistryKey({slot:r.slot,registry:r.registry,date:r.paymentDate});
