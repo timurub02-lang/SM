@@ -651,3 +651,5 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .client-save-bar{position:sticky;top:0;z-index:5;display:flex;justify-content:flex-end;align-self:stretch;padding:10px 0;background:var(--background,#f8fbfa);border-bottom:1px solid var(--border)}
 
 .order-rollback-host{display:inline-flex;margin-left:16px;vertical-align:middle}.order-rollback-host:empty{display:none}.order-rollback-host>.secondary{width:auto;white-space:nowrap;font-size:14px;padding:8px 12px;letter-spacing:normal}
+
+.product-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
