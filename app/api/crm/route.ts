@@ -173,7 +173,15 @@ async function handleGET(request:Request){
    if(part==='summary'||part==='context'){
     const revision=(await workspaceVersions(db(),user.employee!)).workspace;
     if(part==='summary')return timing.finish(Response.json(await readPreparedModel<WorkspaceSummary>(db(),'summary',user.employee!.id,revision)));
-    const prepared=await readPreparedModel<State>(db(),'context',user.employee!.id,revision),{data,...readModel}=prepared;
+    const readContext=()=>readPreparedModel<State>(db(),'context',user.employee!.id,revision);
+    let prepared=await readContext();
+    // The background worker may be publishing this employee's new access scope.
+    for(const delay of [250,750,1500]){
+     if(prepared.status!=='pending'||request.signal.aborted)break;
+     await new Promise(resolve=>setTimeout(resolve,delay));
+     prepared=await readContext();
+    }
+    const {data,...readModel}=prepared;
     if(!data)return timing.finish(Response.json({error:prepared.message||'Рабочие данные готовятся',readModel},{status:503}));
     const {data:financialData,...finance}=await readPreparedModel(db(),'finance-meta','global',(await readModelSource(db())).financeRevision);
     const financialReadModel=finance.status==='ready'&&readModel.status!=='ready'&&data.financialReadModel?.sourceRevision!==finance.sourceRevision?{...finance,status:'stale' as const,message:'Этапы выплат в рабочей области обновляются'}:finance;
