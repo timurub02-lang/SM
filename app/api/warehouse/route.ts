@@ -1,3 +1,4 @@
+import {isBasketTotal} from '@/lib/basket-total';
 import {accountRowsWhere} from '@/lib/cdek-accounts';
 import {returnReconciliationView,reconcileReturnBatch} from '@/lib/return-reconciliation-batch';
 import {canEditProductCost,productCostSchema,productCostKey,readProductCosts} from '@/lib/warehouse-cost';
@@ -49,7 +50,16 @@ async function handlePOST(req:Request){
   }
   if(!await permitted(z.string().parse(p.actorId)))return Response.json({error:'Склад доступен администратору и логисту'},{status:403});
   if(p.action==='reconcileReturns'){const row=await db().prepare('SELECT data FROM employees WHERE id=?').bind(p.actorId).first<{data:string}>();if(!row)throw Error('Сотрудник не найден');return Response.json(await reconcileReturnBatch(db(),p,JSON.parse(row.data)));}
-  await init();if(p.action==='stock'){
+  await init();
+  if(p.action==='deleteProduct'){
+   const id=z.string().min(1).parse(p.id),version=z.number().int().positive().parse(p.version);
+   const row=await db().prepare("SELECT data FROM products WHERE id=?").bind(id).first<{data:string}>();
+   if(row&&isBasketTotal(JSON.parse(row.data)))throw Error('Служебный товар ИТОГО нужен для расчёта суммы заказа');
+   const result=await db().prepare("UPDATE products SET data=json_set(data,'$.deletedAt',?,'$.deletedBy',?),version=version+1 WHERE id=? AND version=? AND json_extract(data,'$.deletedAt') IS NULL").bind(new Date().toISOString(),p.actorId,id,version).run();
+   if(!result.meta.changes)return Response.json({error:'Карточка изменилась. Обновите склад.'},{status:409});
+   return Response.json({ok:true});
+  }
+  if(p.action==='stock'){
    const movement=z.object({id:z.string().uuid(),productId:z.string().min(1),quantity:z.number().int().min(1).max(1000000),kind:z.enum(['add','remove']),reason:z.string().trim().min(1,'Укажите основание движения').max(500)}).parse(p.movement);
    const quantity=movement.kind==='add'?movement.quantity:-movement.quantity;
    const existing=await db().prepare('SELECT product_id,quantity,reason,actor_id FROM stock_movements WHERE id=?').bind(movement.id).first<{product_id:string;quantity:number;reason:string;actor_id:string}>();
@@ -57,7 +67,7 @@ async function handlePOST(req:Request){
    await db().prepare('INSERT OR IGNORE INTO stock_movements(id,product_id,quantity,reason,actor_id,at) VALUES(?,?,?,?,?,?)').bind(movement.id,movement.productId,quantity,movement.reason,p.actorId,new Date().toISOString()).run();
    return Response.json({ok:true});
   }if(p.action==='saveAddress'){const address=warehouseAddressSchema.parse(p.address);const code=z.string().trim().max(255).parse(p.shipmentPointCode||'');let shipmentPoint=null;if(code){const list=await offices(new URLSearchParams({code,type:'PVZ',is_reception:'true'}));shipmentPoint=list.find(x=>x.code===code);if(!shipmentPoint)throw Error('Выбранный ПВЗ отправления недоступен');}const saved={...address,shipmentPoint};await db().prepare("UPDATE settings SET data=? WHERE id='warehouse-address'").bind(JSON.stringify(saved)).run();return Response.json({ok:true,warehouseAddress:saved});}const product=productSchema.parse(p.product);const nameKey=product.name.toLocaleLowerCase('ru');
-  if(p.id){const id=z.string().parse(p.id),version=z.number().int().positive().parse(p.version);const r=await db().prepare('UPDATE products SET name_key=?,data=?,version=version+1 WHERE id=? AND version=?').bind(nameKey,JSON.stringify(product),id,version).run();if(!r.meta.changes)return Response.json({error:'Товар уже изменён. Обновите список и откройте его заново.'},{status:409});}
+  if(p.id){const id=z.string().parse(p.id),version=z.number().int().positive().parse(p.version);const r=await db().prepare("UPDATE products SET name_key=?,data=?,version=version+1 WHERE id=? AND version=? AND json_extract(data,'$.deletedAt') IS NULL").bind(nameKey,JSON.stringify(product),id,version).run();if(!r.meta.changes)return Response.json({error:'Товар уже изменён. Обновите список и откройте его заново.'},{status:409});}
   else await db().prepare('INSERT INTO products(id,name_key,data) VALUES(?,?,?)').bind(crypto.randomUUID(),nameKey,JSON.stringify(product)).run();
   return Response.json({ok:true});
  }catch(e){return Response.json({error:e instanceof z.ZodError?e.issues.map(i=>i.message).join('; '):e instanceof Error&&/ПВЗ|СДЭК|остатк|склад|Товар|товар|Операция|Список|свер|расхожд|Позиция/.test(e.message)?e.message:'Не удалось сохранить данные склада. Возможно, товар с таким названием уже существует.'},{status:400});}

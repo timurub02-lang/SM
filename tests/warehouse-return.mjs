@@ -17,3 +17,6 @@ assert.throws(()=>legacyReturnItems({...order,items:[{name:'ИТОГО',quantity
 console.log('Physical legacy returns: quantities, catalog, blocked sync, total row, roles and lifecycle passed');
 
 assert(canReceiveWarehouseReturn({...order,delivery:'cdek_pickup',cdekReturn:{verifiedAt:'2026-11-16'}},'logistic'));
+
+assert.deepEqual(legacyReturnItems(order,[{id:'p',name:'Test',deleted:true}]),[]);
+assert.deepEqual(legacyReturnItems({...order,items:[...order.items,{name:'Active',quantity:2}]},[{id:'p',name:'Test',deleted:true},{id:'a',name:'Active'}]),[{productId:'a',quantity:2}]);

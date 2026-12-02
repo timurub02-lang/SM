@@ -94,3 +94,17 @@ fails(lambda:update('lv-numeric',items=[{'name':'Исторический тов
 fails(lambda:update('lv-numeric',items=[{'name':'Исторический товар','quantity':1,'price':14000}]), 'Выберите товар')
 fails(lambda:update('lv-numeric',items=[{'name':'Другой неизвестный товар','quantity':1,'price':13000}]), 'Выберите товар')
 print('Unchanged historical goods accept serialization changes; unknown basket edits remain blocked')
+
+product('removed', 'Удаляемый')
+move('receipt-removed', 4, 'removed')
+order('historical', 2, name='Удаляемый')
+db.execute("UPDATE products SET data=json_set(data,'$.deletedAt','2026-12-02') WHERE id='removed'")
+assert stock('removed') is None
+fails(lambda: order('new-removed', 1, name='Удаляемый'), 'удалён')
+fails(lambda: update('historical', items=[{'name':'Удаляемый','quantity':3}]), 'удалён')
+update('historical', status='returned', warehouseReturnedAt='2026-12-02')
+assert stock('removed') is None
+fails(lambda: move('late-manual', 1, 'removed'), 'удалён')
+move('legacy-return:old:removed', 2, 'removed')
+assert db.execute("SELECT count(*) FROM stock_movements WHERE product_id='removed'").fetchone()[0] == 1
+assert json.loads(db.execute("SELECT data FROM orders WHERE id='historical'").fetchone()[0])['items'][0]['quantity'] == 2

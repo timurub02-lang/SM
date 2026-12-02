@@ -22,10 +22,10 @@ export async function syncCdekReturnReceipts(d:Db,request:typeof fetch=fetch){
   if(verifiedReturn(original,returned,s.uuid,String(s.number),o.cdekReturn!.number)!==o.cdekReturn!.uuid)throw Error('СДЭК вернул другую возвратную накладную');
   const deliveredAt=returnDeliveredAt(returned);counts.checked++;if(deliveredAt){
    const mutation=crypto.randomUUID();const next={...o,warehouseReturnedAt:at,cdekReturnReceipt:{deliveredAt,detectedAt:at},updatedAt:at,_mutation:mutation};
-   const items=o.legacyLv?legacyReturnItems(o,(await d.prepare('SELECT p.id,p.data,s.blocked FROM products p JOIN product_stock s ON s.id=p.id').all()).results.map((p:{id:string;data:string;blocked:number})=>({id:p.id,name:JSON.parse(p.data).name,blocked:!!p.blocked}))):[];
+   const items=o.legacyLv?legacyReturnItems(o,(await d.prepare('SELECT p.id,p.data,s.blocked FROM products p LEFT JOIN product_stock s ON s.id=p.id').all()).results.map((p:{id:string;data:string;blocked:number})=>({id:p.id,name:JSON.parse(p.data).name,deleted:!!JSON.parse(p.data).deletedAt,blocked:!!p.blocked}))):[];
    for(const item of items)if(await d.prepare('SELECT id FROM stock_movements WHERE id=?').bind('legacy-return:'+o.id+':'+item.productId).first())throw Error('Возврат уже учтён в движениях склада. Требуется проверка');
    const gate="EXISTS(SELECT 1 FROM orders WHERE id=? AND json_extract(data,'$._mutation')=?)";
-   const event={id:mutation,clientId:o.clientId,orderId:o.id,at,actor:'СДЭК',text:'Автоматический возврат на склад · СДЭК вручил возвратную накладную '+o.cdekReturn!.number+' · '+deliveredAt+' · товары оприходованы, требуется сверка логистом'};
+   const event={id:mutation,clientId:o.clientId,orderId:o.id,at,actor:'СДЭК',text:'Автоматический возврат на склад · СДЭК вручил возвратную накладную '+o.cdekReturn!.number+' · '+deliveredAt+' · посылка принята, требуется сверка логистом'};
    const result=await d.batch([
     d.prepare("UPDATE orders SET data=?,version=version+1 WHERE id=? AND version=? AND data=? AND EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?)").bind(JSON.stringify(next),o.id,row.version,row.data,'cdek-shipment-'+o.id,row.shipment),
     ...items.map(i=>d.prepare('INSERT INTO stock_movements(id,product_id,quantity,reason,actor_id,at) SELECT ?,?,?,?,?,? WHERE '+gate).bind('legacy-return:'+o.id+':'+i.productId,i.productId,i.quantity,'Физический возврат по API СДЭК '+o.id,'system',at,o.id,mutation)),
