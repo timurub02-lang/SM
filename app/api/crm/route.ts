@@ -440,6 +440,17 @@ async function handlePOST(request:Request){
    const c:Client={...data,baseType,sheet:firstSheet,id:id("C-"),assignedUntil:"",createdAt:now,version:1,...trial};
    await d.batch([d.prepare("INSERT INTO clients(id,phone,data) VALUES(?,?,?)").bind(c.id,c.phone,json(c)),eventSQL(ev(c.id,"","Клиент добавлен в базу"))]);message="Клиент добавлен";
   }
+ }else if(p.action==="addClientPhone"){
+  if(employee?.role!=='admin')throw Error('Добавлять номера может только администратор');
+  const c=s.clients.find(c=>c.id===p.id);if(!c)throw Error('Клиент не найден');
+  const phone=normalizePhone(z.string().max(100).parse(p.phone));if(!phone)throw Error('Введите российский номер из 10 или 11 цифр');
+  if([c.phone,...c.linkedPhones||[]].some(n=>normalizePhone(n)===phone))throw Error('Этот номер уже указан у клиента');
+  const duplicate=await d.prepare('SELECT c.data FROM clients c JOIN client_phone_index i ON i.client_id=c.id WHERE i.phone=? AND c.id<>?').bind(phone.slice(1),c.id).first<{data:string}>();
+  if(duplicate){const other=JSON.parse(duplicate.data);throw Error(`Номер уже указан у клиента «${other.name}» (${other.phone}). Найдите эту карточку через поиск и сравните через «Найти дубль».`);}
+  const mutation=id('M-'),next={...c,linkedPhones:[...c.linkedPhones||[],phone],_mutation:mutation},e=ev(c.id,'','Добавлен дополнительный телефон: '+phone);
+  const result=await d.batch([d.prepare("UPDATE clients SET data=?,version=version+1 WHERE id=? AND version=? AND NOT EXISTS(SELECT 1 FROM client_phone_index WHERE phone=?)").bind(json(next),c.id,p.version,phone.slice(1)),d.prepare("INSERT INTO events(id,client_id,order_id,at,data) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM clients WHERE id=? AND json_extract(data,'$._mutation')=?)").bind(e.id,e.clientId,e.orderId,e.at,json(e),c.id,mutation)]);
+  if(!result[0].meta.changes)throw Error('Карточка или номер уже изменены. Обновите карточку и повторите');
+  message='Дополнительный номер добавлен';
  }else if(p.action==="swapClientPhone"){
   if(employee?.role!=="admin")throw Error("Только администратор может менять основной номер");
   const c=s.clients.find(c=>c.id===p.id);if(!c||!c.linkedPhones?.includes(p.phone))throw Error("Дополнительный номер не найден");
