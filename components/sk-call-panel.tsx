@@ -72,7 +72,7 @@ export function SkCallPanel({config,request,close}:{config:SkConfig;request:SkRe
     void (async()=>{
       try{
         const r=await fetch('/api/telephony?'+new URLSearchParams({...request.target}),{cache:'no-store',signal:abort.signal});
-        const data=await r.json();
+        const data=await r.json() as {phones?:Choice[];error?:string};
         if(!r.ok||!data.phones?.length)throw Error(data.error||'У клиента нет доступного номера.');
         if(!abort.signal.aborted){setChoices(data.phones);setKey(data.phones[0].key);}
       }catch(e){if(!abort.signal.aborted){setError(e instanceof Error?e.message:'Не удалось получить номера.');setPhase('failed');}}
@@ -114,7 +114,7 @@ export function SkCallPanel({config,request,close}:{config:SkConfig;request:SkRe
     const id=crypto.randomUUID();attempt.current=id;setPhase('preparing');setError('');setStatus('Готовим вызов…');
     try{
       const r=await fetch('/api/telephony',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request.target,phoneKey:key,action:'skCardDial',skUserId:config.skUserId,attemptId:id}),signal:AbortSignal.timeout(15000)});
-      const data=await r.json();
+      const data=await r.json() as {id:string;number:string;error?:string};
       if(!r.ok||data.id!==id.replaceAll('-','')||!/^\+7\d{10}$/.test(data.number))throw Error(data.error||'Не удалось подготовить звонок.');
       if(!alive.current||!frame.current?.contentWindow){await record(data.id,'unknown');return;}
       setPhase('dialing');setStatus('Набор…');post('dial',{number:data.number});
