@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useState} from 'react';
+import {Search} from 'lucide-react';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
 import {callRanges,type CallRange,type MaskedCallPage} from '../lib/masked-call-history';
 import {stamp} from '../lib/crm';
@@ -39,7 +40,7 @@ export function MaskedCallHistory(){
  </button><Dialog open={open} onOpenChange={setOpen}><DialogContent className="client-detail-dialog masked-call-history-dialog"><DialogHeader>
   <DialogTitle>Подмена</DialogTitle><DialogDescription>Звонки на подменные номера в сторону клиента. Длительность считается с момента ответа.</DialogDescription>
  </DialogHeader><div className="sheet-body stack">
-  <label className="stack">Номер заказа<input type="search" value={input} maxLength={120} placeholder="Поиск по заказу за всё время" onChange={e=>setInput(e.target.value)}/></label>
+  <label className="stack">Номер заказа<span className="search"><Search size={17} aria-hidden="true"/><input type="search" value={input} maxLength={120} placeholder="Поиск по заказу за всё время" onChange={e=>setInput(e.target.value)}/></span></label>
   <div className="row" style={{display:'flex',flexWrap:'wrap',gap:6}}>{(Object.keys(callRanges) as CallRange[]).map(key=><button key={key} className={key===range?'primary':'secondary'} aria-pressed={key===range} onClick={()=>{setRange(key);setOffset(0);}}>{callRanges[key]} · {page?.counts?.[key]??'—'}</button>)}</div>
   <strong>{query?'За всё время · '+query:'Сегодня, МСК'}</strong>
   {error?<p role="alert">Не удалось загрузить звонки. <button className="secondary" onClick={()=>setRefresh(v=>v+1)}>Повторить</button></p>:!page?<p role="status">Загрузка…</p>:page.rows.length===0?<p>Звонков по выбранным условиям нет.</p>:page.rows.map(call=><article key={call.id} className="settings-card">
