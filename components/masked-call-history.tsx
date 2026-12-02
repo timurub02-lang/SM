@@ -1,7 +1,8 @@
 "use client";
 import {useEffect,useState} from 'react';
+import {Search} from 'lucide-react';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
-import {callRanges,type CallRange,type MaskedCall} from '../lib/masked-call-history';
+import {callRanges,type CallRange,type MaskedCallPage} from '../lib/masked-call-history';
 import {stamp} from '../lib/crm';
 
 async function readCalls<T>(params:URLSearchParams,signal:AbortSignal):Promise<T>{
@@ -12,7 +13,7 @@ async function readCalls<T>(params:URLSearchParams,signal:AbortSignal):Promise<T
 export function MaskedCallHistory(){
  const [open,setOpen]=useState(false),[counts,setCounts]=useState<{total:number;long:number}|null>(null);
  const [input,setInput]=useState(''),[query,setQuery]=useState(''),[range,setRange]=useState<CallRange>('all'),[offset,setOffset]=useState(0);
- const [page,setPage]=useState<{rows:MaskedCall[];more:boolean}|null>(null),[error,setError]=useState(false);
+ const [page,setPage]=useState<MaskedCallPage|null>(null),[error,setError]=useState(false);
  const [refresh,setRefresh]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
@@ -29,18 +30,18 @@ export function MaskedCallHistory(){
   if(!open)return;
   const controller=new AbortController();
   setPage(null);setError(false);
-  readCalls<{rows:MaskedCall[];more:boolean}>(new URLSearchParams({masked:'list',query,range,offset:String(offset)}),controller.signal)
+  readCalls<MaskedCallPage>(new URLSearchParams({masked:'list',query,range,offset:String(offset)}),controller.signal)
    .then(result=>{if(!controller.signal.aborted)setPage(result);})
    .catch(()=>{if(!controller.signal.aborted)setError(true);});
   return ()=>controller.abort();
  },[open,query,range,offset,refresh]);
  return <><button className="secondary" title="За сегодня по Москве. Все звонки к клиентам / разговоры дольше 60 секунд" onClick={()=>setOpen(true)}>
   Подмена {counts?`${counts.total} / ${counts.long}`:'— / —'}
- </button><Dialog open={open} onOpenChange={setOpen}><DialogContent className="client-detail-dialog"><DialogHeader>
+ </button><Dialog open={open} onOpenChange={setOpen}><DialogContent className="client-detail-dialog masked-call-history-dialog"><DialogHeader>
   <DialogTitle>Подмена</DialogTitle><DialogDescription>Звонки на подменные номера в сторону клиента. Длительность считается с момента ответа.</DialogDescription>
  </DialogHeader><div className="sheet-body stack">
-  <label className="stack">Номер заказа<input type="search" value={input} maxLength={120} placeholder="Поиск по заказу за всё время" onChange={e=>setInput(e.target.value)}/></label>
-  <div className="row" style={{display:'flex',flexWrap:'wrap',gap:6}}>{(Object.keys(callRanges) as CallRange[]).map(key=><button key={key} className={key===range?'primary':'secondary'} aria-pressed={key===range} onClick={()=>{setRange(key);setOffset(0);}}>{callRanges[key]}</button>)}</div>
+  <label className="stack">Номер заказа<span className="search"><Search size={17} aria-hidden="true"/><input type="search" value={input} maxLength={120} placeholder="Поиск по заказу за всё время" onChange={e=>setInput(e.target.value)}/></span></label>
+  <div className="row" style={{display:'flex',flexWrap:'wrap',gap:6}}>{(Object.keys(callRanges) as CallRange[]).map(key=><button key={key} className={key===range?'primary':'secondary'} aria-pressed={key===range} onClick={()=>{setRange(key);setOffset(0);}}>{callRanges[key]} · {page?.counts?.[key]??'—'}</button>)}</div>
   <strong>{query?'За всё время · '+query:'Сегодня, МСК'}</strong>
   {error?<p role="alert">Не удалось загрузить звонки. <button className="secondary" onClick={()=>setRefresh(v=>v+1)}>Повторить</button></p>:!page?<p role="status">Загрузка…</p>:page.rows.length===0?<p>Звонков по выбранным условиям нет.</p>:page.rows.map(call=><article key={call.id} className="settings-card">
    <strong>{call.order_id}</strong><p>{stamp(call.claimed_at,'Europe/Moscow')} МСК · {call.bill_seconds==null?'Длительность пока неизвестна':call.bill_seconds+' сек после ответа'}</p>
