@@ -51,6 +51,7 @@ export function visibleState(s:State,e:Employee):State{
 }
 export function authorizeCrm(e:Employee,p:any,s:State){
  const allow=(ok:boolean)=>{if(!ok)throw Error('Недостаточно прав для этого действия');};
+ if(p.action==='rollbackOrder')return allow(e.role==='admin');
  if(p.action==='headVacation')return allow(e.role==='admin'||e.role==='department_head');
  if(e.role==='admin')return;
  if(canReviewOrders(e)&&s.orders.some(o=>o.id===p.id&&o.status==='check')&&['transition','markZvd','markPV','markBlacklist','comment'].includes(p.action))return;
