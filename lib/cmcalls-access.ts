@@ -8,3 +8,5 @@ export function prepareCMCallsAccess(actor:Employee|undefined,role:string,existi
  if(requested===true&&(!existing||role!=='operator'))throw Error('Сначала сохраните сотрудника с ролью «Оператор»');
  return role==='operator'?(requested===undefined?old:requested as boolean):false;
 }
+
+export function canViewCMCalls(e:Pick<Employee,'id'|'role'|'dismissedAt'>){return !e.dismissedAt&&(e.role==='admin'||e.role==='department_head'&&e.id==='E-74ee9a8f-99d');}
