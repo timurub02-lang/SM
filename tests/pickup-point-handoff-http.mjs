@@ -30,6 +30,26 @@ try{
  const order=()=>{const row=db.prepare("SELECT data,version FROM orders WHERE id='post'").get();return {...JSON.parse(row.data),version:row.version};};
  const act=(actor,action,extra={},expected=200)=>call(actor,'/api/crm',{action,id:'post',version:order().version,responseMode:'entity-patch',...extra},expected);
  await act('op','transition',{to:'confirm'},400);assert.equal(order().status,'draft');
+ // Switch delivery and pick a point using unsaved form data, then commit both once.
+ db.prepare('INSERT INTO products(id,name_key,data) VALUES(?,?,?)').run('p','product',JSON.stringify({id:'p',name:'Product'}));
+ db.prepare('INSERT INTO stock_movements VALUES(?,?,?,?,?,?)').run('stock','p',10,'Test stock','admin',now);
+ const otherMethod={...initial,delivery:'russian_post',address:'Другой адрес',items:[]};
+ db.prepare("UPDATE orders SET data=? WHERE id='post'").run(JSON.stringify(otherMethod));
+ const pending={address:initial.address,addressParts:initial.addressParts,items:initial.items};
+ const lookup='/api/cdek/pickup-points?orderId=post';
+ await call('foreign',lookup,pending,403);
+ const preview=(await call('op',lookup,pending)).data;
+ const choice={selectionId:preview.selectionId,code:'MSK1'};
+ db.prepare("INSERT OR REPLACE INTO settings VALUES('warehouse-address',?)").run(JSON.stringify({postalCode:'109388'}));
+ assert.deepEqual((await call('op','/api/cdek/operator-estimate?orderId=post&delivery=cdek_pickup&point=MSK1&selection='+choice.selectionId)).data,{min:2,max:4});
+ const original=order();
+ assert.equal(original.delivery,'russian_post');
+ const update={action:'updateOrder',...pending,delivery:'cdek_pickup',pickupPoint:choice};
+ await act('op','saveOrder',{changes:[{...update,address:'Ещё один адрес'}]},400);
+ assert.deepEqual(order(),original);
+ await act('op','saveOrder',{changes:[update]});
+ assert.equal(order().delivery,'cdek_pickup');assert.equal(order().cdekPickupPoint.code,'MSK1');assert.equal(order().version,original.version+1);
+ db.prepare("UPDATE orders SET data=? WHERE id='post'").run(JSON.stringify(initial));
  await call('foreign','/api/cdek/pickup-points?orderId=post',undefined,403);await call('other-head','/api/cdek/pickup-points?orderId=post',undefined,403);
  const loaded=(await call('op','/api/cdek/pickup-points?orderId=post')).data;assert.deepEqual(loaded.points.map(p=>p.code),['MSK1']);assert.ok(loaded.selectionId);assert.equal(loaded.points[0].sameLocality,false);assert.equal(loaded.points[0].city,'Балашиха');assert.equal(loaded.warning,'');assert.equal(JSON.stringify(loaded).includes('clientSecret'),false);
  db.prepare("INSERT OR REPLACE INTO settings VALUES('warehouse-address',?)").run(JSON.stringify({postalCode:'109388'}));
