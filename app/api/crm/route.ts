@@ -662,12 +662,12 @@ async function handlePOST(request:Request){
    if(!canReceiveWarehouseReturn(o,employee.role))throw Error('Приём этого заказа на склад недоступен');
    if(o.legacyLv&&p.confirmed!==true)throw Error('Подтвердите фактическое получение посылки');
    if(o.legacyLv){
-    const rows=(await d.prepare('SELECT p.id,p.data,s.blocked FROM products p JOIN product_stock s ON s.id=p.id').all<{id:string;data:string;blocked:number}>()).results;
-    const items=legacyReturnItems(o,rows.map(row=>({id:row.id,name:JSON.parse(row.data).name,blocked:!!row.blocked})));
+    const rows=(await d.prepare('SELECT p.id,p.data,s.blocked FROM products p LEFT JOIN product_stock s ON s.id=p.id').all<{id:string;data:string;blocked:number}>()).results;
+    const items=legacyReturnItems(o,rows.map(row=>({id:row.id,name:JSON.parse(row.data).name,deleted:!!JSON.parse(row.data).deletedAt,blocked:!!row.blocked})));
     stockReturn=items.map(item=>d.prepare("INSERT INTO stock_movements(id,product_id,quantity,reason,actor_id,at) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND json_extract(data,'$._mutation')=?)").bind('legacy-return:'+o.id+':'+item.productId,item.productId,item.quantity,'Физический возврат заказа '+o.id,employee.id,now,o.id,next._mutation));
    }
    if(o.delivery==='moscow_courier'&&o.status==='refused'){next.status='returned';next.returnedAt=now;}
-   next.warehouseReturnedAt=now;text=o.legacyLv?'Возврат на склад · товары оприходованы; обмен с ЛВ по штатной синхронизации':'Возврат на склад · товар принят, резерв освобождён';
+   next.warehouseReturnedAt=now;text=o.legacyLv?'Возврат на склад · посылка принята':'Возврат на склад · товар принят, резерв освобождён';
   }else if(p.action==="markPackingWaybill"){
    if(courierRecalledAtWarehouse(o)&&o.status==='rework')throw Error('Заказ в работе у оператора. Дождитесь возврата на сборку');
    if(!employee||!["admin","logistic","chief_logistic"].includes(employee.role))throw Error("Нет доступа к накладным");
