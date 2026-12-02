@@ -24,7 +24,7 @@ export const GET=authenticated(async(req:Request)=>{
  const d=db();
  const row=await d.prepare('SELECT data FROM orders WHERE id=?').bind(orderId).first<{data:string}>();
  if(!row)return Response.json({error:'Заказ не найден'},{status:404});
- const order:Order=JSON.parse(row.data);
+ let order:Order=JSON.parse(row.data);
  const staff=await staffList();
  const actor=staff.find(e=>e.id===query.get('actorId'));
  if(!actor||!canPreviewOrderDelivery(order,actor,staff))return Response.json({error:'Заказ недоступен'},{status:403});
@@ -33,10 +33,15 @@ export const GET=authenticated(async(req:Request)=>{
   if(delivery==='cdek_pickup'){
    const code=query.get('point'),selection=query.get('selection');
    let point:PickupPoint|undefined=orderPickupPoint(order);
-   if(order.delivery!=='cdek_pickup'||!code)throw Error();
+   if(!code)throw Error();
    if(selection){
     const cache=await d.prepare('SELECT data FROM settings WHERE id=?').bind('cdek-pickup-options-'+orderId).first<{data:string}>();
-    point=selectedCachedPickupPoint(order,cache&&JSON.parse(cache.data),code,selection,Date.now());
+    const options=cache&&JSON.parse(cache.data);
+    if(options?.preview){
+     order={...order,...options.preview,delivery:'cdek_pickup'};
+     destination=orderPostalCode(order);
+    }
+    point=selectedCachedPickupPoint(order,options,code,selection,Date.now());
    }
    if(point?.code!==code)throw Error();
    destination=point.postalCode||destination;
