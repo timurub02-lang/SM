@@ -1,3 +1,4 @@
+import {maskedCallHistory,callRanges,type CallRange} from '@/lib/masked-call-history';
 import {journalAuthor} from '@/lib/journal-author';
 import {cdekToken} from '@/lib/cdek';
 import {shipmentResult} from '@/lib/cdek-shipment';
@@ -16,6 +17,13 @@ export const dynamic='force-dynamic';
 async function actor(){const e=(await getChatGPTUser())?.employee;if(!e)throw Error('Требуется вход');return e;}
 export const GET=authenticated(async req=>{try{
  const e=await actor(),d=db(),q=new URL(req.url).searchParams;
+ if(q.has('masked')){
+  if(!['admin','redemption'].includes(e.role))return Response.json({error:'Недостаточно прав'},{status:403});
+  const range=q.get('range')||'all',offset=Number(q.get('offset')||0),query=(q.get('query')||'').trim();
+  if(!Object.hasOwn(callRanges,range)||!Number.isSafeInteger(offset)||offset<0||query.length>120)return Response.json({error:'Проверьте параметры поиска'},{status:400});
+  if(!await d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='replacement_calls'").first())await initReplacement(d);
+  return Response.json(await maskedCallHistory(d,Date.now(),q.get('masked')==='list'?{query,range:range as CallRange,offset}:undefined));
+ }
  if(q.get('count')==='operator')return Response.json({count:await operatorReturnCount(d,e)});
  if(q.has('archiveOrder'))return Response.json({days:await archiveOrderDays(d,e,(q.get('archiveOrder')||'').trim())});
  await syncRedemption(d);const cfg=await redemptionConfig(d);
