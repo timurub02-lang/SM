@@ -1,6 +1,23 @@
 import type {ActivityDb as Db} from './activity-store.ts';
 // Order allocations are derived from saved orders: retries and CDEK updates cannot double-count.
 // ponytail: aggregate views suit this small catalog; materialize balances if order volume demands it.
+const deletedProductGuards = [
+ `CREATE TRIGGER IF NOT EXISTS deleted_product_insert BEFORE INSERT ON orders
+ WHEN json_extract(NEW.data,'$.legacyLv') IS NULL AND EXISTS(
+  SELECT 1 FROM json_each(NEW.data,'$.items') i JOIN products p ON json_extract(p.data,'$.name')=json_extract(i.value,'$.name')
+  WHERE json_extract(p.data,'$.deletedAt') IS NOT NULL)
+ BEGIN SELECT RAISE(ABORT,'Товар удалён со склада'); END`,
+ `CREATE TRIGGER IF NOT EXISTS deleted_product_update BEFORE UPDATE OF data ON orders
+ WHEN json_extract(NEW.data,'$.items') IS NOT json_extract(OLD.data,'$.items') AND EXISTS(
+  SELECT 1 FROM json_each(NEW.data,'$.items') i JOIN products p ON json_extract(p.data,'$.name')=json_extract(i.value,'$.name')
+  WHERE json_extract(p.data,'$.deletedAt') IS NOT NULL GROUP BY p.id
+  HAVING SUM(json_extract(i.value,'$.quantity'))>COALESCE((SELECT SUM(json_extract(old_item.value,'$.quantity'))
+   FROM json_each(OLD.data,'$.items') old_item WHERE json_extract(old_item.value,'$.name')=json_extract(p.data,'$.name')),0))
+ BEGIN SELECT RAISE(ABORT,'Товар удалён со склада'); END`,
+ `CREATE TRIGGER IF NOT EXISTS deleted_product_movement BEFORE INSERT ON stock_movements
+ WHEN EXISTS(SELECT 1 FROM products WHERE id=NEW.product_id AND json_extract(data,'$.deletedAt') IS NOT NULL)
+ BEGIN SELECT CASE WHEN NEW.id LIKE 'legacy-return:%' THEN RAISE(IGNORE) ELSE RAISE(ABORT,'Товар удалён со склада') END; END`
+];
 export const inventorySQL = [
  `CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY,name_key TEXT UNIQUE NOT NULL,data TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1)`,
  `CREATE TABLE IF NOT EXISTS stock_movements(id TEXT PRIMARY KEY,product_id TEXT NOT NULL REFERENCES products(id),quantity INTEGER NOT NULL CHECK(quantity<>0),reason TEXT NOT NULL,actor_id TEXT NOT NULL,at TEXT NOT NULL)`,
@@ -25,7 +42,7 @@ export const inventorySQL = [
  COALESCE((SELECT SUM(quantity) FROM order_stock s WHERE s.product_id=p.id AND s.kind='reserved'),0) AS reserved,
  COALESCE((SELECT SUM(quantity) FROM order_stock s WHERE s.product_id=p.id AND s.kind='sold'),0) AS sold,
  EXISTS(SELECT 1 FROM lv_stock_operations x WHERE x.product_id=p.id AND x.state IN ('sending','unknown')) AS blocked
- FROM products p LEFT JOIN lv_stock l ON l.product_id=p.id)
+ FROM products p LEFT JOIN lv_stock l ON l.product_id=p.id WHERE json_extract(p.data,'$.deletedAt') IS NULL)
  SELECT id,supplied,reserved,sold,CASE WHEN blocked THEN -1 ELSE supplied-reserved-sold END AS available,blocked FROM balances`,
  `CREATE TRIGGER IF NOT EXISTS stock_manual_guard BEFORE INSERT ON stock_movements
  WHEN NOT EXISTS(SELECT 1 FROM stock_movements WHERE id=NEW.id)
@@ -56,6 +73,7 @@ export const inventorySQL = [
  WHEN EXISTS(SELECT 1 FROM json_each(NEW.data,'$.items') i JOIN products p ON json_extract(p.data,'$.name')=json_extract(i.value,'$.name') JOIN lv_stock l ON l.product_id=p.id
  WHERE l.active=0 AND json_extract(i.value,'$.quantity')>COALESCE((SELECT SUM(json_extract(v.value,'$.quantity')) FROM json_each(OLD.data,'$.items') v WHERE json_extract(v.value,'$.name')=json_extract(i.value,'$.name')),0))
  BEGIN SELECT RAISE(ABORT,'Товар отключён в ЛВ'); END`,
+ ...deletedProductGuards,
  `CREATE TRIGGER IF NOT EXISTS stock_product_name_guard BEFORE UPDATE OF data ON products
  WHEN json_extract(NEW.data,'$.name')<>json_extract(OLD.data,'$.name') AND EXISTS(SELECT 1 FROM orders o,json_each(o.data,'$.items') i WHERE json_extract(i.value,'$.name')=json_extract(OLD.data,'$.name'))
  BEGIN SELECT RAISE(ABORT,'Нельзя переименовать товар, который уже используется в заказах'); END`,
@@ -89,4 +107,10 @@ export async function migrateOrderCatalogComparison(d:Db){
  if(await d.prepare("SELECT id FROM settings WHERE id='order-catalog-comparison-v2'").first())return;
  const trigger=inventorySQL.find(sql=>sql.startsWith('CREATE TRIGGER IF NOT EXISTS stock_order_update'))!;
  await d.batch([d.prepare('DROP TRIGGER IF EXISTS stock_order_update'),d.prepare(trigger),d.prepare("INSERT OR IGNORE INTO settings(id,data) VALUES('order-catalog-comparison-v2','{}')")]);
+}
+
+export async function migrateDeletedProducts(d:Db){
+ if(await d.prepare("SELECT 1 FROM settings WHERE id='warehouse-deleted-products-v1'").first())return;
+ const view=inventorySQL.find(sql=>sql.startsWith('CREATE VIEW product_stock'))!;
+ await d.batch([d.prepare('DROP VIEW IF EXISTS product_stock'),d.prepare(view),...deletedProductGuards.map(sql=>d.prepare(sql)),d.prepare("INSERT OR IGNORE INTO settings(id,data) VALUES('warehouse-deleted-products-v1','{}')")]);
 }
