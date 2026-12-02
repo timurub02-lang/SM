@@ -1,6 +1,8 @@
+import {forgetSkLogin} from './sk-card-login';
 const key='crm-account-change';
 
 export function notifyAccountChange(){
+ forgetSkLogin();
  try{localStorage.setItem(key,crypto.randomUUID());}catch{/* Focus checks also work without storage. */}
 }
 

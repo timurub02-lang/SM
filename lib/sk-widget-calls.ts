@@ -1,10 +1,16 @@
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
 import {readFile} from 'node:fs/promises';
+import {createHmac} from 'node:crypto';
 
 export type WidgetTarget={mode:'client';clientId:string}|{mode:'order';orderId:string};
 type CardEmployee=Pick<Employee,'id'|'role'|'impersonation'>;
 type WidgetSettings={origin?:string;cardCalls?:boolean;cardUsers?:Record<string,unknown>};
+
+export function skLoginScope(session:string,actor:string,config:{origin:string;skUserId:string},secret=process.env.CRM_PHONE_RESULT_KEY){
+  if(!secret||secret.length<32||!config.skUserId||!/^[a-f0-9]{64}$/.test(session))return undefined;
+  return createHmac('sha256',secret).update(JSON.stringify(['sk-card-login-v1',session,actor,config.origin,config.skUserId])).digest('base64');
+}
 
 export function skWidgetConfig(employee:CardEmployee,crmOrigin:string,config:WidgetSettings,activityUsers:Record<string,unknown>={}){
   if(config.cardCalls!==true||employee.impersonation||!['operator','department_head','admin','redemption','logistic','chief_logistic'].includes(employee.role))return null;

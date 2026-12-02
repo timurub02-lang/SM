@@ -1,13 +1,14 @@
 // The audio engine stays on the isolated phone origin. Older open CRM tabs use v1.
-const native=location.hash==='#crm-phone';
-const channel=native?'sm-sk-phone-v2':'sm-sk-phone-v1';
+const crmResults=location.hash==='#crm-card';
+const native=crmResults||location.hash==='#crm-phone';
+const channel=crmResults?'sm-sk-phone-v3':native?'sm-sk-phone-v2':'sm-sk-phone-v1';
 const crmSites=['https://crm.smanalytics.ru','https://smcrm.ru'];
 const loopback=host=>host==='localhost'||host==='127.0.0.1';
 let crmOrigin='',operatorId='',phone,ready=false,used=false,ownCall,attempt='',answered=false,ended=false;
 let authenticating=false,saving=false,saved=false;
 const send=(type,fields={})=>parent.postMessage({channel,type,...fields},crmOrigin);
 const sameUser=()=>String(phone?.getCurrentUser()?.id)===operatorId;
-function supportsControls(){return !native||['hangupActiveCall','setResult','isResultFormOpened'].every(name=>typeof phone?.[name]==='function');}
+function supportsControls(){return !native||typeof phone?.hangupActiveCall==='function'&&(crmResults||['setResult','isResultFormOpened'].every(name=>typeof phone?.[name]==='function'));}
 function canDial(){
   if(!ready||!supportsControls()||!sameUser()||phone.phoneModel.get('hide_phone_numbers')!==true)return false;
   if(!['registered','ready'].includes(phone.phoneModel.get('status')))return false;
@@ -29,7 +30,7 @@ function reportState(){
 function finish(event){
   if(ended||!attempt)return;
   ended=true;send('event',{attempt,event});
-  if(native&&ownCall&&['ended','answered-end'].includes(event))publishOptions();
+  if(native&&!crmResults&&ownCall&&['ended','answered-end'].includes(event))publishOptions();
 }
 function handleCall(name,call){
   if(call!==ownCall||!attempt||ended)return;
@@ -40,12 +41,12 @@ function begin(){
   window.Tube=window.Tube||{};
   window.Tube.ready=()=>{
     try{
-      phone=new window.Tube.Widgets.Phone({el:'#widget',canClose:false,waitActiveCall:true,waitCallResult:native,disallowNormalStateOnActiveCall:true});
+      phone=new window.Tube.Widgets.Phone({el:'#widget',canClose:false,waitActiveCall:true,waitCallResult:native&&!crmResults,disallowNormalStateOnActiveCall:true});
       phone.on('ready',()=>{authenticating=false;ready=true;reportState();});
       phone.on('authorized',()=>{authenticating=false;reportState();});
       phone.on('unauthorized',()=>{
         const rejected=authenticating;authenticating=false;ready=false;
-        reportState();if(rejected)send('notice',{message:'Скорозвон отклонил вход. Проверьте почту и личный API-ключ.'});
+        reportState();if(rejected)send('notice',{loginRejected:true,message:'Скорозвон отклонил вход. Проверьте почту и личный API-ключ.'});
         if(attempt)finish('unknown');
       });
       phone.phoneModel.on('change:hide_phone_numbers',reportState);
@@ -118,6 +119,6 @@ window.addEventListener('message',e=>{
       send('notice',{message:'Пока не удалось завершить этот вызов. Повторите ещё раз.'});
     }
   }
-  if(msg.type==='options'&&ended&&!saved)publishOptions();
-  if(msg.type==='save'&&ended)saveResult(msg);
+  if(!crmResults&&msg.type==='options'&&ended&&!saved)publishOptions();
+  if(!crmResults&&msg.type==='save'&&ended)saveResult(msg);
 });
