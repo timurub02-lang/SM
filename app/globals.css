@@ -15,6 +15,13 @@
 .client-detail-dialog.masked-call-history-dialog{width:calc(100% - 32px);max-width:max(820px,81%)!important}
 .masked-call-history-dialog .search{width:100%;max-width:32rem}
 .masked-call-history-dialog .search input{width:100%;min-width:0;max-width:none}
+.masked-hour-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(46px,1fr);overflow-x:auto;min-width:0;flex:none;padding:3px 0;scrollbar-width:thin;font-variant-numeric:tabular-nums}
+.masked-hour-strip>div{padding:3px 1px;text-align:center;border-inline-end:1px solid var(--border);font-size:12px;line-height:16px;white-space:nowrap}
+.masked-hour-strip span,.masked-hour-strip b{display:block}
+.masked-hour-strip span{color:var(--muted-foreground);font-size:11px}
+.masked-hour-strip [aria-current=time]{border-radius:5px;background:var(--accent)}
+.top-right button.secondary.masked-call-alert{background:#b42318;color:#fff;border-color:#9d1a12}
+
 .client-detail-dialog [data-slot=dialog-header]{padding:26px 30px 22px;border-bottom:1px solid var(--border);background:#f8fbfa;text-align:left;flex-shrink:0}
 .client-detail-dialog [data-slot=dialog-title]{font-size:23px;letter-spacing:-.5px;padding-right:25px}
 .client-detail-dialog [data-slot=dialog-description]{font-size:14px;color:#85958d}

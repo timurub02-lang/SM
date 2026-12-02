@@ -19,7 +19,9 @@ try {
   const at=i===7?'2026-12-01T20:59:59.999Z':'2026-12-01T21:00:00.000Z';
   await d.prepare("INSERT INTO replacement_calls(id,assignment_id,order_id,caller_number,destination,direction,claimed_at,bill_seconds,recording) VALUES(?,'a','a','1','2',?,?,?,?)").bind(String(i),i===8?'to_courier':'to_client',at,seconds,Number(seconds>0)).run();
  }
- assert.deepEqual({...await maskedCallHistory(d,now)},{total:7,long:3});
+ const summary=await maskedCallHistory(d,now);
+ assert.equal(summary.total,7);assert.equal(summary.long,3);assert.equal(summary.hours.length,24);
+ assert.deepEqual(summary.hours[0],{total:7,long:3});assert.equal(summary.alert,false);
  for(const [range,length] of [['all',7],['short',2],['medium',3],['long',1]]){
   const page=await maskedCallHistory(d,now,{range,query:'',offset:0});
   assert.equal(page.rows.length,length);assert.deepEqual(page.counts,{all:7,short:2,medium:3,long:1});
@@ -36,4 +38,22 @@ try {
  const missing=await maskedCallHistory(d,now,{range:'all',query:'missing',offset:0});
  assert.deepEqual(missing.counts,{all:0,short:0,medium:0,long:0});
  assert.equal(history.rows.length,8);assert.ok(history.rows.every(c=>c.number==='0'));assert.equal(history.rows.filter(c=>c.recording).length,7);
+ // Moscow midnight must not clear a warning. Empty hours do not raise one.
+ await d.prepare('DELETE FROM replacement_calls').run();
+ const add=(id,at,seconds)=>d.prepare("INSERT INTO replacement_calls(id,assignment_id,order_id,caller_number,destination,direction,claimed_at,bill_seconds) VALUES(?,'a','a','1','2','to_client',?,?)").bind(id,at,seconds).run();
+ const at=time=>maskedCallHistory(d,Date.parse(time));
+ await add('first','2026-12-02T16:05:00.000Z',0);
+ await add('gap','2026-12-02T18:05:00.000Z',60);
+ assert.equal((await at('2026-12-02T19:00:00Z')).alert,false);
+ await add('adjacent','2026-12-02T19:05:00.000Z',12);
+ assert.equal((await at('2026-12-02T19:59:59Z')).alert,false);
+ assert.equal((await at('2026-12-02T20:00:00Z')).alert,true);
+ const midnight=await at('2026-12-02T21:00:00Z');
+ assert.equal(midnight.alert,true);assert.equal(midnight.total,0);assert.equal(midnight.currentHour,0);
+ await add('recovery','2026-12-03T04:04:00.000Z',61);
+ const recovered=await at('2026-12-03T04:08:00Z');
+ assert.equal(recovered.alert,false);assert.deepEqual(recovered.hours[7],{total:1,long:1});
+ await add('short','2026-12-03T05:05:00.000Z',0);
+ await add('next','2026-12-03T06:05:00.000Z',60);
+ assert.equal((await at('2026-12-03T07:00:00Z')).alert,true);
 } finally {d.close();}
