@@ -1,3 +1,4 @@
+import {hideClientPhone,type Client} from '@/lib/crm';
 import {maskedCallHistory,callRanges,type CallRange} from '@/lib/masked-call-history';
 import {journalAuthor} from '@/lib/journal-author';
 import {cdekToken} from '@/lib/cdek';
@@ -17,6 +18,19 @@ export const dynamic='force-dynamic';
 async function actor(){const e=(await getChatGPTUser())?.employee;if(!e)throw Error('Требуется вход');return e;}
 export const GET=authenticated(async req=>{try{
  const e=await actor(),d=db(),q=new URL(req.url).searchParams;
+ if(q.has('clientForOrder')){
+  const row=await d.prepare(`SELECT r.data entry,c.data client,json_extract(o.data,'$.manager') manager,
+   json_extract(manager.data,'$.department') department,json_extract(owner.data,'$.name') ownerName
+   FROM redemption_entries r JOIN orders o ON o.id=r.order_id JOIN clients c ON c.id=o.client_id
+   LEFT JOIN employees manager ON manager.id=json_extract(o.data,'$.manager')
+   LEFT JOIN employees owner ON owner.id=json_extract(c.data,'$.owner')
+   WHERE r.order_id=?`).bind(q.get('clientForOrder')).first<{entry:string;client:string;manager:string;department:string;ownerName:string|null}>();
+  if(!row||!canSeeRedemption(e,{...JSON.parse(row.entry),manager:row.manager,department:row.department},redemptionHeadScope().headsAll))
+   return Response.json({error:'Карточка клиента недоступна'},{status:404});
+  const c=JSON.parse(row.client) as Client;
+  return Response.json({name:c.name,city:c.city,address:c.address,owner:row.ownerName,biography:c.biography,
+   ...(!hideClientPhone(e.role)?{phone:c.phone}:{})},{headers:{'Cache-Control':'no-store'}});
+ }
  if(q.has('masked')){
   if(!['admin','redemption'].includes(e.role))return Response.json({error:'Недостаточно прав'},{status:403});
   const range=q.get('range')||'all',offset=Number(q.get('offset')||0),query=(q.get('query')||'').trim();

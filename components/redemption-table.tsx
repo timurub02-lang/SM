@@ -5,6 +5,8 @@ import {useEffect,useState,useRef} from 'react';
 import {flushSync} from 'react-dom';
 import {RedemptionArchiveDays,useRedemptionArchiveDays} from './redemption-archive-days';
 import {ReturnCountdown} from './return-countdown';
+import {RedemptionClientView} from './redemption-client-view';
+import {OrderSms} from './mainsms';
 import {CallHistory} from './call-history';
 import {CallButton} from './browser-phone';
 import {SkClientLink} from './sk-client-link';
@@ -107,6 +109,7 @@ export function RedemptionTable({employee,settings,setSettings,operatorQueue=fal
  const actionDay=archive||data.day;
  const rows=peopleSort?matchedRows.sort((a:any,b:any)=>compareRedemptionPeople(a,b,peopleSort.column,peopleSort.ascending,tab,actionDay)):matchedRows;
  const editLocked=cardReadOnly||operatorReturnScheduled(edit||{})||tab==='archive'||nightLocked||['returned','delivered'].includes(edit?.result)||edit?.result==='to_return'&&!awaitingOperator(edit);
+ const canOpenSms=!!edit&&!cardReadOnly&&tab!=='archive'&&!nightLocked&&(canListen||employee.role==='operator'&&edit.manager===employee.id||employee.role==='department_head'&&!!employee.department&&edit.department===employee.department);
  const eligible=edit?allowedResults(action,edit,employee.role,data.day):[];
  function begin(r:any,readOnly=false,day=data?.day||dayOf()){setCardTab('order');setCardReadOnly(readOnly);setActionComment('');setReturnWaybill('');setResponsibilityConfirmed(false);setEdit(r);const a=r.result==='to_return'?'refusal':allowedResults(r.action,r,employee.role,day).length?r.action:Object.keys(actions).find(a=>allowedResults(a,r,employee.role,day).length)||'';setAction(a);setResponsibilityConfirmed(false);setResult(a==='nd'?'none':['courier','client_delivered'].includes(a)?a:['date','work'].includes(a)?'date':'');setDate('');}
  const tabs=[{id:'work',label:`Основная таблица · ${data.workCount||0}`}];
@@ -170,15 +173,16 @@ export function RedemptionTable({employee,settings,setSettings,operatorQueue=fal
   </>}<Dialog open={!!edit} onOpenChange={v=>{if(!v)closeEdit();}}><DialogContent className="redemption-edit-dialog redemption-order-dialog"><DialogHeader><DialogTitle>Заказ {edit?.order_id}</DialogTitle><p className="redemption-edit-subtitle">{edit?.order_id} · {edit?.clientName}</p>{edit&&awaitingOperator(edit)&&<ReturnCountdown deadline={edit.operatorReturn.deadline} startsAt={edit.operatorReturn.startsAt}/>}</DialogHeader>
    <div className="redemption-card-toolbar"><div className="tabs-line incoming-tabs"><button type="button" data-state={cardTab==='order'?'active':'inactive'} onClick={()=>setCardTab('order')}>Заказ и действия</button><button type="button" data-state={cardTab==='history'?'active':'inactive'} onClick={()=>setCardTab('history')}>История</button>
     {canListen&&<button type="button" data-state={cardTab==='calls'?'active':'inactive'} aria-pressed={cardTab==='calls'} onClick={()=>setCardTab('calls')}>Записи разговоров</button>}
+    {canOpenSms&&<button type="button" data-state={cardTab==='sms'?'active':'inactive'} aria-pressed={cardTab==='sms'} onClick={()=>setCardTab('sms')}>SMS</button>}
    </div>{edit&&(
     <div className="order-header-actions">
      <SkClientLink key={edit.order_id} orderId={edit.order_id} actorId={employee.id}/>
      <CallButton timeZone={edit.timeZone} client={{address:edit.deliveryAddress}} target={{mode:'order',orderId:edit.order_id}} disabled={busy}/>
     </div>
    )}</div>
-   {cardTab==='calls'&&canListen&&edit?<CallHistory key={edit.order_id} orderId={edit.order_id} readOnly/>:cardTab==='order'?<>
+   {cardTab==='sms'&&canOpenSms?<OrderSms key={edit.order_id} actorId={employee.id} orderId={edit.order_id} testOnly={edit.testOnly}/>:cardTab==='calls'&&canListen&&edit?<CallHistory key={edit.order_id} orderId={edit.order_id} readOnly/>:cardTab==='order'?<>
    <section className="redemption-order-summary" aria-label="Сведения о заказе">
-    <div className="redemption-order-client"><span>Клиент</span><strong>{edit?.clientName}</strong></div>
+    <div className="redemption-order-client"><span>Клиент</span>{edit&&<RedemptionClientView key={edit.order_id} name={edit.clientName} orderId={edit.order_id}/>}</div>
     <dl className="redemption-order-meta"><div><dt>Дата оформления</dt><dd>{edit?.orderCreatedAt?new Date(edit.orderCreatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'})+' МСК':'—'}</dd></div><div><dt>Кто оформил</dt><dd>{edit?.orderCreatedBy||'Не указан'}</dd></div><div><dt>Трек СДЭК</dt><dd>{edit?.track?.trim()?<a draggable={false} className="link redemption-track-link" href={cdekTrackingUrl(edit.track)} target="_blank" rel="noopener noreferrer" title="Отследить на сайте СДЭК" aria-label={`Отследить посылку СДЭК ${edit.track}, новая вкладка`}>{edit.track} ↗</a>:'Не указан'}</dd></div><div style={{gridColumn:'1 / -1'}}><dt>{edit?.delivery==='cdek_pickup'?'Адрес ПВЗ':'Адрес доставки'}</dt><dd>{edit?.deliveryAddress||'Не указан'}{edit?.delivery==='cdek_pickup'&&edit?.deliveryPoint&&<small> · {edit.deliveryPoint}</small>}</dd></div>{employee.role==='redemption'&&<div><dt>Телефон клиента</dt><dd>{edit?.clientPhone||'Не указан'}</dd></div>}</dl>
     <div className="redemption-order-items"><h3>Товары</h3>{edit?.items?.length?edit.items.map((item:any,i:number)=><div className="redemption-order-item" key={i}><span>{item.name}<small>{item.quantity} шт. × {item.price.toLocaleString('ru-RU')} ₽</small></span><b>{(item.quantity*item.price).toLocaleString('ru-RU')} ₽</b></div>):<p className="muted">Товары не указаны</p>}</div>
     <div className="redemption-order-total"><span>Итого</span><strong>{(edit?.total||0).toLocaleString('ru-RU')} ₽</strong></div>
