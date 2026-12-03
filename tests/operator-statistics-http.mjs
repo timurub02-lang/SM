@@ -58,6 +58,9 @@ try{
  const confirmedResponse=await call(path,cookies.head);assert.equal(confirmedResponse.status,200);
  const confirmedRow=JSON.parse(confirmedResponse.text).rows.find(r=>r.id==='other');assert.equal(confirmedRow.confirmed,1);assert.equal(confirmedRow.confirmedAmount,12345);
  for(const secret of ['PRIVATE-ORDER','PRIVATE ITEM','private-client','orderLists'])assert.ok(!confirmedResponse.text.includes(secret));
+ db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify({...order,confirmedAt:'yes',status:'refused',cancelledAt:'2026-11-13T10:00:00Z'}),order.id);
+ const cancelledRow=JSON.parse((await call(path,cookies.head)).text).rows.find(r=>r.id==='other');
+ assert.equal(cancelledRow.cancelled,1);assert.equal(cancelledRow.confirmed,0);assert.equal(cancelledRow.confirmedAmount,0);assert.equal(cancelledRow.awaitingShipment,0);assert.equal(cancelledRow.amount,12345);
  db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify(order),order.id);
  assert.equal((await call(path+'&actorId=admin',cookies.head)).status,403);
  assert.equal((await call('/api/operator-statistics?from=bad',cookies.head)).status,400);

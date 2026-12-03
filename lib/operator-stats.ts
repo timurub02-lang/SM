@@ -21,9 +21,9 @@ export function operatorStats(state:Pick<State,'employees'|'orders'>,actor:Emplo
   const buyoutMoscow=redeemed.filter(o=>o.delivery==='moscow_courier').length;
   const created=cohort.filter(o=>o.manager===employee.id);
   // First-occurrence dates keep completed stages counted after the order moves on.
-  const confirmed=created.filter(o=>!!o.confirmedAt);
   const sent=created.filter(o=>!!orderShipmentAt(o)||!!o.cdekAcceptedAt||['shipping','pickup','redeemed','returned'].includes(o.status));
   const cancelled=created.filter(o=>(!!o.cancelledAt||o.status==='refused')&&!(o.delivery==='moscow_courier'&&o.status==='returned'&&!!o.warehouseReturnedAt));
+  const confirmed=created.filter(o=>!!o.confirmedAt&&(!cancelled.includes(o)||sent.includes(o)));
   const awaitingShipment=confirmed.filter(o=>!sent.includes(o)&&!cancelled.includes(o));
   const inWork=created.filter(o=>!confirmed.includes(o)&&!cancelled.includes(o));
   const amount=created.reduce((sum,o)=>sum+Math.round(total(o)*100),0)/100;

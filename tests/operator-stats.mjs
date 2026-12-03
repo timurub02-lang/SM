@@ -143,3 +143,20 @@ assert.equal(operatorStatsSummary(confirmedMoneyState,{role:'department_head',de
 assert.equal(operatorStats(confirmedMoneyState,employees[0],'2026-11-20','2026-11-20')[0].confirmedAmount,0);
 assert.equal(buyoutStatsByDay(buyouts)[0].confirmedAmount,0);
 console.log('Confirmed amount: exact cohort, cents, total, sorting, scope, deduplication and exclusions passed');
+
+const cancellationCohort={employees,orders:[
+ order('cancelled-after-confirmation',100,{confirmedAt:'yes',cancelledAt:'yes',status:'refused'}),
+ order('cancelled-without-date',200,{confirmedAt:'yes',status:'refused'}),
+ order('waiting',300,{confirmedAt:'yes',status:'packing'}),
+ order('sent-then-cancelled',400,{confirmedAt:'yes',cancelledAt:'yes',status:'refused',shippedAt:'yes'}),
+ order('sent-returned',500,{confirmedAt:'yes',status:'returned',shippedAt:'yes'}),
+ order('unconfirmed',600)
+]};
+const cancellationRow=operatorStats(cancellationCohort,employees[0],'2026-11-11','2026-11-11')[0];
+assert.deepEqual(cancellationRow.orderLists.confirmed.map(o=>o.id),['waiting','sent-then-cancelled','sent-returned']);
+assert.equal(cancellationRow.confirmedAmount,1200);assert.equal(cancellationRow.confirmed,3);
+assert.equal(cancellationRow.sent,2);assert.equal(cancellationRow.awaitingShipment,1);assert.equal(cancellationRow.cancelled,3);
+assert.equal(cancellationRow.created,6);assert.equal(cancellationRow.amount,2100);
+const cancellationSummary=operatorStatsSummary(cancellationCohort,{role:'department_head',department:'1'},'2026-11-11','2026-11-11')[0];
+assert.equal(cancellationSummary.confirmed,3);assert.equal(cancellationSummary.confirmedAmount,1200);
+console.log('Cancelled before shipment excluded from confirmation count/amount; waiting, physical shipments, returns and scoped summary preserved');
