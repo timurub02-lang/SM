@@ -3,7 +3,8 @@ import type {ActivityDb} from './activity-store.ts';
 export type MaskedCall={id:string;order_id:string;number:string;caller_number:string;claimed_at:string;bill_seconds:number|null;recording:number};
 export const callRanges={all:'Все звонки',short:'1–59 сек',medium:'60–119 сек',long:'120 сек и более'} as const;
 export type CallRange=keyof typeof callRanges;
-export type MaskedCallPage={rows:MaskedCall[];more:boolean;counts:Record<CallRange,number>};
+export type MaskedCallPage={rows:MaskedCall[];more:boolean;counts:Record<CallRange,number>;hourCounts?:{total:number;long:number}};
+const overMinute="c.bill_seconds>60";
 const secondsWhere:Record<CallRange,string>={
  all:'1',short:'c.bill_seconds BETWEEN 1 AND 59',medium:'c.bill_seconds BETWEEN 60 AND 119',long:'c.bill_seconds>=120'
 };
@@ -32,25 +33,26 @@ async function maskedCallSummary(d:ActivityDb,start:number,now:number):Promise<M
  }
  return {total,long,alert,currentHour,hours};
 }
-export async function maskedCallHistory(d:ActivityDb,now:number,details?:{query:string;range:CallRange;offset:number}){
+export async function maskedCallHistory(d:ActivityDb,now:number,details?:{query:string;range:CallRange;offset:number;hour?:number;longOnly?:boolean}){
  const day=new Date(now+3*3600000).toISOString().slice(0,10);
  const start=Date.parse(day+'T00:00:00+03:00');
- const dayBounds=[new Date(start).toISOString(),new Date(start+86400000).toISOString()];
  const today="c.direction='to_client' AND c.claimed_at>=? AND c.claimed_at<?";
  if(!details)return maskedCallSummary(d,start,now);
- const {query,range,offset}=details;
+ const {query,range,offset,hour,longOnly}=details;
+ const from=start+(hour??0)*hourMs;
+ const bounds=[new Date(from).toISOString(),new Date(from+(hour===undefined?24:1)*hourMs).toISOString()];
  const scope=query?"c.direction='to_client' AND instr(upper(c.order_id),upper(?))>0":today;
  const {results}=await d.prepare(`WITH scoped AS NOT MATERIALIZED (SELECT * FROM replacement_calls c WHERE ${scope}),
-  counts AS (SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE ${secondsWhere.short}) AS short,
+  counts AS (SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE ${overMinute}) AS over_minute, COUNT(*) FILTER (WHERE ${secondsWhere.short}) AS short,
    COUNT(*) FILTER (WHERE ${secondsWhere.medium}) AS medium, COUNT(*) FILTER (WHERE ${secondsWhere.long}) AS long FROM scoped c),
   page AS (SELECT c.id,c.order_id,a.number,c.caller_number,c.claimed_at,c.bill_seconds,c.recording
    FROM scoped c LEFT JOIN replacement_assignments a ON a.id=c.assignment_id
-   WHERE ${secondsWhere[range]} ORDER BY c.claimed_at DESC,c.id DESC LIMIT 31 OFFSET ?)
+   WHERE ${longOnly?overMinute:secondsWhere[range]} ORDER BY c.claimed_at DESC,c.id DESC LIMIT 31 OFFSET ?)
   SELECT counts.*,page.* FROM counts LEFT JOIN page ON 1 ORDER BY page.claimed_at DESC,page.id DESC`)
-  .bind(...(query?[query]:dayBounds),offset).all();
+  .bind(...(query?[query]:bounds),offset).all();
  // The aggregate also supplies the counts when the selected page has no calls.
  const {total,short,medium,long}=results[0];
  const rows=results.filter((row:MaskedCall)=>row.id).slice(0,30).map(({id,order_id,number,caller_number,claimed_at,bill_seconds,recording}:MaskedCall)=>
   ({id,order_id,number,caller_number,claimed_at,bill_seconds,recording}));
- return {rows,more:results.length>30,counts:{all:total,short,medium,long}} satisfies MaskedCallPage;
+ return {rows,more:results.length>30,counts:{all:total,short,medium,long},...(hour===undefined?{}:{hourCounts:{total,long:results[0].over_minute}})} satisfies MaskedCallPage;
 }

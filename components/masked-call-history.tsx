@@ -20,6 +20,11 @@ export function MaskedCallHistory(){
  const [open,setOpen]=useState(false),[counts,setCounts]=useState<MaskedCallSummary|null>(null);
  const [input,setInput]=useState(''),[query,setQuery]=useState(''),[range,setRange]=useState<CallRange>('all'),[offset,setOffset]=useState(0);
  const [page,setPage]=useState<MaskedCallPage|null>(null),[error,setError]=useState(false);
+ const [selection,setSelection]=useState<{hour:number;longOnly:boolean}|null>(null);
+ const selectedSummary=selection?counts?.hours?.[selection.hour]:undefined;
+ function selectHour(hour:number,longOnly:boolean){
+  setInput('');setQuery('');setRange('all');setOffset(0);setSelection({hour,longOnly});
+ }
  const [refresh,setRefresh]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
@@ -36,11 +41,18 @@ export function MaskedCallHistory(){
   if(!open)return;
   const controller=new AbortController();
   setPage(null);setError(false);
-  readCalls<MaskedCallPage>(new URLSearchParams({masked:'list',query,range,offset:String(offset)}),controller.signal)
+  const params=new URLSearchParams({masked:'list',query,range,offset:String(offset)});
+  if(selection){
+   params.set('hour',String(selection.hour));
+   if(selection.longOnly)params.set('longOnly','1');
+  }
+  readCalls<MaskedCallPage>(params,controller.signal)
    .then(result=>{if(!controller.signal.aborted)setPage(result);})
    .catch(()=>{if(!controller.signal.aborted)setError(true);});
   return ()=>controller.abort();
- },[open,query,range,offset,refresh]);
+ },[open,query,range,offset,refresh,selection,selectedSummary?.total,selectedSummary?.long]);
+ const hourCounts=page?.hourCounts??selectedSummary;
+ const selectedLabel=selection?.longOnly?'Дольше минуты':callRanges[range];
  const warning='Проверьте подмену: два часа подряд были вызовы без разговоров дольше минуты.';
  return <><button className={counts?.alert?'secondary masked-call-alert':'secondary'} title={counts?.alert?warning:'За сегодня по Москве. Все звонки к клиентам / разговоры дольше 60 секунд'} onClick={()=>setOpen(true)}>
   {counts?.alert&&<span aria-label={warning}>⚠</span>} Подмена {counts?`${counts.total} / ${counts.long}`:'— / —'}
@@ -48,16 +60,22 @@ export function MaskedCallHistory(){
   <DialogTitle>Подмена</DialogTitle><DialogDescription>Сегодня по Москве. По часам показаны все вызовы к клиентам / разговоры дольше минуты после ответа.</DialogDescription>
  </DialogHeader><div className="sheet-body stack">
   <div className="masked-call-toolbar"><div className="masked-call-filters">
-  <label className="masked-order-search"><span>Номер заказа</span><span className="search"><Search size={17} aria-hidden="true"/><input type="search" value={input} maxLength={120} placeholder="Поиск по заказу за всё время" onChange={e=>setInput(e.target.value)}/></span></label>
-  <div className="row" style={{display:'flex',flexWrap:'wrap',gap:6}}>{(Object.keys(callRanges) as CallRange[]).map(key=><button key={key} className={key===range?'primary':'secondary'} aria-pressed={key===range} onClick={()=>{setRange(key);setOffset(0);}}>{callRanges[key]} · {page?.counts?.[key]??'—'}</button>)}</div>
+  <label className="masked-order-search"><span>Номер заказа</span><span className="search"><Search size={17} aria-hidden="true"/><input type="search" value={input} maxLength={120} placeholder="Поиск по заказу за всё время" onChange={e=>{setSelection(null);setInput(e.target.value);}}/></span></label>
+  <div className="row" style={{display:'flex',flexWrap:'wrap',gap:6}}>{(Object.keys(callRanges) as CallRange[]).map(key=><button key={key} className={!selection?.longOnly&&key===range?'primary':'secondary'} aria-pressed={!selection?.longOnly&&key===range} onClick={()=>{if(selection?.longOnly)setSelection({...selection,longOnly:false});setRange(key);setOffset(0);}}>{callRanges[key]} · {page?.counts?.[key]??'—'}</button>)}</div>
   </div>
-  {counts?.hours?<div className="masked-hour-strip" role="group" aria-label="Звонки по часам за сегодня, МСК" tabIndex={0}>
+  {counts?.hours?<div className="masked-hour-strip" role="group" aria-label="Звонки по часам за сегодня, МСК">
    {counts.hours.map((hour,i)=><div key={i} aria-current={i===counts.currentHour?'time':undefined}>
-    <span>{String(i).padStart(2,'0')}:00</span><b>{i>counts.currentHour?'—':hour.total+' / '+hour.long}</b>
+    <span>{String(i).padStart(2,'0')}:00</span><b>{i>counts.currentHour?'—':<>
+     <button type="button" aria-label={i+':00 МСК, все звонки: '+hour.total} aria-pressed={selection?.hour===i&&!selection.longOnly} onClick={()=>selectHour(i,false)}>{hour.total}</button>
+     {' / '}
+     <button type="button" aria-label={i+':00 МСК, дольше минуты: '+hour.long} aria-pressed={selection?.hour===i&&selection.longOnly} onClick={()=>selectHour(i,true)}>{hour.long}</button>
+    </>}</b>
    </div>)}
   </div>:<small role="status">{counts?'Загрузка почасовой сводки…':'Почасовая сводка пока недоступна'}</small>}
   </div>
-  <strong>{query?'За всё время · '+query:'Сегодня, МСК'}</strong>
+  <div className="masked-call-scope"><strong aria-live="polite">{selection
+   ? `${String(selection.hour).padStart(2,'0')}:00 МСК · ${hourCounts?.total??'—'} / ${hourCounts?.long??'—'} · ${selectedLabel} — ${(selection.longOnly?hourCounts?.long:page?.counts?.[range])??'—'}`
+   : query?'За всё время · '+query:'Сегодня, МСК'}</strong>{selection&&<button className="secondary" onClick={()=>{setSelection(null);setRange('all');setOffset(0);}}>За весь день</button>}</div>
   {error?<p role="alert">Не удалось загрузить звонки. <button className="secondary" onClick={()=>setRefresh(v=>v+1)}>Повторить</button></p>:!page?<p role="status">Загрузка…</p>:page.rows.length===0?<p>Звонков по выбранным условиям нет.</p>:<div className="masked-calls-list">{page.rows.map(call=><article key={call.id} className="masked-call-row">
    <strong>{call.order_id}</strong>
    <time dateTime={call.claimed_at}>{stamp(call.claimed_at,'Europe/Moscow')} МСК</time>

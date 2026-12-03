@@ -56,4 +56,15 @@ try {
  await add('short','2026-12-03T05:05:00.000Z',0);
  await add('next','2026-12-03T06:05:00.000Z',60);
  assert.equal((await at('2026-12-03T07:00:00Z')).alert,true);
+ const reportTime=Date.parse('2026-12-03T12:00:00Z');
+ for(let i=0;i<17;i++)await add('hour-'+i,'2026-12-03T10:00:00.000Z',i<8?61:60);
+ await add('next-hour','2026-12-03T11:00:00.000Z',61);
+ for(const longOnly of [false,true]){
+  const page=await maskedCallHistory(d,reportTime,{hour:13,longOnly,query:'',range:'all',offset:0});
+  assert.deepEqual(page.hourCounts,{total:17,long:8});
+  assert.equal(page.rows.length,longOnly?8:17);
+  assert.ok(page.rows.every(call=>call.id.startsWith('hour-')&&(!longOnly||call.bill_seconds>60)));
+ }
+ const emptyHour=await maskedCallHistory(d,reportTime,{hour:0,query:'',range:'all',offset:0});
+ assert.equal(emptyHour.rows.length,0);assert.deepEqual(emptyHour.hourCounts,{total:0,long:0});
 } finally {d.close();}

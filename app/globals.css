@@ -27,6 +27,9 @@
 .masked-hour-strip>div{padding:3px 1px;text-align:center;border-inline-end:1px solid var(--border);font-size:12px;line-height:16px;white-space:nowrap}
 .masked-hour-strip span,.masked-hour-strip b{display:block}
 .masked-hour-strip span{color:var(--muted-foreground);font-size:11px}
+.masked-hour-strip button{font:inherit;color:inherit;background:transparent;border:0;border-radius:3px;padding:0 3px;cursor:pointer}
+.masked-hour-strip button:hover,.masked-hour-strip button[aria-pressed=true]{background:#3978e8;color:white}
+.masked-call-scope{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .masked-hour-strip [aria-current=time]{border-radius:5px;background:var(--accent)}
 .top-right button.secondary.masked-call-alert{background:#b42318;color:#fff;border-color:#9d1a12}
 
