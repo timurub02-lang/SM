@@ -363,6 +363,8 @@ button.waybill-received {background:#e4e7ec;color:#687385;border:1px solid #d2d7
 @media(prefers-reduced-motion:reduce){.integration-tile{transition:none}.integration-tile:hover{transform:none}}
 
 
+.activity-journal-dialog { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.activity-journal-dialog .field select { width: 100%; min-width: 0; max-width: 100%; }
 .journal-timeline { padding: 6px 8px 0; }
 .journal-entry { position: relative; display: block; width: calc(100% - 6px); margin-left: 6px; padding: 0 12px 26px 26px; border: 0; border-left: 1px solid #8bb9f447; border-radius: 0; background: transparent; box-shadow: none; text-align: left; color: #506582; cursor: pointer; }
 .journal-entry::before { content: ''; position: absolute; left: -6px; top: 5px; width: 11px; height: 11px; border-radius: 50%; background: #8bb9ef; }
