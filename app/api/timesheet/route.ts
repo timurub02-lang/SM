@@ -1,12 +1,13 @@
 import {authenticated} from '@/lib/api-auth';
 import {db} from '@/lib/db';
 import type {Employee} from '@/lib/crm';
+import {timesheetActivity} from '@/lib/timesheet-activity';
 import {timesheetStaff,timesheetDays,parseTimesheet,type TimesheetRow} from '@/lib/timesheet';
 export const dynamic='force-dynamic';
 async function handle(req:Request){
  try{
   const d=db(),q=new URL(req.url).searchParams,period=q.get('period')||'';
-  timesheetDays(period);
+  const days=timesheetDays(period);
   const employees=(await d.prepare('SELECT data FROM employees').all<{data:string}>()).results.map(r=>JSON.parse(r.data) as Employee);
   const actor=employees.find(e=>e.id===q.get('actorId'));
   if(!actor||!['admin','department_head'].includes(actor.role))return Response.json({error:'Табель недоступен'},{status:403});
@@ -23,7 +24,8 @@ async function handle(req:Request){
   }
   const rows=(await d.prepare('SELECT id,data FROM settings WHERE id LIKE ?').bind(prefix+'%').all<{id:string;data:string}>()).results;
   const ids=new Set(allowed.map(e=>e.id));
-  return Response.json({rows:Object.fromEntries(rows.filter(r=>ids.has(r.id.slice(prefix.length))).map(r=>[r.id.slice(prefix.length),JSON.parse(r.data)])),employees:allowed.map(e=>({id:e.id,name:e.name,login:e.login,department:e.department}))});
+  const worked=await timesheetActivity(d,[...ids],days[0],days[days.length-1]);
+  return Response.json({worked,rows:Object.fromEntries(rows.filter(r=>ids.has(r.id.slice(prefix.length))).map(r=>[r.id.slice(prefix.length),JSON.parse(r.data)])),employees:allowed.map(e=>({id:e.id,name:e.name,login:e.login,department:e.department}))});
  }catch(e){return Response.json({error:e instanceof Error&&e.message==='Дата вне выбранного периода'?e.message:'Проверьте период и часы: от 0 до 24 или ОТ.'},{status:400});}
 }
 export const GET=authenticated(handle);
