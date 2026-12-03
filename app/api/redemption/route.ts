@@ -20,9 +20,11 @@ export const GET=authenticated(async req=>{try{
  if(q.has('masked')){
   if(!['admin','redemption'].includes(e.role))return Response.json({error:'Недостаточно прав'},{status:403});
   const range=q.get('range')||'all',offset=Number(q.get('offset')||0),query=(q.get('query')||'').trim();
+  const rawHour=q.get('hour'),hour=rawHour===null?undefined:Number(rawHour),longOnly=q.get('longOnly')==='1';
+  if((rawHour!==null&&(!/^(?:[0-9]|1[0-9]|2[0-3])$/.test(rawHour)||query))||(longOnly&&(hour===undefined||range!=='all')))return Response.json({error:'Проверьте час и фильтр звонков'},{status:400});
   if(!Object.hasOwn(callRanges,range)||!Number.isSafeInteger(offset)||offset<0||query.length>120)return Response.json({error:'Проверьте параметры поиска'},{status:400});
   if(!await d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='replacement_calls'").first())await initReplacement(d);
-  return Response.json(await maskedCallHistory(d,Date.now(),q.get('masked')==='list'?{query,range:range as CallRange,offset}:undefined));
+  return Response.json(await maskedCallHistory(d,Date.now(),q.get('masked')==='list'?{query,range:range as CallRange,offset,hour,longOnly}:undefined));
  }
  if(q.get('count')==='operator')return Response.json({count:await operatorReturnCount(d,e)});
  if(q.has('archiveOrder'))return Response.json({days:await archiveOrderDays(d,e,(q.get('archiveOrder')||'').trim())});
