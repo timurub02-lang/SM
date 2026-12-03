@@ -1,3 +1,4 @@
+import {isEmil,partnerRequestHeaders,privatePartnerResponse} from './partner-privacy';
 import {incomingWorkRequestAllowed} from './incoming-work-gate';
 import {incomingWorkMessage} from './incoming-work-policy';
 import {journalIdentity} from './journal-author';
@@ -44,10 +45,12 @@ export function authenticated(handler:(req:Request)=>Promise<Response>){
    if(body)body.actorId=employee.id;
    const auditId=write&&employee.impersonation?crypto.randomUUID():null;
    if(auditId)await db().prepare('INSERT INTO auth_impersonation_audit(id,impersonation_id,admin_id,target_id,at,kind,method,path,action,entity_id) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(auditId,employee.impersonation!.id,employee.impersonation!.adminId,employee.id,Date.now(),'request',req.method,url.pathname,typeof body?.action==='string'?body.action.slice(0,100):null,typeof (body?.id||body?.orderId||body?.clientId)==='string'?String(body.id||body.orderId||body.clientId).slice(0,100):null).run();
-   const response=await journalIdentity.run(employee,()=>handler(new Request(url,{method:req.method,headers:req.headers,signal:req.signal,...(write?{body:JSON.stringify(body)}:{})})));
+   const partner=isEmil(employee);
+   const headers=partner?partnerRequestHeaders(req.headers):req.headers;
+   const response=await journalIdentity.run(employee,()=>handler(new Request(url,{method:req.method,headers,signal:req.signal,...(write?{body:JSON.stringify(body)}:{})})));
    if(auditId)await db().prepare('UPDATE auth_impersonation_audit SET status=? WHERE id=?').bind(response.status,auditId).run().catch(console.error);
    response.headers.set('Cache-Control','no-store');
-   return response;
+   return partner?await privatePartnerResponse(response):response;
   }catch(error){return Response.json({error:error instanceof BodyTooLarge?error.message:'Не удалось выполнить запрос'},{status:error instanceof BodyTooLarge?413:400});}
   finally{if(operationLease)await releaseOrderAccess(operationLease.employeeId,operationLease.token).catch(console.error);}
  };
