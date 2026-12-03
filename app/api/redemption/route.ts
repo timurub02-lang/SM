@@ -1,4 +1,6 @@
-import {hideClientPhone,type Client} from '@/lib/crm';
+import {clientHistoryEntries,clientOrderSummary} from '@/lib/client-order-history';
+import {canOpenClientCard,visibleState} from '@/lib/permissions';
+import {hideClientPhone,type Client,type Order,type Employee} from '@/lib/crm';
 import {maskedCallHistory,callRanges,type CallRange} from '@/lib/masked-call-history';
 import {journalAuthor} from '@/lib/journal-author';
 import {cdekToken} from '@/lib/cdek';
@@ -28,7 +30,15 @@ export const GET=authenticated(async req=>{try{
   if(!row||!canSeeRedemption(e,{...JSON.parse(row.entry),manager:row.manager,department:row.department},redemptionHeadScope().headsAll))
    return Response.json({error:'Карточка клиента недоступна'},{status:404});
   const c=JSON.parse(row.client) as Client;
-  return Response.json({name:c.name,city:c.city,address:c.address,owner:row.ownerName,biography:c.biography,
+  const staff=(await d.prepare('SELECT data FROM employees').all<{data:string}>()).results.map(r=>JSON.parse(r.data) as Employee);
+  const orders=(await d.prepare("SELECT data FROM orders WHERE client_id=? ORDER BY json_extract(data,'$.createdAt') DESC,id").bind(c.id).all<{data:string}>()).results.map(r=>JSON.parse(r.data) as Order);
+  const visible=visibleState({clients:[c],orders,employees:staff,events:[],settings:{retentionDays:0}},e);
+  const visibleIds=new Set(visible.orders.map(o=>o.id));
+  visibleIds.add(q.get('clientForOrder')!);
+  const aliases=new Map(staff.map(s=>[s.id,s.alias]));
+  const summaries=orders.filter(o=>visibleIds.has(o.id)).map(o=>clientOrderSummary(o,aliases.get(o.manager)));
+  const legacy=visible.clients.length&&canOpenClientCard(e,c)?clientHistoryEntries(c.legacyOrderHistory||[],orders):[];
+  return Response.json({id:c.id,version:c.version,orders:summaries,legacyOrderHistory:legacy,name:c.name,city:c.city,address:c.address,owner:row.ownerName,biography:c.biography,
    ...(!hideClientPhone(e.role)?{phone:c.phone}:{})},{headers:{'Cache-Control':'no-store'}});
  }
  if(q.has('masked')){
