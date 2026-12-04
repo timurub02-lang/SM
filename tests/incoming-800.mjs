@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {openDatabase} from '../server/sqlite.ts';
 import {receiveIncoming800,incoming800Http,initIncoming800,Incoming800Conflict} from '../lib/incoming-800.ts';
-import {readIncoming,receiveIncoming} from '../lib/incoming.ts';
+import {markIncomingMissed,readIncoming,receiveIncoming} from '../lib/incoming.ts';
 const d=openDatabase(':memory:'),at=new Date().toISOString();
 const event=(callId,phone='+79990000001')=>({v:1,node:'fixture-pbx',callId,route:'megafon',phone,calledNumber:'+78000000001',at});
 const admin={id:'admin',role:'admin'},env={CRM_INCOMING_800_ENABLED:'1',CRM_INCOMING_800_KEY:'synthetic-key-800-12345678901234567890',CRM_INCOMING_800_NODE:'fixture-pbx',CRM_INCOMING_800_ROUTES:JSON.stringify({megafon:'+78000000001'})};
@@ -69,6 +69,24 @@ try{
  await d.prepare('INSERT INTO clients(id,phone,data) VALUES(?,?,?)').bind('known','+79990000004',JSON.stringify({id:'known',owner:operator.id,linkedPhones:['+79990000005']})).run();
  const known=await receiveIncoming800(d,event('known','+79990000005'));
  assert.deepEqual({...await d.prepare('SELECT client_id,assignee_id,department_id FROM incoming_calls WHERE id=?').bind(known.requestId).first()},{client_id:'known',assignee_id:'operator',department_id:'dep'});
+ // A callback wakes the same assigned request on either line and keeps the operator's ND history.
+ const requestId=known.requestId;
+ const knownRequest=async()=>(await readIncoming(d,admin,[operator],[])).find(r=>r.id===requestId);
+ const after=minutes=>new Date(Date.parse(at)+minutes*60000).toISOString();
+ const direct={id:'direct-repeat',phone:'+79990000005',calledNumber:'+74950000000',at:after(10)};
+ await markIncomingMissed(d,requestId,operator,[operator],after(1));
+ await receiveIncoming(d,direct);
+ assert.equal((await knownRequest()).missedUntil,'');
+ const hold=await markIncomingMissed(d,requestId,operator,[operator],after(12));
+ await receiveIncoming(d,direct);
+ await receiveIncoming800(d,{...event('late',direct.phone),at:after(11)});
+ assert.equal((await knownRequest()).missedUntil,hold);
+ await receiveIncoming800(d,{...event('fresh',direct.phone),at:after(13)});
+ const ready=await knownRequest();
+ assert.equal(ready.missedUntil,'');
+ assert.equal(ready.assigneeId,operator.id);
+ assert.equal(ready.callCount,4);
+ assert.deepEqual(ready.missedHistory.map(m=>m.at),[after(12),after(1)]);
  // A write error rolls back both receipt and callback, so retry remains possible.
  await d.prepare("CREATE TRIGGER fixture_failure BEFORE INSERT ON incoming_calls WHEN NEW.phone='+79990000006' BEGIN SELECT RAISE(ABORT,'fixture'); END").run();
  assert.equal((await incoming800Http(request(event('rollback','+79990000006')),()=>d,env)).status,503);

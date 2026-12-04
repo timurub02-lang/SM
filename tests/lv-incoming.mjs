@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {openDatabase} from '../server/sqlite.ts';
 import {syncLvIncoming} from '../lib/lv-incoming-sync.ts';
 const d=openDatabase(':memory:');
-for(const sql of ["CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)","CREATE TABLE employees(id TEXT PRIMARY KEY,data TEXT)","CREATE TABLE clients(id TEXT PRIMARY KEY,data TEXT)","CREATE TABLE client_phone_index(client_id TEXT,phone TEXT)","CREATE TABLE incoming_calls(id TEXT PRIMARY KEY,client_id TEXT,assignee_id TEXT,department_id TEXT,at TEXT,phone TEXT,called_number TEXT,shared_queue INTEGER,call_count INTEGER,last_at TEXT,closed_at TEXT)"])await d.prepare(sql).run();
+for(const sql of ["CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)","CREATE TABLE employees(id TEXT PRIMARY KEY,data TEXT)","CREATE TABLE clients(id TEXT PRIMARY KEY,data TEXT)","CREATE TABLE client_phone_index(client_id TEXT,phone TEXT)","CREATE TABLE incoming_calls(id TEXT PRIMARY KEY,client_id TEXT,assignee_id TEXT,department_id TEXT,at TEXT,phone TEXT,called_number TEXT,shared_queue INTEGER,call_count INTEGER,last_at TEXT,closed_at TEXT,missed_at TEXT,missed_until TEXT)"])await d.prepare(sql).run();
 const setting=async(id,data)=>d.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').bind(id,JSON.stringify(data)).run();
 await setting('lv-warehouse',{host:'test.leadvertex.ru',token:'test'});
 assert.deepEqual(await syncLvIncoming(d,()=>{throw Error('disabled must not fetch');}),{enabled:false});

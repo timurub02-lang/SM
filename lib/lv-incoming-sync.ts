@@ -1,3 +1,4 @@
+import {repeatIncomingUpdate} from './incoming-missed-history.ts';
 import type {ActivityDb as Db} from './activity-store.ts';
 import {normalizePhone} from './crm.ts';
 import {initTollFreeIncoming,lvTollFreeDestination} from './incoming-toll-free.ts';
@@ -55,7 +56,7 @@ export async function syncLvIncoming(d:Db,request:typeof fetch=fetch,now=new Dat
     const requestId=open?.id||'LV-IN-'+id;
     await d.batch([
      d.prepare('INSERT INTO lv_incoming_imports(id,request_id,at) VALUES(?,?,?)').bind(id,requestId,now),
-     open?d.prepare('UPDATE incoming_calls SET call_count=call_count+1,last_at=MAX(at,last_at,?) WHERE id=?').bind(at,requestId):
+     open?d.prepare(`UPDATE incoming_calls SET ${repeatIncomingUpdate} WHERE id=?`).bind(at,at,requestId):
       d.prepare('INSERT INTO incoming_calls(id,client_id,assignee_id,department_id,at,phone,called_number,shared_queue,call_count,last_at) VALUES(?,?,?,?,?,?,?,?,1,?)').bind(requestId,client?.id||null,owner?.id||null,owner?.department||'',at,phone,destination,owner?0:1,at),
      mark(requestId)
     ]);
