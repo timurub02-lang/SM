@@ -9,6 +9,18 @@ export type Shipment={deliveryAddress?:string;deliveryPoint?:string;replacementA
 export function importedCdekShipment(order:Order){
  return !!order.legacyLv&&!!(order.legacyLv.track?.trim()||order.legacyLv.cdekOrderNumber?.trim()||order.cdekTrackingNumber?.trim()||order.cdekExported||order.cdekWaybillReceived||order.cdekTransferredAt||order.cdekStatus);
 }
+export async function courierRetryCityCode(address:Order['addressParts'],load:(path:string)=>Promise<unknown>){
+ const postalCode=address?.postalCode?.trim();
+ if(!postalCode||!address?.city?.trim())throw Error('Укажите индекс и населённый пункт получателя');
+ const params=new URLSearchParams({country_codes:'RU',postal_code:postalCode,size:'1000'});
+ const cities=await load('/location/cities?'+params);
+ const normalize=(name:string)=>name.trim().toLowerCase().replace(/ё/g,'е').replace(/^(?:город|г|село|с|деревня|д|поселок|пос|п)\.?\s+/,'');
+ const city=normalize(address.city);
+ const matches=Array.isArray(cities)?cities.filter(row=>typeof row?.city==='string'&&normalize(row.city)===city):[];
+ if(matches.length!==1||!Number.isSafeInteger(matches[0].code)||matches[0].code<=0)
+  throw Error('СДЭК не подтвердил населённый пункт по индексу. Уточните адрес получателя');
+ return matches[0].code as number;
+}
 export function shipmentPayload(order:Order,client:Client,products:Product[],form:ShipmentForm,senderAlias?:string){
  const recipientPhone=normalizePhone(client.phone||'');if(!recipientPhone)throw Error('Укажите корректный телефон в карточке клиента перед выгрузкой в СДЭК');
  const tariff=order.cdekTariff;if(!tariff||tariff.params.delivery!==order.delivery)throw Error('Сначала сохраните тариф доставки');
