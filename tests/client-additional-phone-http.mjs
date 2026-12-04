@@ -39,5 +39,11 @@ try{
  for(const phone of ['79990000002','89990000003']){const r=await call(cookie,{...payload(),phone});assert.notEqual(r.status,200);assert.match(r.data.error,/Номер уже указан/);}
  assert.deepEqual(before().linkedPhones,['+74822550787']);
  assert.equal(db.prepare("SELECT count(*) n FROM events WHERE client_id='c' AND data LIKE '%Добавлен дополнительный телефон%'").get().n,1);
+ const update=(sheet,blacklistReason)=>({action:'updateClient',id:'c',version:version(),client:{...before(),sheet,blacklistReason},responseMode:'entity-patch'});
+ for(const reason of [undefined,'  '])assert.notEqual((await call(cookie,update('ЧС',reason))).status,200);
+ assert.equal(before().sheet,'К');
+ const black=await call(cookie,update('ЧС','  Просит не звонить  '));assert.equal(black.status,200);assert.equal(black.data.entityPatch.state.clients.find(c=>c.id==='c').blacklistReason,'Просит не звонить');
+ assert.equal(before().blacklistReason,'Просит не звонить');assert.equal(before().owner,'');
+ assert.equal((await call(cookie,update('П'))).status,200);assert.equal(before().blacklistReason,undefined);
  console.log('Additional phone HTTP: roles, CSRF, normalization, duplicates, stale version, index and audit passed');
 }catch(e){console.error(logs);throw e;}finally{if(server&&server.exitCode===null){server.kill('SIGTERM');await once(server,'exit');}db.close();rmSync(dir,{recursive:true,force:true});}

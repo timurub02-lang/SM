@@ -1,4 +1,4 @@
-import {clientSheet,hasActiveOrder,orderGroup,type Client,type Employee,type Order} from './crm.ts';
+import {clientSheetLabel,clientSheet,hasActiveOrder,orderGroup,type Client,type Employee,type Order} from './crm.ts';
 export function activeOrderReason(orders:Order[],clientId:string){
  const active=orders.filter(o=>hasActiveOrder([o],clientId));
  return active.length?'Есть действующие заказы: '+active.map(o=>o.id+' — '+orderGroup(o).label).join(', '):undefined;
@@ -12,7 +12,7 @@ export function skOrderReview(projectId:string|null|undefined,sender:Employee|un
   client?activeOrderReason(activeOrders,client.id):null,
   !sender?'Не найден единственный активный оператор с этим ФИО Скорозвона':null,
   (dispatchVerified===false||dispatchVerified===undefined&&projectId===null&&!projectMember)?'Создан не из Проекта':null,
-  client&&['ЧС','ПВ'].includes(clientSheet(client))?'Клиент находится на листе '+clientSheet(client):null,
+  client&&['ЧС','ПВ'].includes(clientSheet(client))?'Клиент находится на листе '+clientSheetLabel(client):null,
  ].filter((reason):reason is string=>!!reason);
  return {ownerLabel,ownerIsSender:!!client?.owner&&client.owner===sender?.id,activeOrderIds,reasons};
 }

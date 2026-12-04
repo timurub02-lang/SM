@@ -42,7 +42,7 @@ export const GET=authenticated(async req=>{try{
   const legacy=visible.clients.length&&canOpenClientCard(e,c)?clientHistoryEntries(c.legacyOrderHistory||[],orders):[];
   const reminders=await personalClientReminders(d,state,e);
   return Response.json({source:c.source,assignedUntil:c.assignedUntil,assigned:!!c.owner,permanent:!!c.owner&&c.permanentOwner===c.owner,
-   manager:staff.find(person=>person.id===c.owner)?.login,sheet:clientSheet(c),addressParts:c.addressParts,
+   manager:staff.find(person=>person.id===c.owner)?.login,sheet:clientSheet(c),blacklistReason:c.blacklistReason,addressParts:c.addressParts,
    ...(e.role==='admin'?{linkedPhones:c.linkedPhones||[]} :{}),reminders,
    id:c.id,version:c.version,orders:summaries,legacyOrderHistory:legacy,name:c.name,city:c.city,address:c.address,owner:row.ownerName,biography:c.biography,
    ...(!hideClientPhone(e.role)?{phone:c.phone}:{})},{headers:{'Cache-Control':'no-store'}});
