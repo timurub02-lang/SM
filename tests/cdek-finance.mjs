@@ -6,3 +6,15 @@ const result=cdekFinanceAccounts([{slot:1,name:'One'},{slot:2,name:'Two'},{slot:
 assert.equal(result.length,4);assert.equal(result[0].collected,40000);assert.equal(result[0].transferred,36750);assert.equal(result[0].count,3);assert.equal(result[0].registries[0].registry,'101');
 assert.equal(result[1].collected,20000);assert.notEqual(result[0].registries[1].key,result[1].registries[0].key);assert.equal(result[2].count,0);assert.equal(result[3].transferred,-150);
 console.log('CDEK finance: account isolation, dates, fees, empty and historical accounts passed');
+
+const {selectedCdekFinance}=await import('../lib/cdek-finance-selection.ts');
+const selected=selectedCdekFinance(result,[1,3,4]);
+assert.deepEqual([selected.count,selected.collected,selected.transferred],[4,40000,36600]);
+assert.deepEqual(selected.registries.map(r=>r.slot),[1,1,4]);
+assert.equal(selectedCdekFinance(result,[1,1,99]).transferred,36750);
+assert.equal(selectedCdekFinance(result,[2]).transferred,18000);
+assert.equal(selectedCdekFinance(result,[3]).count,0);
+assert.deepEqual(selectedCdekFinance(result,[]),{name:'Выбранные',count:0,collected:0,transferred:0,registries:[]});
+assert.equal(selectedCdekFinance(result,[1,2,3,4]).transferred,54600);
+assert.equal(selectedCdekFinance(result,[1,2]).registries.filter(r=>r.registry==='100').length,2);
+console.log('CDEK selected accounts: subsets, deselection, empty, duplicates, fees and all passed');
