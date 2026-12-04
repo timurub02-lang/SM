@@ -225,5 +225,17 @@ await historyFixture('90002');await db.prepare("INSERT INTO settings(id,data) VA
   return Response.json(answer(registry('MIDNIGHT',90,'2026-11-03','midnight-response')));
  },Date.parse('2026-11-24T20:59:59.999Z'));
  assert.equal(remittanceAccountingDate((await row('midnight-response')).cdekRemittances[0]),'2026-11-25','Response received after midnight uses the new day, not request start');
+
+ const timeout=AbortSignal.timeout,waits=[];
+ AbortSignal.timeout=ms=>{waits.push(ms);return timeout(ms);};
+ try{
+  await db.prepare("UPDATE settings SET data='{}' WHERE id='cdek-registry-sync-1'").run();
+  const failure=await syncCdekRemittances(db,async url=>{if(new URL(url).pathname.endsWith('/token'))return Response.json({access_token:'synthetic'});throw new DOMException('timeout','TimeoutError');},Date.parse(at),['2026-10-28']);
+  assert.deepEqual(waits,[110000,60000,60000,60000],'Registry authentication and both reads wait sixty seconds');
+  assert.equal(failure.errors[0].slot,1);assert.match(failure.errors[0].message,/60/);
+  await db.prepare("UPDATE settings SET data=? WHERE id='cdek-registry-sync-1'").bind(JSON.stringify({retryAt:new Date(Date.parse(at)+300000).toISOString()})).run();
+  const paused=await syncCdekRemittances(db,()=>{throw Error('Must not call CDEK during backoff');},Date.parse(at),['2026-10-28']);
+  assert.equal(paused.failed,1);assert.match(paused.errors[0].message,/МСК/);
+ }finally{AbortSignal.timeout=timeout;}
  console.log('CDEK remittances: positive-only, replay, duplicate conflicts, identity, dry run, CAS, atomic audit and polling passed.');
 }finally{db.close();rmSync(folder,{recursive:true,force:true});}
