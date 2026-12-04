@@ -225,18 +225,21 @@ try{
  }
  // Logistics extra confirmation is dropped only on a switch to Moscow, not on the first confirmation.
  for(const from of ['russian_post','cdek_pickup']){
-  const switchId=await create();await act(switchId,'operator',{action:'updateOrder',delivery:from,items:order(switchId).items,addressConfirmed:true});if(from==='cdek_pickup')fixturePickupPoint(switchId);await act(switchId,'operator',{action:'transition',to:'confirm'});
+  const switchId=await create();await act(switchId,'operator',{action:'updateOrder',delivery:from,...(from==='russian_post'?{postalReason:'unavailable'}:{}),items:order(switchId).items,addressConfirmed:true});if(from==='cdek_pickup')fixturePickupPoint(switchId);await act(switchId,'operator',{action:'transition',to:'confirm'});
   await act(switchId,'logistic',{action:'transition',to:'extra'},400);await act(switchId,'logistic',{action:'transition',to:'check'});await act(switchId,'logistic',{action:'transition',to:'packing'},400);await act(switchId,'admin',{action:'transition',to:'extra'});const scheduled=order(switchId);assert.equal(scheduled.contact,'callback');assert.equal(scheduled.confirmationStartedAt,scheduled.extraCallbackAt);assert.equal(scheduled.due,scheduled.extraCallbackAt);assert.equal(new Date(scheduled.due).toISOString().slice(11,16),'06:00');
   await act(switchId,'logistic',{action:'contact',contact:'callback',reason:'Later',due:hours(1)});
   const action=from==='russian_post'?{action:'updateDelivery',delivery:'moscow_courier'}:{action:'updateOrder',delivery:'moscow_courier',addressConfirmed:true};
   await act(switchId,'logistic',action);const switched=order(switchId);assert.equal(switched.status,'packing');assert.equal(switched.extra,false);assert.equal(switched.due,'');assert.equal(switched.noAnswerDeadline,undefined);assert.equal(switched.confirmationStartedAt,undefined);assert.equal(switched.packingWaybillAt,undefined);assert.equal(switched.deliveryChange.to,'moscow_courier');
   await act(switchId,'logistic',{action:'markPackingWaybill'});await act(switchId,'logistic',{action:'transition',to:'shipping',courierId:'courier'});await act(switchId,'courier',{action:'courierAccept',confirmed:true});assert.equal(order(switchId).courier.phase,'confirmation');
  }
- const firstId=await create();await act(firstId,'operator',{action:'updateOrder',delivery:'russian_post',items:order(firstId).items,addressConfirmed:true});await act(firstId,'operator',{action:'transition',to:'confirm'});await act(firstId,'logistic',{action:'updateDelivery',delivery:'moscow_courier'});assert.equal(order(firstId).status,'confirm');
+ const firstId=await create();
+ await act(firstId,'operator',{action:'updateOrder',delivery:'russian_post',items:order(firstId).items,addressConfirmed:true},400);
+ assert.equal(order(firstId).delivery,'moscow_courier');
+ await act(firstId,'operator',{action:'updateOrder',delivery:'russian_post',postalReason:'refused',items:order(firstId).items,addressConfirmed:true});assert.equal(order(firstId).postalReason,'refused');await act(firstId,'operator',{action:'transition',to:'confirm'});await act(firstId,'logistic',{action:'updateDelivery',delivery:'moscow_courier'});assert.equal(order(firstId).status,'confirm');assert.equal(order(firstId).postalReason,undefined);
  console.log('Courier recall/repack, guarded editing, stale clicks, custody, price/stock/cash and delivery-switch regressions passed.');
  // Department heads share the existing confirmation flow, never the courier's own stage.
  for(const [delivery,to] of [['cdek_pickup','check'],['russian_post','check'],['moscow_courier','packing']]){
-  const headId=await create();await act(headId,'operator',{action:'updateOrder',delivery,items:order(headId).items,addressConfirmed:true});if(delivery==='cdek_pickup')fixturePickupPoint(headId);await act(headId,'operator',{action:'transition',to:'confirm'});
+  const headId=await create();await act(headId,'operator',{action:'updateOrder',delivery,...(delivery==='russian_post'?{postalReason:'unavailable'}:{}),items:order(headId).items,addressConfirmed:true});if(delivery==='cdek_pickup')fixturePickupPoint(headId);await act(headId,'operator',{action:'transition',to:'confirm'});
   assert.ok(!(await call('head')).data.tasks.some(t=>t.orderId===headId));assert.ok(!(await call('foreign-head')).data.tasks.some(t=>t.orderId===headId));
   await act(headId,'foreign-head',{action:'transition',to},403);
   const token=crypto.randomUUID();assert.equal((await call('head','/api/order-access',{orderId:headId,token,action:'acquire'})).data.editable,true);
@@ -257,7 +260,7 @@ try{
  }
  // Returned confirmation orders can be corrected and confirmed without another logistics call.
  for(const delivery of ['cdek_pickup','cdek_courier','moscow_courier','russian_post']){
-  const rid=await create();await act(rid,'operator',{action:'updateOrder',delivery,items:order(rid).items,addressConfirmed:true});if(delivery==='cdek_pickup')fixturePickupPoint(rid);
+  const rid=await create();await act(rid,'operator',{action:'updateOrder',delivery,...(delivery==='russian_post'?{postalReason:'unavailable'}:{}),items:order(rid).items,addressConfirmed:true});if(delivery==='cdek_pickup')fixturePickupPoint(rid);
   await act(rid,'operator',{action:'transition',to:'confirm'});await act(rid,'logistic',{action:'transition',to:'rework',returnKind:'clarification',reason:'Check address'});
   const unchanged=JSON.stringify(order(rid));
   await act(rid,'operator',{action:'confirmByHead',clientConfirmed:true,correctionsConfirmed:true},400);
@@ -286,7 +289,7 @@ try{
   await act(id,actor,actor==='head'?{action:'confirmByHead',clientConfirmed:true,correctionsConfirmed:true}:{action:'transition',to:'confirm'});
   assert.equal(order(id).editRequest.status,'completed');assert.ok(order(id).editRequest.completedAt);
  }
- const movedRequest=await create();await act(movedRequest,'operator',{action:'updateOrder',delivery:'russian_post',items:order(movedRequest).items,addressConfirmed:true});
+ const movedRequest=await create();await act(movedRequest,'operator',{action:'updateOrder',delivery:'russian_post',postalReason:'refused',items:order(movedRequest).items,addressConfirmed:true});
  await act(movedRequest,'operator',{action:'transition',to:'confirm'});
  await act(movedRequest,'head',{action:'requestOrderEdit',reason:'Correct recipient'});
  await act(movedRequest,'logistic',{action:'transition',to:'check'});

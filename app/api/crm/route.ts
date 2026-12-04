@@ -1,3 +1,4 @@
+import {requiresPostalReason,readPostalReason} from '@/lib/postal-delivery-reason';
 import {statuses} from '@/lib/crm';
 import {rollbackOrder} from '@/lib/order-rollback';
 import {prepareCRMCallsEmployeeSave} from '@/lib/crmcalls-employee-save';
@@ -501,6 +502,7 @@ async function handlePOST(request:Request){
   const items=itemsSchemaFor(employee?.role==='admin').parse(p.items);validateManualOrderAmount(items);const comment=z.string().max(3000).parse(p.comment||"");
   if(!sourceIncoming&&employee?.role==="operator"&&c.owner&&c.owner!==employee.id)throw new Error("Клиент закреплён за другим оператором");const manager=sourceIncoming?(c.owner||sourceIncoming.assignee_id||''):employee?.role==="operator"?employee.id:c.owner;ownerValid(manager);if(!manager)throw new Error("Сначала закрепите клиента за оператором");if(sourceIncoming&&!c.owner&&!await d.prepare('SELECT employee_id FROM auth_accounts WHERE employee_id=? AND enabled=1').bind(manager).first())throw Error('Назначенный оператор отключён. Передайте обращение другому оператору');
   const o:Order & {_mutation?:string}={id:await nextOrderId(d,id("create:")),clientId:c.id,delivery:deliverySchema.parse(p.delivery??""),addressParts:addressPartsSchema.optional().parse(p.addressParts??c.addressParts),address:z.string().trim().max(500).parse(p.address??c.address),status:"draft",draftHours:s.settings.orderPolicy!.draftHours,items,comment,reason:"",contact:"none",due:"",round:1,extra:false,createdAt:now,updatedAt:now,manager,logistic:"",version:1};
+  if(o.delivery==='russian_post'&&requiresPostalReason(employee?.role))o.postalReason=readPostalReason(p.postalReason);
   if(sourceIncoming)o._mutation=o.id;
   if(comment.trim()&&employee)o.operatorComments=[{text:comment,at:now,by:employee.id,name:employee.name}];
   const addressWarnings=orderAddressWarnings(o.address||'',o.addressParts);
@@ -837,6 +839,8 @@ async function handlePOST(request:Request){
   if(o.courier&&!(p.action==='updateOrder'&&canEditCourierOrder(o,employee,s.employees))&&['updateOrder','updateDelivery','saveManualDeliveryCost','selectCdekTariff','markPackingWaybill','updateWaybillComment'].includes(p.action))throw Error('Заказ уже передан курьеру. Данные отправления зафиксированы');
   if(p.action!=="selectCdekTariff"&&next.cdekTariff&&(next.delivery!==o.delivery||next.address!==o.address||JSON.stringify(next.addressParts)!==JSON.stringify(o.addressParts)||JSON.stringify(next.items)!==JSON.stringify(o.items)))delete next.cdekTariff;
   if(next.delivery!==o.delivery||next.address!==o.address||JSON.stringify(next.addressParts)!==JSON.stringify(o.addressParts)||JSON.stringify(next.items)!==JSON.stringify(o.items)){delete next.manualDeliveryCost;delete next.packingWaybillAt;}
+  if(next.delivery!=='russian_post')delete next.postalReason;
+  else if(['updateOrder','updateDelivery'].includes(p.action)&&requiresPostalReason(employee.role)&&(next.delivery!==o.delivery||p.postalReason!==undefined))next.postalReason=readPostalReason(p.postalReason);
   const deliveryChanged=next.delivery!==o.delivery||next.address!==o.address||JSON.stringify(next.addressParts)!==JSON.stringify(o.addressParts);
   if(deliveryChanged&&(o.cdekTariff||o.manualDeliveryCost!==undefined||o.packingWaybillAt)){
    next.deliveryReset={at:now,calculation:!next.cdekTariff&&next.manualDeliveryCost===undefined&&(!!o.cdekTariff||o.manualDeliveryCost!==undefined||!!o.deliveryReset?.calculation),waybill:!!o.packingWaybillAt||!!o.deliveryReset?.waybill};

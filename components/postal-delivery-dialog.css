@@ -1,0 +1,18 @@
+.postal-choice-dialog[data-slot="dialog-content"] {--paper:light-dark(#fff,#202936);--ink:light-dark(#263954,#edf2fc);--soft:light-dark(#52647b,#bfcbdd);--edge:light-dark(#dae2ee,#445268);--wash:light-dark(#f3f7fc,#293548);--blue:light-dark(#1e60ce,#6da8ff);font:15px/1.4 system-ui,sans-serif;color:var(--ink)}
+.postal-choice-dialog[data-slot="dialog-content"] * {box-sizing:border-box}
+.postal-choice-dialog[data-slot="dialog-content"] {display:block;width:min(calc(100% - 24px),620px);max-height:calc(100dvh - 24px);overflow-y:auto;background:var(--paper);border:1px solid var(--edge);border-radius:20px;padding:clamp(18px,4%,32px);max-width:620px;margin:auto;box-shadow:0 10px 32px #172f5419}
+
+.postal-choice-dialog[data-slot="dialog-content"] header {display:flex;align-items:center;gap:12px}
+.postal-choice-dialog[data-slot="dialog-content"] .postal-icon {display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:var(--wash);color:var(--blue);flex:none}
+.postal-choice-dialog[data-slot="dialog-content"] h2{margin:0;font:650 clamp(19px,3.5vw,24px)/1.22 system-ui,sans-serif;letter-spacing:-.02em;color:var(--ink)}
+.postal-choice-dialog[data-slot="dialog-content"] p {margin:12px 0 20px;color:var(--soft)}
+.postal-choice-dialog[data-slot="dialog-content"] label {display:flex;align-items:flex-start;gap:12px;margin:8px 0;padding:14px;border:1px solid var(--edge);border-radius:12px;cursor:pointer}
+.postal-choice-dialog[data-slot="dialog-content"] label:has(:checked){background:var(--wash);border-color:var(--blue)}
+.postal-choice-dialog[data-slot="dialog-content"] input{accent-color:var(--blue);margin:3px 0 0;width:17px;height:17px;flex:none}
+.postal-choice-dialog[data-slot="dialog-content"] strong {font-weight:600}
+.postal-choice-dialog[data-slot="dialog-content"] small{display:block;color:var(--soft);margin-top:3px;font-size:14px}
+.postal-choice-dialog[data-slot="dialog-content"] footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;border-top:1px solid var(--edge);margin-top:20px;padding-top:16px}
+.postal-choice-dialog[data-slot="dialog-content"] button {min-height:0;box-shadow:none;font:600 14px/1.35 system-ui,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--edge);border-radius:10px;padding:11px 15px;cursor:pointer}
+.postal-choice-dialog[data-slot="dialog-content"] .postal-confirm {color:light-dark(white,#10223a);background:var(--blue);border-color:transparent}
+.postal-choice-dialog[data-slot="dialog-content"] button:disabled{opacity:.46;cursor:default}
+.dark .postal-choice-dialog {color-scheme:dark}
