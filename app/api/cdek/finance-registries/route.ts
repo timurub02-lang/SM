@@ -29,5 +29,5 @@ export const POST=authenticated(async(req:Request)=>{
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow'}).format(new Date());
  if(!registryDay.safeParse(date).success||date>today)return Response.json({error:'Укажите корректную дату не позднее сегодняшней'},{status:400});
  const result=await syncCdekRemittances(d,fetch,Date.now(),[date]);
- return Response.json({...result,...(result.failed?{error:'Не все аккаунты СДЭК ответили. Повторите проверку позже.'}:{})},{status:result.failed?502:200,headers:{'Cache-Control':'no-store'}});
+ return Response.json({...result,...(result.failed?{error:result.errors.map(e=>e.name+' (аккаунт '+e.slot+'): '+e.message).join('; ')}:{})},{status:result.failed?502:200,headers:{'Cache-Control':'no-store'}});
 });

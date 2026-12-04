@@ -25,6 +25,10 @@ try{
  assert.equal(result.accounts.length,2);assert.equal(result.accounts[0].registries.length,2);assert.equal(result.accounts[0].collected,20000);assert.equal(result.accounts[0].transferred,17800);assert.equal(result.accounts[1].count,0);
  assert.equal((await fetch(url,{method:'POST',headers:{cookie:cookies.a,Origin:origin,'Content-Type':'application/json'},body:'{}'})).status,400);
  for(const who of ['o','h','l'])assert.equal((await fetch(url,{method:'POST',headers:{cookie:cookies[who],Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({date:'2026-12-03'})})).status,403);
+ d.prepare('INSERT INTO settings(id,data) VALUES(?,?)').run('cdek-registry-sync-1',JSON.stringify({retryAt:new Date(Date.now()+300000).toISOString()}));
+ d.prepare('DELETE FROM settings WHERE id=?').run('cdek-2');
+ const failed=await fetch(url,{method:'POST',headers:{cookie:cookies.a,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({date:'2026-12-01'})});
+ assert.equal(failed.status,502);const detail=await failed.text();assert(detail.includes('Test account'));assert(!detail.includes('PRIVATE_TEST'));assert.equal((await (await get('a')).json()).accounts[0].registries.length,2,'Stored report remains readable after a failed refresh');
  assert.equal(d.prepare("SELECT count(*) n FROM settings WHERE id LIKE 'cdek-bank-registry:%'").get().n,4);
  console.log('CDEK finance HTTP: admin-only, spoof protection, date bounds, totals, no secrets and read-only passed');
 }catch(error){console.error(logs);throw error;}finally{if(server&&server.exitCode===null){server.kill();await once(server,'exit');}d.close();rmSync(dir,{recursive:true,force:true});}

@@ -84,14 +84,15 @@ export async function syncCdekRemittances(d:Db,request:typeof fetch=fetch,now=Da
  const started=performance.now();
  const today=new Date(now+3*3600000).toISOString().slice(0,10),at=new Date(now).toISOString();
  const accounts=(await d.prepare(`SELECT id,data FROM settings WHERE ${accountRowsWhere}`).all()).results;
- const totals={checked:0,added:0,conflicts:0,failed:0};
+ const totals={checked:0,added:0,conflicts:0,failed:0,errors:[] as {slot:number;name:string;message:string}[]};
  // Recheck the recent eight days hourly: CDEK can publish a registry after its payment date.
  // plus one rotating historical day so late documents and newly imported orders are picked up.
  await Promise.all(accounts.map(async(a:{id:string;data:string})=>{
-  const slot=Number(a.id.slice(5)),key='cdek-registry-sync-'+slot;
+  const slot=Number(a.id.slice(5)),key='cdek-registry-sync-'+slot,keys=JSON.parse(a.data);
+  const fail=(message:string)=>{totals.failed++;totals.errors.push({slot,name:keys.name||'Аккаунт '+slot,message});};
   const previous=await d.prepare('SELECT data FROM settings WHERE id=?').bind(key).first();
   const state=previous?JSON.parse(previous.data):{};
-  if(Date.parse(state.retryAt||'')>now){if(requestedDates)totals.failed++;return;}
+  if(Date.parse(state.retryAt||'')>now){if(requestedDates)fail('Пауза после ошибки СДЭК. Повтор после '+new Date(state.retryAt).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК');return;}
   const oldest=await d.prepare(`SELECT MIN(substr(json_extract(data,'$.redeemedAt'),1,10)) day FROM orders WHERE json_extract(data,'$.delivery') IN ('cdek_pickup','cdek_courier') AND json_extract(data,'$.status')='redeemed' AND COALESCE(json_extract(data,'$.testOnly'),0)<>1`).first();
   const start=day.safeParse(oldest?.day).success&&oldest.day<=today?oldest.day:today;
   const cursor=day.safeParse(state.nextDay).success&&state.nextDay>=start&&state.nextDay<=today?state.nextDay:start;
@@ -101,14 +102,14 @@ export async function syncCdekRemittances(d:Db,request:typeof fetch=fetch,now=Da
   if(!dates.length)return;
   let retryAt=now+5*60000;
   try{
-   const keys=JSON.parse(a.data);const token=await cdekToken(keys.clientId,keys.clientSecret,request);
+   const token=await cdekToken(keys.clientId,keys.clientSecret,request,60000);
    for(const date of dates){
     let data:unknown;
     // Retry only the read, before validation or any financial writes.
     for(let attempt=0;;attempt++){
      let response:Response;
      try{
-      response=await request('https://api.cdek.ru/v2/registries?date='+date,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});
+      response=await request('https://api.cdek.ru/v2/registries?date='+date,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(60000)});
       if(response.ok){data=await response.json();break;}
      }catch(e){
       if(attempt||!(e instanceof TypeError||e instanceof Error&&e.name==='TimeoutError'))throw e;
@@ -127,7 +128,7 @@ export async function syncCdekRemittances(d:Db,request:typeof fetch=fetch,now=Da
    }
    if(!requestedDates&&!recentFresh)state.recentCheckedAt=at;
    state.error=undefined;state.retryAt=undefined;
-  }catch(e){totals.failed++;state.retryAt=new Date(retryAt).toISOString();state.error=e instanceof Error?e.message:'Ошибка чтения реестров СДЭК';}
+  }catch(e){fail(e instanceof Error&&e.name==='TimeoutError'?'СДЭК не ответил за 60 секунд':e instanceof TypeError?'Не удалось соединиться с СДЭК':e instanceof Error&&/^СДЭК (отклонил|временно|не выдал)|^СДЭК: реестры недоступны/.test(e.message)?e.message:'Не удалось обработать реестры; требуется повторная проверка');state.retryAt=new Date(retryAt).toISOString();state.error=e instanceof Error?e.message:'Ошибка чтения реестров СДЭК';}
   if(requestedDates)return;
   state.checkedAt=at;
   await d.prepare('INSERT INTO settings(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind(key,JSON.stringify(state)).run();
