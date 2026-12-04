@@ -34,11 +34,31 @@ export async function initReplacement(d:Db){
  // Status rules run in the same transaction as every CRM/CDEK order update, including background jobs.
  const changed="json_extract(NEW.data,'$.status') IS NOT json_extract(OLD.data,'$.status') OR json_extract(NEW.data,'$.cdekStatus.code') IS NOT json_extract(OLD.data,'$.cdekStatus.code')";
  const matches=(name:string)=>`EXISTS(SELECT 1 FROM settings,json_each(settings.data,'$.${name}.crm') WHERE settings.id='phone-replacement' AND json_each.value=json_extract(NEW.data,'$.status')) OR EXISTS(SELECT 1 FROM settings,json_each(settings.data,'$.${name}.cdek') WHERE settings.id='phone-replacement' AND json_each.value=json_extract(NEW.data,'$.cdekStatus.code'))`;
- await d.batch([d.prepare('DROP TRIGGER IF EXISTS replacement_status'),d.prepare(`CREATE TRIGGER IF NOT EXISTS replacement_status_v2 AFTER UPDATE OF data ON orders WHEN ${changed} BEGIN
- UPDATE replacement_assignments SET connected=CASE WHEN (${matches('release')}) THEN 0 WHEN (${matches('enable')}) THEN 1 ELSE 0 END,
- released_at=CASE WHEN (${matches('release')}) THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END,
- release_reason=CASE WHEN (${matches('release')}) THEN 'CRM: '||json_extract(NEW.data,'$.status')||'; СДЭК: '||COALESCE(json_extract(NEW.data,'$.cdekStatus.code'),'—') ELSE release_reason END WHERE order_id=NEW.id AND released_at IS NULL;
- END`)]);
+ const status="json_extract(NEW.data,'$.status')";
+ const returnRule="EXISTS(SELECT 1 FROM settings,json_each(settings.data,'$.release.crm') WHERE settings.id='phone-replacement' AND value='returned')";
+ const carrierRelease="EXISTS(SELECT 1 FROM settings,json_each(settings.data,'$.release.cdek') WHERE settings.id='phone-replacement' AND value=json_extract(NEW.data,'$.cdekStatus.code'))";
+ const immediateRelease=`((${matches('release')}) AND (${status}!='returned' OR ${carrierRelease}))`;
+ await d.batch([
+  d.prepare('CREATE TABLE IF NOT EXISTS replacement_return_deadlines(assignment_id TEXT PRIMARY KEY REFERENCES replacement_assignments(id) ON DELETE CASCADE,due_at INTEGER NOT NULL)'),
+  d.prepare('CREATE INDEX IF NOT EXISTS replacement_return_due ON replacement_return_deadlines(due_at)'),
+  d.prepare('DROP TRIGGER IF EXISTS replacement_status'),
+  d.prepare('DROP TRIGGER IF EXISTS replacement_status_v2'),
+  d.prepare(`CREATE TRIGGER IF NOT EXISTS replacement_return_cleanup AFTER UPDATE OF released_at ON replacement_assignments WHEN NEW.released_at IS NOT NULL BEGIN
+   DELETE FROM replacement_return_deadlines WHERE assignment_id=NEW.id;
+  END`),
+  d.prepare(`CREATE TRIGGER IF NOT EXISTS replacement_status_v3 AFTER UPDATE OF data ON orders WHEN ${changed} BEGIN
+   DELETE FROM replacement_return_deadlines WHERE ${status}!='returned' AND assignment_id IN (SELECT id FROM replacement_assignments WHERE order_id=NEW.id AND released_at IS NULL);
+   INSERT OR IGNORE INTO replacement_return_deadlines(assignment_id,due_at)
+    SELECT id,unixepoch('now','+2 days') FROM replacement_assignments WHERE order_id=NEW.id AND released_at IS NULL
+    AND ${status}='returned' AND json_extract(OLD.data,'$.status') IS NOT 'returned' AND ${returnRule};
+   UPDATE replacement_assignments SET connected=CASE WHEN (${matches('release')}) THEN 0 WHEN (${matches('enable')}) THEN 1 ELSE 0 END,
+    released_at=CASE WHEN ${immediateRelease} THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END,
+    release_reason=CASE WHEN ${immediateRelease} THEN 'CRM: '||${status}||'; СДЭК: '||COALESCE(json_extract(NEW.data,'$.cdekStatus.code'),'—') ELSE release_reason END WHERE order_id=NEW.id AND released_at IS NULL;
+  END`),
+  // The PBX polls this endpoint periodically, including when nobody has CRM open.
+  d.prepare(`UPDATE replacement_assignments SET released_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),connected=0,release_reason='CRM: Возврат · прошло 48 часов'
+   WHERE id IN (SELECT assignment_id FROM replacement_return_deadlines WHERE due_at<=unixepoch()) AND released_at IS NULL AND ${returnRule}`)
+ ]);
 }
 export async function replacementConfig(d:Db){await initReplacement(d);const row=await d.prepare("SELECT data FROM settings WHERE id='phone-replacement'").first();return {...replacementDefaults,...JSON.parse(row.data)} as ReplacementConfig&{revision:string};}
 export function replacementDecision(config:ReplacementConfig,order:Pick<Order,'status'|'cdekStatus'>){
