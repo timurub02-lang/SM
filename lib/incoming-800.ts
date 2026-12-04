@@ -1,5 +1,6 @@
 import {createHash, timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
+import {repeatIncomingUpdate} from './incoming-missed-history.ts';
 import type {ActivityDb as Db} from './activity-store.ts';
 import {initIncoming, incomingRouting} from './incoming.ts';
 import {initBaseStorage} from './base-storage.ts';
@@ -58,9 +59,9 @@ export async function receiveIncoming800(d:Db,input:Incoming800Event,now=new Dat
   d.prepare("UPDATE incoming_800_events SET request_id=(SELECT id FROM incoming_calls WHERE phone=? AND closed_at IS NULL ORDER BY at,id LIMIT 1) WHERE id=? AND payload=? AND disposition='pending'").bind(p.phone,id,payload),
   d.prepare(`INSERT OR IGNORE INTO incoming_toll_free(request_id,called_number)
    SELECT request_id,? FROM incoming_800_events WHERE id=? AND payload=? AND disposition='pending' AND request_id IS NOT NULL`).bind(p.calledNumber,id,payload),
-  d.prepare(`UPDATE incoming_calls SET call_count=call_count+1,last_at=MAX(at,last_at,?),
+  d.prepare(`UPDATE incoming_calls SET ${repeatIncomingUpdate},
    source=CASE WHEN source=? THEN source ELSE 'asterisk800:mixed' END
-   WHERE id=(SELECT request_id FROM incoming_800_events WHERE id=? AND payload=? AND disposition='pending')`).bind(p.at,source,id,payload),
+   WHERE id=(SELECT request_id FROM incoming_800_events WHERE id=? AND payload=? AND disposition='pending')`).bind(p.at,p.at,source,id,payload),
   d.prepare("UPDATE incoming_800_events SET disposition='accepted' WHERE id=? AND payload=? AND disposition='pending' AND request_id IS NOT NULL").bind(id,payload)
  ]);
  const saved=await read();

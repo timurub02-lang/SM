@@ -1,6 +1,10 @@
 import type {ActivityDb} from './activity-store.ts';
 import type {IncomingMiss} from './crm.ts';
 
+// Use the call time so a delayed delivery from before the last missed attempt cannot wake it.
+export const repeatIncomingUpdate = `call_count=call_count+1,last_at=MAX(at,last_at,?),
+ missed_until=CASE WHEN julianday(?)>julianday(missed_at) THEN '' ELSE missed_until END`;
+
 export async function initMissedHistory(d:ActivityDb){
  if(await d.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='incoming_log_missed'").first())return;
  const hasEvents=await d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'").first();

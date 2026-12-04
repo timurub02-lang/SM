@@ -1,4 +1,4 @@
-import {initMissedHistory,readMissedHistory} from './incoming-missed-history.ts';
+import {initMissedHistory,readMissedHistory,repeatIncomingUpdate} from './incoming-missed-history.ts';
 import {reconcileIncomingOwners} from './incoming-owner-sync.ts';
 import {shippedOrder} from './shipment-request.ts';
 import {beforeShipment} from './order-edit-request.ts';
@@ -72,7 +72,7 @@ export async function receiveIncoming(d:Db,p:{id:string;phone:string;calledNumbe
   d.prepare("INSERT OR IGNORE INTO incoming_calls(id,client_id,assignee_id,department_id,at,phone,called_number,shared_queue,call_count,spam,spam_reason) SELECT ?,?,?,?,?,?,?,?,0,?,? WHERE EXISTS(SELECT 1 FROM incoming_attempts WHERE id=? AND applied=0) AND NOT EXISTS(SELECT 1 FROM incoming_calls WHERE phone=? AND closed_at IS NULL)").bind(p.id,client?.id||null,assignee?.id||null,department,p.at,phone,called,shared?1:0,spam?1:0,reason,p.id,phone),
   d.prepare("UPDATE incoming_attempts SET request_id=(SELECT id FROM incoming_calls WHERE phone=? AND closed_at IS NULL ORDER BY at,id LIMIT 1) WHERE id=? AND applied=0").bind(phone,p.id),
   ...(isTollFreeDestination(called)?[d.prepare('INSERT OR IGNORE INTO incoming_toll_free(request_id,called_number) SELECT request_id,? FROM incoming_attempts WHERE id=? AND applied=0 AND request_id IS NOT NULL').bind(called,p.id)]:[]),
-  d.prepare("UPDATE incoming_calls SET call_count=call_count+1,last_at=MAX(at,last_at,?),spam=MAX(spam,?),spam_reason=CASE WHEN ?=1 THEN ? ELSE spam_reason END WHERE id=(SELECT request_id FROM incoming_attempts WHERE id=? AND applied=0)").bind(p.at,spam?1:0,spam?1:0,reason,p.id),
+  d.prepare(`UPDATE incoming_calls SET ${repeatIncomingUpdate},spam=MAX(spam,?),spam_reason=CASE WHEN ?=1 THEN ? ELSE spam_reason END WHERE id=(SELECT request_id FROM incoming_attempts WHERE id=? AND applied=0)`).bind(p.at,p.at,spam?1:0,spam?1:0,reason,p.id),
   ...(cdekSent||paidCallback?[d.prepare("UPDATE incoming_calls SET assignee_id=?,department_id=?,shared_queue=0,order_id=? WHERE id=(SELECT request_id FROM incoming_attempts WHERE id=? AND applied=0) AND closed_at IS NULL AND spam=0 AND COALESCE(handoff,'')='' AND client_id=?").bind(assignee?.id||null,department,callbackOrderId||null,p.id,client?.id)]:[]),
   d.prepare('UPDATE incoming_attempts SET applied=1 WHERE id=?').bind(p.id)
  ]);
