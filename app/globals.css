@@ -673,3 +673,11 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .client-save-bar{position:sticky;top:0;z-index:5;display:flex;justify-content:flex-end;align-self:stretch;padding:10px 0;background:var(--background,#f8fbfa);border-bottom:1px solid var(--border)}
 
 .order-rollback-host{display:inline-flex;margin-left:16px;vertical-align:middle}.order-rollback-host:empty{display:none}.order-rollback-host>.secondary{width:auto;white-space:nowrap;font-size:14px;padding:8px 12px;letter-spacing:normal}
+
+.cdek-finance-trigger{margin-left:20px;vertical-align:middle;font-size:16px;letter-spacing:normal}
+.cdek-finance-dialog{width:min(1480px,calc(100vw - 40px))!important;max-width:none!important;max-height:90dvh;display:flex;flex-direction:column;overflow:hidden}
+.cdek-finance-body{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:16px}
+.cdek-finance-filters{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.cdek-finance-filters label{display:grid;gap:6px;font-size:14px}.cdek-finance-filters input{min-height:40px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--background)}
+.cdek-finance-accounts{display:flex;gap:10px;flex-wrap:wrap}.cdek-finance-accounts button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:160px}.cdek-finance-accounts button[aria-pressed=true]{border-color:#4385ed;background:rgba(67,133,237,.12)}.cdek-finance-accounts small{font-size:12px;font-weight:400}
+.cdek-finance-table{min-width:780px}.cdek-finance-table th:not(:first-child),.cdek-finance-table td:not(:first-child){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.cdek-finance-table td{padding:14px 16px}.cdek-finance-pagination{display:flex;justify-content:flex-end;align-items:center;gap:16px}
+@media(max-width:600px){.cdek-finance-dialog{width:calc(100vw - 20px)!important;padding:16px}.cdek-finance-trigger{margin-left:12px}.cdek-finance-accounts button{min-width:130px}}
