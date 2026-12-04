@@ -1,3 +1,4 @@
+import {courierRetryCityCode} from '../lib/cdek-shipment.ts';
 import assert from 'node:assert/strict';
 import {shipmentPayload,shipmentFormSchema,shipmentResult,shipmentDeletionResult} from '../lib/cdek-shipment.ts';
 const client={name:'Получатель',phone:'+79991234567'};
@@ -66,3 +67,15 @@ console.log('Imported unshipped orders permit first export; existing imported sh
 assert.equal(shipmentResult({entity:{to_location:{address:'Адрес ПВЗ'},delivery_point:'TEST'}}).deliveryAddress,'Адрес ПВЗ');
 assert.equal(shipmentResult({entity:{to_location:{address:'Адрес курьера'}}}).deliveryAddress,'Адрес курьера');
 assert.equal(shipmentResult({entity:{delivery_point:'TEST'}}).deliveryPoint,'TEST');
+
+const retryAddress={postalCode:'123456',city:'г Тестовый'};
+const directoryCity={city:'Тестовый',code:42};
+assert.equal(await courierRetryCityCode(retryAddress,async path=>{
+ const params=new URL(path,'https://example.com').searchParams;
+ assert.equal(params.get('postal_code'),retryAddress.postalCode);
+ assert.equal(params.get('country_codes'),'RU');
+ return [directoryCity];
+}),42);
+for(const cities of [[],[{city:'Другой',code:42}],[directoryCity,{...directoryCity,code:43}]]){
+ await assert.rejects(courierRetryCityCode(retryAddress,async()=>cities),/не подтвердил/);
+}
