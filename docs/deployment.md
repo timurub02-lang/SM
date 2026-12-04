@@ -663,3 +663,10 @@ assignment and orders, checks the global phone index, and writes an audit event.
 Version and duplicate checks are repeated in the atomic update; the existing unique
 phone-index trigger protects concurrent changes. A conflict names the existing
 card and directs the admin to compare it manually; no automatic merge occurs.
+
+Manual blacklist transitions require a nonempty reason (up to 1000 characters)
+through both client sheet changes and order review. The existing versioned writes
+save it on the client and in history; order review also retains it on the order.
+Leaving the blacklist clears the current client reason, not history. PV refusal
+and return rules supply their order-based reason automatically. Existing records
+without a reason display an explicit missing-reason label; imports are unchanged.

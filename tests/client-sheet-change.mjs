@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import {changeClientSheet} from '../lib/client-sheet-change.ts';
-import {applyRetention,clientAssignment} from '../lib/crm.ts';
+import {applyRetention,clientAssignment,clientSheetLabel} from '../lib/crm.ts';
 const at='2026-11-14T15:00:00Z',before={id:'c',source:'Excel',sheet:'К',owner:'op',assignedUntil:'2026-12-01T00:00:00Z'},allowed=['К','П','ЧС','ПВ','Т1'];
 assert.throws(()=>changeClientSheet(before,before,'ЧС','operator',allowed,at));
 assert.throws(()=>changeClientSheet(before,before,'Ж1','admin',allowed,at));
-const changed={...before,...changeClientSheet(before,before,'ЧС','admin',allowed,at)};
+const changed={...before,...changeClientSheet(before,before,'ЧС','admin',allowed,at,'  Просит не звонить  ')};
 assert.equal(changed.owner,'');assert.equal(changed.sheet,'ЧС');assert.equal(changed.releasedAt,'');
 const old={id:'o',clientId:'c',status:'redeemed',pv:true,redeemedAt:'2026-11-01T00:00:00Z',createdAt:'2026-10-01T00:00:00Z',manager:'op'};
 assert.equal(applyRetention(changed,[old],Date.parse(at)).sheet,'ЧС');
@@ -17,3 +17,10 @@ console.log('Admin sheet changes preserve history and 24-hour assignment');
 const pv={...before,...changeClientSheet(before,before,'ПВ','admin',allowed,at)};
 assert.equal(applyRetention(pv,[],Date.parse(at)).sheet,'ПВ');
 assert.equal(applyRetention(pv,[{...old,pv:false,redeemedAt:'2026-11-15T00:00:00Z'}],Date.parse('2026-11-16')).sheet,'К');
+
+assert.equal(changed.blacklistReason,'Просит не звонить');
+assert.equal(lifted.blacklistReason,undefined);
+for(const reason of [undefined,'   ','x'.repeat(1001)])assert.throws(()=>changeClientSheet(before,before,'ЧС','admin',allowed,at,reason));
+assert.equal(clientSheetLabel(changed),'ЧС · Просит не звонить');
+assert.equal(clientSheetLabel({...changed,blacklistReason:undefined}),'ЧС · Причина не указана');
+assert.match(applyRetention(before,[{...old,status:'refused',cancelledAt:at,reason:'Не нужен'}],Date.parse(at)).blacklistReason,/Не нужен/);

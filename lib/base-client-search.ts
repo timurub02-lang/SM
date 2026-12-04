@@ -22,6 +22,6 @@ export async function searchBaseClients(d:Db,input:string,viewer?:Employee,exclu
   const client:Client={...JSON.parse(r.data),version:r.version};
   const head=viewer?.role==='department_head';
   const canOpen=!head||!!client.owner&&!!viewer.department&&r.ownerRole==='operator'&&r.ownerDepartment===viewer.department;
-  return {client:!head?client:canOpen?hideClientNumbers(client):{id:client.id,name:client.name,baseType:client.baseType,sheet:client.sheet,owner:client.owner,phone:'',city:'',address:'',source:'',assignedUntil:'',createdAt:'',version:client.version},ownerName:client.owner?(r.ownerName||'Оператор не указан'):'Не закреплён',canOpen};
+  return {client:!head?client:canOpen?hideClientNumbers(client):{id:client.id,name:client.name,baseType:client.baseType,sheet:client.sheet,blacklistReason:client.blacklistReason,owner:client.owner,phone:'',city:'',address:'',source:'',assignedUntil:'',createdAt:'',version:client.version},ownerName:client.owner?(r.ownerName||'Оператор не указан'):'Не закреплён',canOpen};
  }),more:rows.results.length>30};
 }

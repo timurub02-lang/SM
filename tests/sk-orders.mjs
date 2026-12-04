@@ -156,3 +156,5 @@ assert.equal(skMayDecide(artem,sender,other),true);
 for(const method of ['GET','POST'])assert.equal(mayCallEndpoint(artem,new URL('https://crm/api/sk-orders'),method,{}),true);
 assert.equal(skMayDecide({...artem,role:'operator'},sender,other),false);
 assert.equal(skMayDecide({...head,login:'SKP_Artem'},sender,other),false);
+
+assert.ok(skOrderReview('project',{id:'owner'},{...reviewClient,blacklistReason:'Не звонить'},reviewOwner,[]).reasons.includes('Клиент находится на листе ЧС · Не звонить'));

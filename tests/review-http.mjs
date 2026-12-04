@@ -114,12 +114,13 @@ try{
  db.prepare('INSERT INTO clients(id,phone,data) VALUES(?,?,?)').run(blackClient.id,blackClient.phone,JSON.stringify(blackClient));
  const blackOrder={...zvdOrder,id:'black-order',clientId:blackClient.id,zvd:{at:new Date().toISOString(),by:'admin'},pv:true};
  db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(blackOrder.id,blackClient.id,JSON.stringify(blackOrder));
- const blackCommand={action:'markBlacklist',id:blackOrder.id,version:1,confirmed:true,responseMode:'entity-patch'};
+ const blackCommand={blacklistReason:'Просит не звонить',action:'markBlacklist',id:blackOrder.id,version:1,confirmed:true,responseMode:'entity-patch'};
  const operatorLogin=await fetch(base+'/api/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({login:'one',password})});
  assert.equal(operatorLogin.status,200);const opCookie=operatorLogin.headers.get('set-cookie').split(';')[0];
  const deniedBlack=await fetch(base+'/api/crm',{method:'POST',headers:{cookie:opCookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(blackCommand)});
  assert.equal(deniedBlack.status,400);
  assert.equal((await call('/api/crm',{...blackCommand,confirmed:false})).status,400);
+ for(const blacklistReason of [undefined,'   ','x'.repeat(1001)])assert.equal((await call('/api/crm',{...blackCommand,blacklistReason})).status,400);
  inject({match:'UPDATE orders SET data=?,version=version+1 WHERE id=? AND version=? AND NOT EXISTS',method:'run',when:'before',sql:"UPDATE clients SET version=version+1 WHERE id='black-client'"});
  assert.equal((await call('/api/crm',blackCommand)).status,400);used();
  assert.equal(JSON.parse(db.prepare("SELECT data FROM orders WHERE id='black-order'").get().data).status,'check');
@@ -128,6 +129,7 @@ try{
  const freed=black.data.entityPatch.state.clients.find(c=>c.id===blackClient.id);
  assert.equal(cancelled.status,'refused');assert.ok(cancelled.blacklistedAt);assert.equal(cancelled.zvd,undefined);
  assert.deepEqual(cancelled.items,blackOrder.items);assert.equal(cancelled.manager,'one');
+ assert.equal(freed.blacklistReason,'Просит не звонить');assert.equal(cancelled.blacklistReason,'Просит не звонить');
  assert.equal(freed.owner,'');assert.equal(freed.sheet,'ЧС');assert.equal(freed.releasedFromOwner,'one');
  assert.equal((await call('/api/crm',blackCommand)).status,400);
  assert.equal((await call('/api/crm',{...blackCommand,id:zvdOrder.id,version:zvdVersion()})).status,400,'Packing cannot be blacklisted by the review action');

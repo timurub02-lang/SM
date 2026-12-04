@@ -5,14 +5,14 @@ import {CallHistory} from './call-history';
 import {CrmHistory} from './crm-history';
 import {History as HistoryIcon} from 'lucide-react';
 import {addressLabels,type AddressParts} from '@/lib/address';
-import {stamp} from '@/lib/crm';
+import {stamp,clientSheetLabel} from '@/lib/crm';
 import type {ClientReminder} from '@/lib/client-reminders';
 import {ClientOrderHistory} from './client-order-history';
 import {ClientOrderRow} from './client-order-summary';
 import type {ClientOrderHistoryEntry,ClientOrderSummary} from '@/lib/client-order-history';
 import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle,DialogTrigger} from './ui/dialog';
 
-type Profile={source:string;assignedUntil:string;assigned:boolean;permanent:boolean;manager?:string;sheet:string;addressParts?:AddressParts;linkedPhones?:string[];reminders:ClientReminder[];id:string;version:number;orders:ClientOrderSummary[];legacyOrderHistory:ClientOrderHistoryEntry[];name:string;city:string;address:string;owner:string|null;phone?:string;biography?:string};
+type Profile={blacklistReason?:string;source:string;assignedUntil:string;assigned:boolean;permanent:boolean;manager?:string;sheet:string;addressParts?:AddressParts;linkedPhones?:string[];reminders:ClientReminder[];id:string;version:number;orders:ClientOrderSummary[];legacyOrderHistory:ClientOrderHistoryEntry[];name:string;city:string;address:string;owner:string|null;phone?:string;biography?:string};
 
 export function RedemptionClientView({orderId,name}:{orderId:string;name:string}){
  const [open,setOpen]=useState(false);
@@ -49,7 +49,7 @@ export function RedemptionClientView({orderId,name}:{orderId:string;name:string}
        <div><dt>ФИО клиента</dt><dd>{profile.name}</dd></div>
        {profile.phone!==undefined&&<div><dt>Телефон</dt><dd>{profile.phone||'Не указан'}</dd></div>}
        <div><dt>Ответственный менеджер</dt><dd>{profile.manager||profile.owner||'Не назначен'}</dd></div>
-       <div><dt>Лист базы</dt><dd>{profile.sheet||'—'}</dd></div>
+       <div><dt>Лист базы</dt><dd>{clientSheetLabel(profile)||'—'}</dd></div>
        <div className="col-span-full"><dt>Адрес клиента</dt><dd>{profile.address||'Не указан'}</dd></div>
        {Object.entries(addressLabels).map(([key,label])=>{const value=profile.addressParts?.[key as keyof AddressParts]||(key==='city'?profile.city:'');return value&&<div key={key}><dt>{label}</dt><dd>{value}</dd></div>;})}
        {profile.biography&&<div className="col-span-full"><dt>Биография</dt><dd>{profile.biography}</dd></div>}

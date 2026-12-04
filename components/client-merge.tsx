@@ -1,4 +1,5 @@
 'use client';
+import {clientSheetLabel} from '@/lib/crm';
 import {useState} from 'react';
 import {BaseClientSearch} from './base-client-search';
 import {money,total,statuses,type Client,type Order} from '@/lib/crm';
@@ -20,7 +21,7 @@ export function ClientMerge({first,actorId,onClose,onMerged}:{first:Client;actor
   <p className="muted">Сравните ФИО, телефоны и адрес. Объединение — только после вашего подтверждения.</p>
   <div className={preview?'client-merge-workspace is-preview':'client-merge-workspace'}>
    <div className="client-merge-selected"><h4>Выбрано карточек: {cards.length}</h4><div className="client-merge-cards">{cards.map(c=><article className="client-merge-card" key={c.id}>
-    <div className="client-merge-card-heading"><b>{c.name}</b><small>База {c.baseType==='J'?'Ж':'М'} · {c.sheet}</small></div>
+    <div className="client-merge-card-heading"><b>{c.name}</b><small>База {c.baseType==='J'?'Ж':'М'} · {clientSheetLabel(c)}</small></div>
     <div className="client-merge-phones">{[c.phone,...c.linkedPhones||[]].join(', ')}</div>
     <div className="client-merge-address"><span className="muted">Адрес</span><p>{c.address||c.city||'Не указан'}</p></div>
     <div className="client-merge-owner"><span className="muted">Владелец</span><b>{ownerLabel(c)}</b></div>
