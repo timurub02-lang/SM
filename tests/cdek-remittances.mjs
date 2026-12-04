@@ -165,16 +165,23 @@ await historyFixture('90002');await db.prepare("INSERT INTO settings(id,data) VA
  await db.prepare("INSERT INTO settings(id,data) VALUES('cdek-1',?)").bind(JSON.stringify({clientId:'test',clientSecret:'test'})).run();
  let calls=[],mode='normal';
  const request=async(url,opts)=>{const u=new URL(url);calls.push(u.pathname+u.search);if(u.pathname.endsWith('/token'))return Response.json({access_token:'synthetic'});assert.equal(opts.method,undefined);if(mode==='error')return Response.json({}, {status:429});return Response.json(answer());};
- let summary=await syncCdekRemittances(db,request,Date.parse(at));assert.equal(summary.checked,2);assert.ok(calls.some(s=>s.includes('date=2026-10-29')));assert.ok(calls.some(s=>s.includes('date=2026-10-01')));
+ let summary=await syncCdekRemittances(db,request,Date.parse(at));assert.equal(summary.checked,9);assert.ok(calls.some(s=>s.includes('date=2026-10-29')));assert.ok(calls.some(s=>s.includes('date=2026-10-01')));
  calls=[];await syncCdekRemittances(db,request,Date.parse(at)+60000);assert.ok(!calls.some(s=>s.includes('date=2026-10-29')));assert.ok(calls.some(s=>s.includes('date=2026-10-02')));
  mode='error';summary=await syncCdekRemittances(db,request,Date.parse(at)+120000);assert.equal(summary.failed,1);
  mode='normal';calls=[];await syncCdekRemittances(db,request,Date.parse(at)+180000);assert.equal(calls.length,0,'No token or registry requests during backoff');
  await syncCdekRemittances(db,request,Date.parse(at)+421000);assert.ok(calls.some(s=>s.includes('date=2026-10-03')),'Failed day retried after backoff');
- await db.prepare("UPDATE settings SET data=? WHERE id='cdek-registry-sync-1'").bind(JSON.stringify({nextDay:'2026-10-29',todayCheckedAt:at})).run();
+ await db.prepare("UPDATE settings SET data=? WHERE id='cdek-registry-sync-1'").bind(JSON.stringify({nextDay:'2026-10-29',todayCheckedAt:at,recentCheckedAt:at})).run();
  calls=[];await syncCdekRemittances(db,request,Date.parse(at)+480000);assert.equal(calls.length,0,'Today is not polled again through the historical cursor');
  await syncCdekRemittances(db,request,Date.parse(at)+3600001);assert.equal(calls.filter(s=>s.includes('date=2026-10-29')).length,1);
+
+ await fixture('late-registry',{legacyLv:{track:'late-registry'}});
+ const lateRequest=async url=>new URL(url).pathname.endsWith('/token')?Response.json({access_token:'synthetic'}):Response.json(new URL(url).searchParams.get('date')==='2026-10-28'?answer(registry('LATE',90,'2026-10-28','late-registry')):answer());
+ await syncCdekRemittances(db,lateRequest,Date.parse(at)+7200002);
+ assert.equal((await row('late-registry')).cdekRemittances.length,1,'Hourly recent scan imports yesterday even with an old history cursor');
+ await syncCdekRemittances(db,lateRequest,Date.parse(at)+7200003,['2026-10-28']);
+ assert.equal((await row('late-registry')).cdekRemittances.length,1,'Manual repeat does not duplicate payment');
  async function retryCase(label,read,attempts,failed=false,retrySeconds=300){
-  const now=Date.parse(at)+60000,initial={nextDay:'2026-10-03',todayCheckedAt:at},signals=[];let tokenCalls=0;
+  const now=Date.parse(at)+60000,initial={nextDay:'2026-10-03',todayCheckedAt:at,recentCheckedAt:at},signals=[];let tokenCalls=0;
   await db.prepare("UPDATE settings SET data=? WHERE id='cdek-registry-sync-1'").bind(JSON.stringify(initial)).run();
   const result=await syncCdekRemittances(db,async(url,options)=>{
    if(new URL(url).pathname.endsWith('/token')){tokenCalls++;return Response.json({access_token:'synthetic'});}

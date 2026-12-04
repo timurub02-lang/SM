@@ -80,23 +80,24 @@ export async function applyCdekRegistries(d:Db,slot:number,data:unknown,at=new D
  return result;
 }
 const datePlus=(s:string,n:number)=>new Date(Date.parse(s)+n*86400000).toISOString().slice(0,10);
-export async function syncCdekRemittances(d:Db,request:typeof fetch=fetch,now=Date.now()){
+export async function syncCdekRemittances(d:Db,request:typeof fetch=fetch,now=Date.now(),requestedDates?:string[]){
  const started=performance.now();
  const today=new Date(now+3*3600000).toISOString().slice(0,10),at=new Date(now).toISOString();
  const accounts=(await d.prepare(`SELECT id,data FROM settings WHERE ${accountRowsWhere}`).all()).results;
  const totals={checked:0,added:0,conflicts:0,failed:0};
- // Existing shipment worker runs once a minute. Each account reads today once an hour,
+ // Recheck the recent eight days hourly: CDEK can publish a registry after its payment date.
  // plus one rotating historical day so late documents and newly imported orders are picked up.
  await Promise.all(accounts.map(async(a:{id:string;data:string})=>{
   const slot=Number(a.id.slice(5)),key='cdek-registry-sync-'+slot;
   const previous=await d.prepare('SELECT data FROM settings WHERE id=?').bind(key).first();
   const state=previous?JSON.parse(previous.data):{};
-  if(Date.parse(state.retryAt||'')>now)return;
+  if(Date.parse(state.retryAt||'')>now){if(requestedDates)totals.failed++;return;}
   const oldest=await d.prepare(`SELECT MIN(substr(json_extract(data,'$.redeemedAt'),1,10)) day FROM orders WHERE json_extract(data,'$.delivery') IN ('cdek_pickup','cdek_courier') AND json_extract(data,'$.status')='redeemed' AND COALESCE(json_extract(data,'$.testOnly'),0)<>1`).first();
   const start=day.safeParse(oldest?.day).success&&oldest.day<=today?oldest.day:today;
   const cursor=day.safeParse(state.nextDay).success&&state.nextDay>=start&&state.nextDay<=today?state.nextDay:start;
-  const todayFresh=now-Date.parse(state.todayCheckedAt||'')<3600000;
-  const dates=[...new Set([...(todayFresh?[]:[today]),...(!todayFresh||cursor!==today?[cursor]:[])])];
+  const recentFresh=now-Date.parse(state.recentCheckedAt||'')<3600000&&new Date(Date.parse(state.recentCheckedAt)+3*3600000).toISOString().slice(0,10)===today;
+  const recent=Array.from({length:8},(_,i)=>datePlus(today,-i));
+  const dates=requestedDates??[...new Set([...(recentFresh?[]:recent),...(recentFresh&&recent.includes(cursor)?[]:[cursor])])];
   if(!dates.length)return;
   let retryAt=now+5*60000;
   try{
@@ -124,8 +125,10 @@ export async function syncCdekRemittances(d:Db,request:typeof fetch=fetch,now=Da
     if(date===today)state.todayCheckedAt=at;
     if(date===cursor)state.nextDay=date>=today?start:datePlus(date,1);
    }
+   if(!requestedDates&&!recentFresh)state.recentCheckedAt=at;
    state.error=undefined;state.retryAt=undefined;
   }catch(e){totals.failed++;state.retryAt=new Date(retryAt).toISOString();state.error=e instanceof Error?e.message:'Ошибка чтения реестров СДЭК';}
+  if(requestedDates)return;
   state.checkedAt=at;
   await d.prepare('INSERT INTO settings(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind(key,JSON.stringify(state)).run();
  }));

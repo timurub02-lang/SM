@@ -23,7 +23,8 @@ try{
  for(const date of ['2026-11-30','2026-12-01','2026-12-04','2026-12-05']){const registry={slot:1,registry:date,date,receivedAt:date,rows:[{tracking:'TEST',basis:'ORDER',collected:10000,transferred:9000},{tracking:'FEE',basis:'ORDER',collected:0,transferred:-100}]};d.prepare('INSERT INTO settings(id,data) VALUES(?,?)').run('cdek-bank-registry:'+date,JSON.stringify(registry));}
  const response=await get('a');assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');const text=await response.text();assert(!text.includes('PRIVATE_TEST'));const result=JSON.parse(text);
  assert.equal(result.accounts.length,2);assert.equal(result.accounts[0].registries.length,2);assert.equal(result.accounts[0].collected,20000);assert.equal(result.accounts[0].transferred,17800);assert.equal(result.accounts[1].count,0);
- assert.equal((await fetch(url,{method:'POST',headers:{cookie:cookies.a,Origin:origin,'Content-Type':'application/json'},body:'{}'})).status,405);
+ assert.equal((await fetch(url,{method:'POST',headers:{cookie:cookies.a,Origin:origin,'Content-Type':'application/json'},body:'{}'})).status,400);
+ for(const who of ['o','h','l'])assert.equal((await fetch(url,{method:'POST',headers:{cookie:cookies[who],Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({date:'2026-12-03'})})).status,403);
  assert.equal(d.prepare("SELECT count(*) n FROM settings WHERE id LIKE 'cdek-bank-registry:%'").get().n,4);
  console.log('CDEK finance HTTP: admin-only, spoof protection, date bounds, totals, no secrets and read-only passed');
 }catch(error){console.error(logs);throw error;}finally{if(server&&server.exitCode===null){server.kill();await once(server,'exit');}d.close();rmSync(dir,{recursive:true,force:true});}
