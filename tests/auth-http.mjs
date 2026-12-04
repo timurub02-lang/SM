@@ -886,7 +886,9 @@ try{
  // New drafts freeze the configured duration; both call outcomes respect their deadline.
  const timerClient={id:'timer-client',name:'Timer client',phone:'+79990000987',owner:policyOperator.e.id,source:'Test',sheet:'К',returnSheet:'Т2',address:'101000, Test address',createdAt:new Date().toISOString()};
  db.prepare('INSERT INTO clients(id,phone,data) VALUES(?,?,?)').run(timerClient.id,timerClient.phone,JSON.stringify(timerClient));
- let timerResult=await call('/api/crm',{cookie:policyOperator.cookie,body:{action:'createOrder',clientId:timerClient.id,items:[{name:'Policy product',quantity:1,price:100}],addressConfirmed:true,delivery:'russian_post'}});assert.equal(timerResult.status,200,timerResult.text);
+ const missingPostalReason=await call('/api/crm',{cookie:policyOperator.cookie,body:{action:'createOrder',clientId:timerClient.id,items:[{name:'Policy product',quantity:1,price:100}],addressConfirmed:true,delivery:'russian_post'}});
+ assert.equal(missingPostalReason.status,400);assert.match(missingPostalReason.data.error,/причину выбора Почты России/);
+ let timerResult=await call('/api/crm',{cookie:policyOperator.cookie,body:{action:'createOrder',clientId:timerClient.id,items:[{name:'Policy product',quantity:1,price:100}],addressConfirmed:true,delivery:'russian_post',postalReason:'unavailable'}});assert.equal(timerResult.status,200,timerResult.text);
  let timerOrder=timerResult.data.state.orders.find(o=>o.clientId===timerClient.id);assert.equal(timerOrder.draftHours,24);
  const timerReminder=timerResult.data.state.reminders.find(r=>r.kind==='draft'&&r.orderId===timerOrder.id);assert.ok(timerReminder);assert.equal(timerReminder.resolved,false);assert.equal(timerReminder.due,internalDeadline(timerOrder.createdAt,24));
  assert.ok(!(await call('/api/crm',{cookie:chief.cookie})).data.reminders.some(r=>r.id===timerReminder.id));
@@ -994,7 +996,7 @@ try{
   const event=JSON.parse(db.prepare('SELECT data FROM events WHERE order_id=? ORDER BY at DESC LIMIT 1').get(pid).data);assert.ok(event.text.includes(kind==='delivery'?'Согласовать смену доставки с клиентом':kind==='clarification'?'Уточнить данные / связаться с клиентом':'Отработать отказ клиента'));
   assert.equal(returned.status,'rework');assert.equal(returned.returnKind,kind);assert.equal(returned.packingReworkDelivery,source);assert.equal(returned.extra,false);assert.equal(returned.finalHandoffAt,undefined);assert.equal(returned.packingWaybillAt,undefined);
   if(kind==='delivery')await step(policyOperator.cookie,{action:'transition',to:'confirm'},400);
-  returned=await step(policyOperator.cookie,{action:'updateOrder',delivery:target,address:packingBase.address,items:packingBase.items,addressConfirmed:true});
+  returned=await step(policyOperator.cookie,{action:'updateOrder',delivery:target,...(source!==target&&target==="russian_post"?{postalReason:"refused"}:{}),address:packingBase.address,items:packingBase.items,addressConfirmed:true});
   returned=await step(policyOperator.cookie,{action:'transition',to:'confirm',finalHandoffConfirmed:true});assert.equal(returned.status,'confirm');
   returned=await step(editor.cookie,{action:'transition',to:'packing'});assert.equal(returned.status,'packing');assert.equal(returned.delivery,target);
   if(kind==='refusal'){await step(editor.cookie,{action:'transition',to:'rework',returnKind:'refusal',reason:'Повторный отказ'},400);assert.equal(JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get(pid).data).status,'packing');}
