@@ -231,7 +231,7 @@ await historyFixture('90002');await db.prepare("INSERT INTO settings(id,data) VA
  try{
   await db.prepare("UPDATE settings SET data='{}' WHERE id='cdek-registry-sync-1'").run();
   const failure=await syncCdekRemittances(db,async url=>{if(new URL(url).pathname.endsWith('/token'))return Response.json({access_token:'synthetic'});throw new DOMException('timeout','TimeoutError');},Date.parse(at),['2026-10-28']);
-  assert.deepEqual(waits,[60000,60000,60000],'Registry authentication and both reads wait sixty seconds');
+  assert.deepEqual(waits,[110000,60000,60000,60000],'Registry authentication and both reads wait sixty seconds');
   assert.equal(failure.errors[0].slot,1);assert.match(failure.errors[0].message,/60/);
   await db.prepare("UPDATE settings SET data=? WHERE id='cdek-registry-sync-1'").bind(JSON.stringify({retryAt:new Date(Date.parse(at)+300000).toISOString()})).run();
   const paused=await syncCdekRemittances(db,()=>{throw Error('Must not call CDEK during backoff');},Date.parse(at),['2026-10-28']);

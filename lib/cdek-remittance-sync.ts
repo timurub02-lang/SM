@@ -81,6 +81,9 @@ export async function applyCdekRegistries(d:Db,slot:number,data:unknown,at=new D
 }
 const datePlus=(s:string,n:number)=>new Date(Date.parse(s)+n*86400000).toISOString().slice(0,10);
 export async function syncCdekRemittances(d:Db,request:typeof fetch=fetch,now=Date.now(),requestedDates?:string[]){
+ // Keep manual requests below the public proxy's 120-second limit, including retries.
+ const deadline=requestedDates?AbortSignal.timeout(110000):undefined;
+ const read:typeof fetch=deadline?(url,options)=>request(url,{...options,signal:AbortSignal.any([deadline,...(options?.signal?[options.signal]:[])])}):request;
  const started=performance.now();
  const today=new Date(now+3*3600000).toISOString().slice(0,10),at=new Date(now).toISOString();
  const accounts=(await d.prepare(`SELECT id,data FROM settings WHERE ${accountRowsWhere}`).all()).results;
@@ -102,14 +105,14 @@ export async function syncCdekRemittances(d:Db,request:typeof fetch=fetch,now=Da
   if(!dates.length)return;
   let retryAt=now+5*60000;
   try{
-   const token=await cdekToken(keys.clientId,keys.clientSecret,request,60000);
+   const token=await cdekToken(keys.clientId,keys.clientSecret,read,60000);
    for(const date of dates){
     let data:unknown;
     // Retry only the read, before validation or any financial writes.
     for(let attempt=0;;attempt++){
      let response:Response;
      try{
-      response=await request('https://api.cdek.ru/v2/registries?date='+date,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(60000)});
+      response=await read('https://api.cdek.ru/v2/registries?date='+date,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(60000)});
       if(response.ok){data=await response.json();break;}
      }catch(e){
       if(attempt||!(e instanceof TypeError||e instanceof Error&&e.name==='TimeoutError'))throw e;
@@ -128,7 +131,7 @@ export async function syncCdekRemittances(d:Db,request:typeof fetch=fetch,now=Da
    }
    if(!requestedDates&&!recentFresh)state.recentCheckedAt=at;
    state.error=undefined;state.retryAt=undefined;
-  }catch(e){fail(e instanceof Error&&e.name==='TimeoutError'?'СДЭК не ответил за 60 секунд':e instanceof TypeError?'Не удалось соединиться с СДЭК':e instanceof Error&&/^СДЭК (отклонил|временно|не выдал)|^СДЭК: реестры недоступны/.test(e.message)?e.message:'Не удалось обработать реестры; требуется повторная проверка');state.retryAt=new Date(retryAt).toISOString();state.error=e instanceof Error?e.message:'Ошибка чтения реестров СДЭК';}
+  }catch(e){fail(deadline?.aborted?'СДЭК не завершил проверку за 110 секунд с учётом повторной попытки':e instanceof Error&&e.name==='TimeoutError'?'СДЭК не ответил за 60 секунд':e instanceof TypeError?'Не удалось соединиться с СДЭК':e instanceof Error&&/^СДЭК (отклонил|временно|не выдал)|^СДЭК: реестры недоступны/.test(e.message)?e.message:'Не удалось обработать реестры; требуется повторная проверка');state.retryAt=new Date(retryAt).toISOString();state.error=e instanceof Error?e.message:'Ошибка чтения реестров СДЭК';}
   if(requestedDates)return;
   state.checkedAt=at;
   await d.prepare('INSERT INTO settings(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind(key,JSON.stringify(state)).run();
