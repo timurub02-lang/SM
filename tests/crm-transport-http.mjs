@@ -89,9 +89,13 @@ try{
  const head={id:'head',login:'head',name:'Head',role:'department_head',department:'1',salary:0,bonus:0,version:1};database.prepare('INSERT INTO employees(id,data) VALUES(?,?)').run(head.id,JSON.stringify(head));database.prepare('INSERT INTO auth_accounts VALUES(?,?,1)').run(head.id,hash);
  const h=await fetch(base+'/api/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({login:'head',password})});const headCookie=h.headers.get('set-cookie').split(';')[0];
  assert.equal((await get('/api/crm/history?clientId=c-111&orderId=o-c-111',headCookie)).data.total,0);
+ database.prepare("UPDATE clients SET data=json_set(data,'$.owner',''),version=version+1 WHERE id='c-111'").run();
  database.prepare("INSERT INTO incoming_calls(id,client_id,at,phone,called_number,shared_queue) VALUES('shared','c-111',?,'','',1)").run(now);
  if(process.env.CRM_SPLIT_READS==='1'){const card=await get('/api/crm?part=card&type=client&id=c-111',headCookie);assert.equal(card.status,200);assert.equal(card.data.clients[0].phone,'');assert.ok(card.data.orders.some(o=>o.id==='o-c-111'));}
  const shared=await get('/api/crm/history?clientId=c-111&orderId=o-c-111',headCookie);assert.equal(shared.status,200);assert.equal(shared.data.total,3,'shared incoming history must not be rejected by a different endpoint guard');
+ database.prepare("UPDATE clients SET data=json_set(data,'$.owner','two'),version=version+1 WHERE id='c-111'").run();
+ assert.equal((await get('/api/crm/history?clientId=c-111&orderId=o-c-111',headCookie)).data.total,0,'Shared access ends when the client acquires an owner in another department');
+ assert.equal(database.prepare("SELECT assignee_id FROM incoming_calls WHERE id='shared'").get().assignee_id,'two');
  // The lighter page projection must preserve the full snapshot's business filters and row payloads.
  const admin={...head,id:'admin',login:'admin',role:'admin'};
  database.prepare('INSERT INTO employees(id,data) VALUES(?,?)').run(admin.id,JSON.stringify(admin));database.prepare('INSERT INTO auth_accounts VALUES(?,?,1)').run(admin.id,hash);
