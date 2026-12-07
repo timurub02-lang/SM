@@ -31,7 +31,7 @@ try{
   const row=(await readIncoming(d,e,staff,[])).find(i=>i.id==='unknown');assert.ok(row.closedAt,'Closed for everyone');assert.equal(row.reason,'Связались, вопрос решён');
   await assert.rejects(incomingForAction(d,'unknown',e,staff),/уже закрыто/);
  }
- const buyer={id:'buyer',role:'redemption',name:'Buyer'},otherBuyer={id:'other-buyer',role:'redemption'};
+ const buyer={id:'buyer',role:'redemption',name:'Buyer',alias:'North'},otherBuyer={id:'other-buyer',role:'redemption'};
  for(const e of [buyer,otherBuyer])await d.prepare('INSERT INTO employees VALUES(?,?)').bind(e.id,JSON.stringify(e)).run();
  const buyerStaff=[...staff,buyer,otherBuyer];
  for(const [id,client,shared] of [['buyer-known','known',0],['buyer-shared','known',1],['buyer-unknown',null,0]]){
@@ -61,6 +61,7 @@ try{
    else await assert.rejects(incomingForAction(d,id,e,[]),/недоступно/);
   }
  }
+ assert.equal((await readIncoming(d,otherBuyer,[],[])).find(i=>i.id==='buyer-known').assigneeAlias,'North');
  assert.equal((await readIncoming(d,otherBuyer,[],[])).find(i=>i.id==='buyer-known').assigneeName,'Buyer','Assignee name survives a scoped staff list');
  assert.equal(await sharedIncomingClientAccess(d,staff[1],'known'),false,'Buyer queue cannot grant shared client-card access to heads');
  const orders=[{id:'a-own',clientId:'known',manager:'one',status:'draft'},{id:'z-foreign',clientId:'known',manager:'two',status:'confirm'},{id:'m-own',clientId:'known',manager:'one',status:'shipping'},{id:'closed',clientId:'known',manager:'one',status:'redeemed'},{id:'unrelated',clientId:'elsewhere',manager:'one',status:'draft'}];
