@@ -212,7 +212,7 @@ async function handleGET(request:Request){
   if(part==='bootstrap')return timing.finish(await conditionalJson(request,compactCrmState(state)));
 
   if(list?.success){
-   if(!user.employee||['courier','purchasing','redemption'].includes(user.employee.role))return Response.json({error:'Список недоступен'},{status:403});
+   if(!user.employee||['courier','purchasing'].includes(user.employee.role)||user.employee.role==='redemption'&&!(list.data.list==='orders'&&list.data.view==='post'))return Response.json({error:'Список недоступен'},{status:403});
    const q=list.data;
    if(q.list==='mine'){
     if(!['operator','department_head'].includes(user.employee.role))return Response.json({error:'Список недоступен'},{status:403});

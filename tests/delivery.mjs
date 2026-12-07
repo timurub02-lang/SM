@@ -23,7 +23,7 @@ const {authorizeCrm}=await import('../lib/permissions.ts');
 const post={id:'post-test',clientId:'client',manager:'operator',delivery:'russian_post',status:'shipping',contact:'none',due:'',items:[],createdAt:new Date().toISOString()};
 for(const status of ['shipping','pickup']){
  const order={...post,status};
- for(const role of ['logistic','chief_logistic','admin']){
+ for(const role of ['logistic','chief_logistic','admin','redemption']){
   const actor={id:role,role};
   assert.deepEqual(allowedOrderTransitions(order,role),['redeemed','returned']);
   for(const to of ['redeemed','returned']){
@@ -32,7 +32,7 @@ for(const status of ['shipping','pickup']){
   }
   for(const reason of ['', '   '])assert.throws(()=>validateTransition(order,'returned',{},reason,role),/причину/);
  }
- for(const role of ['operator','department_head','courier','redemption'])assert.equal(allowedOrderTransitions(order,role).includes('returned'),false);
+ for(const role of ['operator','department_head','courier'])assert.equal(allowedOrderTransitions(order,role).includes('returned'),false);
 }
 for(const delivery of ['cdek_pickup','cdek_courier','moscow_courier']){
  const order={...post,delivery};

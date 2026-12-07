@@ -10,7 +10,7 @@ import {releasedOrderReadOnly,canEditOrderRecipientName} from './crm.ts';
 import {impersonationBlocksPhone} from './impersonation.ts';
 import {canEditMoscowOrderDetails,canHandleCourierDoor,canEditRecalledCourierOrder,courierRecalledAtWarehouse} from './courier.ts';
 import {isLogistic,canCreateRedemptionStaff} from './crm.ts';
-import {canOperatorAmendMissed,canOperatorReachClient,canLogisticEditBasket,canLogisticEditOrder,orderEditingLocked,type Employee,type State,type Client,type Order} from './crm.ts';
+import {allowedOrderTransitions,canOperatorAmendMissed,canOperatorReachClient,canLogisticEditBasket,canLogisticEditOrder,orderEditingLocked,type Employee,type State,type Client,type Order} from './crm.ts';
 import {headDraftStage,departmentWorkStage,isDepartmentOrder} from './department-orders.ts';
 export function canOpenClientCard(e:Pick<Employee,'id'|'role'>,c?:Pick<Client,'owner'>){return !!c&&(e.role!=='operator'||c.owner===e.id);}
 export function ownsClient(e:Employee,c:Client,staff:Employee[]){return e.role==='admin'||e.role==='operator'&&c.owner===e.id||e.role==='department_head'&&!!e.department&&staff.some(x=>x.id===c.owner&&x.role==='operator'&&managesWorkDepartment(e,x.department,staff));}
@@ -75,6 +75,9 @@ export function authorizeCrm(e:Employee,p:any,s:State){
  if(['createOrder','requestOrder','decideOrderRequest'].includes(p.action))return allow(!!client&&ownsClient(e,client,s.employees)&&(p.action!=='decideOrderRequest'||e.role==='department_head'));
  if(['incomingBuyoutInfo','requestShipmentReturn','requestShipmentChange','requestOrderCancellation','requestOrderEdit','incomingResult'].includes(p.action)&&typeof p.incomingId==='string'&&['operator','department_head'].includes(e.role))return;
  if(!order||!seesOrder(e,order,s.employees))return allow(false);
+ if(e.role==='redemption'&&order.delivery==='russian_post'&&!['incomingResult','resolveShipmentRequest'].includes(p.action)){
+  return allow(p.action==='transition'&&allowedOrderTransitions(order,e.role).includes(p.to));
+ }
  if(p.action==='requestOrderEdit')return allow(canHeadRequestEdit(e,order,s.employees));
  if(p.action==='confirmByHead')return allow(isDepartmentOrder(e,order,s.employees)&&!!headConfirmationTarget(order));
  if(p.action==='requestOrderCancellation')return allow(['operator','department_head'].includes(e.role)&&typeof p.incomingId==='string');

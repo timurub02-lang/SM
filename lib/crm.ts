@@ -97,6 +97,7 @@ export function allowedOrderTransitions(o:Order,role?:string):Status[]{
  if(o.zvd)return role==='admin'&&o.status==='check'?['packing']:[];
  if(role==='department_head'&&!departmentWorkStage(o)&&!headDraftStage(o))return [];
  if(courierDoorRefusal(o))return [];
+ if(role==='redemption'&&o.delivery==='russian_post')return ['shipping','pickup'].includes(o.status)?['redeemed','returned']:[];
  if(o.delivery==="moscow_courier"&&o.courier)return o.status==="rework"&&['admin','operator','department_head'].includes(role||'')?["refused"]:[];
  if(courierRecalledAtWarehouse(o)){
   if(o.status==='rework')return ['admin','operator','department_head'].includes(role||'')?['packing','refused']:[];
