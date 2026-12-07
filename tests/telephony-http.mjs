@@ -483,8 +483,10 @@ try{
  for(const role of ['one','two','logistic','courier'])assert.equal((await api('/api/telephony',sharedCallbackTarget,cookies[role])).status,400,role);
  const changedOwnerGrant=await api('/api/telephony',sharedCallbackTarget,cookies.head);
  db.prepare("UPDATE clients SET data=json_set(data,'$.owner','one') WHERE id=?").run(sharedCallbackClient.id);
- assert.equal((await claimRequest(changedOwnerGrant.data)).status,403,'A newly assigned client revokes the shared callback');
+ assert.equal((await claimRequest(changedOwnerGrant.data)).status,409,'Assignment cancels the prepared shared callback even when the head can call for their operator');
+ assert.equal(db.prepare('SELECT status FROM phone_calls WHERE id=?').get(changedOwnerGrant.data.callId).status,'cancelled');
  db.prepare('UPDATE clients SET data=? WHERE id=?').run(sharedCallbackBefore,sharedCallbackClient.id);
+ db.prepare("UPDATE incoming_calls SET shared_queue=1,assignee_id=NULL,department_id='' WHERE id=?").run(sharedCallbackId);
  const activeOrderGrant=await api('/api/telephony',sharedCallbackTarget,cookies.head);
  const sharedOrder={id:'shared-callback-order',clientId:sharedCallbackClient.id,manager:'one',status:'draft',items:[],createdAt:new Date().toISOString(),version:1};
  db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(sharedOrder.id,sharedOrder.clientId,JSON.stringify(sharedOrder));

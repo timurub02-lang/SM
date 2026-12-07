@@ -45,5 +45,19 @@ try{
  await d.prepare('DROP TRIGGER reject_notice').run();
  await d.prepare("UPDATE auth_accounts SET enabled=0 WHERE employee_id='owner'").run();assert.equal(await reconcileIncomingOwners(d,'rollback',now),0,'Disabled owner cannot receive work');
  assert.equal(JSON.stringify((await d.prepare('SELECT * FROM clients WHERE id NOT IN (\'race\',\'rollback\') ORDER BY id').all()).results),clients);assert.equal(JSON.stringify((await d.prepare('SELECT * FROM orders WHERE id NOT IN (\'race\',\'rollback\') ORDER BY id').all()).results),orders);
+ // An existing shared ticket follows the new owner even without an order or manual handoff.
+ await fixture('shared',{owner:'',assignee:null,noOrder:true});
+ await d.prepare("UPDATE incoming_calls SET shared_queue=1,handoff='' WHERE id='shared'").run();
+ assert.equal(await reconcileIncomingOwners(d,'shared',now),0);
+ await d.prepare("UPDATE clients SET data=json_set(data,'$.owner','owner') WHERE id='shared'").run();
+ assert.equal(await reconcileIncomingOwners(d,'shared',now),0,'Disabled operator');
+ await d.prepare("UPDATE auth_accounts SET enabled=1 WHERE employee_id='owner'").run();
+ assert.equal(await reconcileIncomingOwners(d,'shared',now),1);
+ assert.equal(await reconcileIncomingOwners(d,'shared',now),0);
+ const assigned=await row('shared');
+ assert.deepEqual([assigned.assignee_id,assigned.department_id,assigned.shared_queue,assigned.closed_at,assigned.missed_until,assigned.missed_at,assigned.handoff],['owner','2',0,null,'',at,'']);
+ assert.equal((await d.prepare("SELECT count(*) n FROM events WHERE client_id='shared'").first()).n,1);
+ assert.ok((await readIncoming(d,staff[1],staff,[])).some(i=>i.id==='shared'));
+ assert.ok(!(await readIncoming(d,{id:'another-head',role:'department_head',department:'1'},staff,[])).some(i=>i.id==='shared'));
  console.log('Owner sync: free-only handoff, new active owner order, reset ND, preserved comments/audit, old-operator notification, correct head/gate, legacy/explicit/team exceptions, disabled/old/closed/paid guards, CAS, rollback, idempotence and unchanged clients/orders passed');
 }finally{d.close();}
