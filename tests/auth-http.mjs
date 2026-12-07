@@ -1342,13 +1342,15 @@ try{
  assert.equal(legacySaved.contact,'missed');assert.equal(legacySaved.reason,'Автоответчик');assert.deepEqual(legacySaved.items,legacyOrder.items);
  assert.ok(db.prepare("SELECT id FROM settings WHERE id='order-catalog-comparison-v2'").get());
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM events WHERE order_id=? AND json_extract(data,'$.text') LIKE 'Недозвон%'").get(legacyOrder.id).n,1);
- const cheatOrder={...legacyOrder,id:'moscow-cheatsheet',delivery:'moscow_courier',status:'packing',logisticComment:'Bring after 12',courier:{id:'missing-courier',name:'Assigned courier'}};
+ const cheatOperator=await fixture('cheat-operator');
+ db.prepare("UPDATE employees SET data=json_set(data,'$.alias',?) WHERE id=?").run('Courier alias',cheatOperator.e.id);
+ const cheatOrder={...legacyOrder,id:'moscow-cheatsheet',manager:cheatOperator.e.id,delivery:'moscow_courier',status:'packing',logisticComment:'Bring after 12',courier:{id:'missing-courier',name:'Assigned courier'}};
  db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(cheatOrder.id,cheatOrder.clientId,JSON.stringify(cheatOrder));
  const cheat=await call('/api/warehouse/waybill?format=cheatsheet&orderId='+cheatOrder.id,{cookie:legacyLog.cookie});
- assert.equal(cheat.status,200,cheat.text);assert.equal(cheat.data.amount,13000);assert.equal(cheat.data.author,'Test one');assert.equal(cheat.data.courier,'Assigned courier');assert.equal(cheat.data.comment,'Bring after 12');
+ assert.equal(cheat.status,200,cheat.text);assert.equal(cheat.data.amount,13000);assert.equal(cheat.data.author,'Courier alias');assert.equal(cheat.data.courier,'Assigned courier');assert.equal(cheat.data.comment,'Bring after 12');
  assert.equal(JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get(cheatOrder.id).data).packingWaybillAt,undefined);
  assert.equal((await call('/api/warehouse/waybill?format=cheatsheet&orderId='+legacyOrder.id,{cookie:legacyLog.cookie})).status,400);
- const cheatOperator=await fixture('cheat-operator');assert.equal((await call('/api/warehouse/waybill?format=cheatsheet&orderId='+cheatOrder.id,{cookie:cheatOperator.cookie})).status,403);
+ assert.equal((await call('/api/warehouse/waybill?format=cheatsheet&orderId='+cheatOrder.id,{cookie:cheatOperator.cookie})).status,403);
  console.log('Legacy contact migration, unchanged basket, event and Moscow cheatsheet permissions passed');
  const fastAdmin=await fixture('fast-save-admin','1','admin');
  const fastOrder={...legacyOrder,id:'fast-save-order',status:'check',address:'Test address'};

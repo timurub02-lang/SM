@@ -23,7 +23,7 @@ export function selectedPackingOrders(orders:Order[],ids:string[]){
 export function courierCheatsheet(order:Order,client:Client,manager?:Employee,courier?:Employee){
  return {id:order.id,client:client.name,phone:client.phone,address:order.address??client.address,
   comment:order.logisticComment||'—',courier:courier?.name||order.courier?.name||'—',
-  author:manager?.name||order.legacyLv?.originalOperatorLogin||order.manager||'—',
+  author:manager?.alias?.trim()||'—',
   amount:order.items.reduce((sum,item)=>sum+item.quantity*Math.round(item.price*100),0)/100};
 }
 export type CourierCheatsheetData=ReturnType<typeof courierCheatsheet>;
