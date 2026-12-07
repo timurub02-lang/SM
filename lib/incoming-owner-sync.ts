@@ -30,7 +30,10 @@ export async function reconcileIncomingOwners(d:ActivityDb,clientId='',now=new D
      SELECT 1 ${from}
      WHERE i.id=incoming_calls.id AND c.data=? AND e.id=? AND ${eligible})`).bind(row.owner_id,row.owner_id,handoff,moved?1:0,row.id,row.assignee_id,row.department_id,row.shared_queue,row.handoff,row.client_data,row.owner_id),
    d.prepare('INSERT INTO events(id,client_id,order_id,at,data) SELECT ?,?,?,?,? WHERE changes()>0 AND ?=1').bind(eventId,row.client_id,'',now,JSON.stringify(event),moved?1:0),
-   ...(fromQueue?[]:[d.prepare('INSERT OR IGNORE INTO reminders(employee_id,id,data,at) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM events WHERE id=?)').bind(row.assignee_id,notice.id,JSON.stringify(notice),now,eventId)])
+   ...(fromQueue?[d.prepare(`UPDATE phone_calls SET status='cancelled',ended_at=?,detail='Обращение передано владельцу клиента'
+    WHERE claimed_at IS NULL AND ended_at IS NULL AND status='preparing'
+     AND id IN (SELECT call_id FROM phone_call_incoming WHERE incoming_id=?)
+     AND EXISTS(SELECT 1 FROM events WHERE id=?)`).bind(now,row.id,eventId)]:[d.prepare('INSERT OR IGNORE INTO reminders(employee_id,id,data,at) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM events WHERE id=?)').bind(row.assignee_id,notice.id,JSON.stringify(notice),now,eventId)])
   ]);
   if(moved)changed+=result[0].meta.changes||0;
  }
