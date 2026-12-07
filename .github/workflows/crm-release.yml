@@ -87,6 +87,7 @@ jobs:
           node --experimental-strip-types tests/courier-workflow-http.mjs
           node --experimental-strip-types tests/purchasing-http.mjs
           node --experimental-strip-types tests/oktell-reset-http.mjs
+          node --experimental-strip-types tests/order-operator-transfer.mjs
           node --experimental-strip-types tests/premium-exclusion.mjs
           node --experimental-strip-types tests/order-premium-lifecycle-http.mjs
           node --experimental-strip-types tests/partner-cash-http.mjs

@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {openDatabase} from '../server/sqlite.ts';
+import {transferOrderOperator} from '../lib/order-operator-transfer.ts';
+import {operatorStats} from '../lib/operator-stats.ts';
+import {premiumCalculation} from '../lib/premium-calculation.ts';
+const db=openDatabase(':memory:');
+try {
+ for(const sql of ['CREATE TABLE employees(id TEXT PRIMARY KEY,version INTEGER)','CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE orders(id TEXT PRIMARY KEY,version INTEGER,data TEXT)','CREATE TABLE clients(id TEXT PRIMARY KEY,version INTEGER,data TEXT)','CREATE TABLE events(id TEXT PRIMARY KEY,client_id TEXT,order_id TEXT,at TEXT,data TEXT)'])await db.prepare(sql).run();
+ const at='2026-12-07T09:00:00Z',admin={id:'admin',role:'admin',version:1};
+ const staff=[admin,...['old','new'].map((id,i)=>({id,role:'operator',bonus:10+i*5,version:1})),...['head1','head2'].map((id,i)=>({id,role:'department_head',version:1,leaderPremium:{links:[{operatorId:i?'new':'old',rate:i?4:2}]}}))];
+ for(const e of staff)await db.prepare('INSERT INTO employees VALUES(?,1)').bind(e.id).run();
+ const client={id:'c',owner:'old',sheet:'К',source:''};
+ const order={id:'o',manager:'old',premiumManager:'old',createdAt:at,items:[],status:'redeemed',redeemedAt:at,delivery:'russian_post',paymentReceivedAt:at,paymentReceipt:{amount:1000}};
+ for(const [table,item] of [['clients',client],['orders',order]])await db.prepare('INSERT INTO '+table+' VALUES(?,1,?)').bind(item.id,JSON.stringify(item)).run();
+ const read=async(table,id)=>{const r=await db.prepare('SELECT * FROM '+table+' WHERE id=?').bind(id).first();return r?{...JSON.parse(r.data),version:r.version}:null;};
+ const change=async(target,version,actor=admin)=>transferOrderOperator(db,actor,staff,await read('orders','o'),await read('clients','c'),target,version,{id:crypto.randomUUID(),at,text:'Смена оператора'});
+ await assert.rejects(change('new',1,staff[3]),/администратор/);
+ await change('new',1);
+ const changed=await read('orders','o');
+ assert.equal((await read('clients','c')).owner,'new');
+ assert.equal(operatorStats({orders:[changed],employees:staff},admin,'','').find(r=>r.id==='new').created,1);
+ const rows=premiumCalculation([changed],admin,staff,'2026-12-1',{}).rows;
+ assert.equal(rows.find(r=>r.employee.id==='new').commission,150);
+ assert.equal(rows.find(r=>r.employee.id==='head2').commission,40);
+ const paid={status:'paid',orders:[{externalId:'o',amount:1000,employeeId:'new'}],rows:[{employeeId:'new',role:'operator',rate:15},{employeeId:'head2',role:'department_head',terms:{links:[{operatorId:'new',rate:4}]}}]};
+ const ledger={activePeriod:'2026-12-2',periods:{'2026-12-1':paid,'2026-12-2':{status:'open'}}};
+ await db.prepare("INSERT INTO settings VALUES('premium-ledger',?)").bind(JSON.stringify(ledger)).run();
+ await change('old',2);
+ const draft=id=>read('settings','premium-draft:2026-12-2:'+id);
+ assert.equal((await draft('new')).debt,150);assert.equal((await draft('head2')).debt,40);
+ assert.equal((await draft('old')).extra,100);assert.equal((await draft('head1')).extra,20);
+ await assert.rejects(change('new',2),/изменились/);
+ assert.equal((await draft('new')).debt,150);
+ await change('new',3);
+ assert.equal((await draft('old')).debt,100);assert.equal((await draft('head1')).debt,20);
+ assert.deepEqual((await read('settings','premium-ledger')).periods['2026-12-1'],paid);
+ console.log('Order transfer, permissions, statistics, operator and leader payroll, retry and reversal passed');
+}finally{db.close();}
