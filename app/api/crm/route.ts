@@ -1,5 +1,6 @@
 import {requiresPostalReason,readPostalReason} from '@/lib/postal-delivery-reason';
 import {statuses} from '@/lib/crm';
+import {transferOrderOperator} from '@/lib/order-operator-transfer';
 import {rollbackOrder} from '@/lib/order-rollback';
 import {prepareCRMCallsEmployeeSave} from '@/lib/crmcalls-employee-save';
 import {prepareCMCallsAccess} from '@/lib/cmcalls-access';
@@ -546,6 +547,13 @@ async function handlePOST(request:Request){
    d.prepare("INSERT INTO events(id,client_id,order_id,at,data) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND json_extract(data,'$._mutation')=?)").bind(e.id,c.id,o.id,e.at,json(e),o.id,mutation)
   ]);
   if(!result[0].meta.changes)throw Error('Заказ или клиент уже изменены. Обновите карточку и повторите');
+ }else if(p.action==='changeOrderOperator'){
+  if(employee?.role!=='admin')throw Error('Только администратор может сменить оператора');
+  const o=s.orders.find(o=>o.id===p.id),c=s.clients.find(c=>c.id===o?.clientId);
+  if(!o||!c)throw Error('Заказ или клиент не найден');
+  const name=(id:string)=>s.employees.find(e=>e.id===id)?.name||id||'Не назначен';
+  const e=ev(c.id,o.id,'Смена оператора заказа: '+name(o.manager)+' → '+name(p.operatorId)+' · клиент закреплён за '+name(p.operatorId));
+  await transferOrderOperator(d,employee,s.employees,o,c,p.operatorId,z.number().int().min(0).parse(p.version),e);
  }else if(p.action==='rollbackOrder'){
   if(employee?.role!=='admin')throw Error('Доступно только администратору');
   const o=s.orders.find(x=>x.id===p.id);if(!o)throw Error('Заказ не найден');
