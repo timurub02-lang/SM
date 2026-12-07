@@ -9,6 +9,7 @@ export function reportPostalBuyout(o:Order,e:Employee,staff:Employee[],at:string
  return {postalBuyoutReport:{id,at,by:e.id,name:e.name,status:'pending'}};
 }
 export function resolvePostalBuyout(o:Order,e:Employee,at:string,result:'paid'|'returned'|'sent'):Partial<Order>{
- if(!['admin','logistic','chief_logistic'].includes(e.role)||!postalBuyoutPending(o))throw Error('Сообщение о выкупе недоступно для проверки');
+ const mayDecide=['admin','logistic','chief_logistic'].includes(e.role)||e.role==='redemption'&&result!=='sent';
+ if(!mayDecide||!postalBuyoutPending(o))throw Error('Сообщение о выкупе недоступно для проверки');
  return {postalBuyoutReport:{...o.postalBuyoutReport!,status:result,decidedAt:at,decidedBy:e.id,decidedName:e.name}};
 }
