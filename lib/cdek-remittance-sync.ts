@@ -1,7 +1,6 @@
 import {accountRowsWhere} from './cdek-accounts.ts';
 import {withOrderChanges} from './order-change-history.ts';
 import {initCdekUnmatched,saveCdekUnmatched,resolveCdekUnmatched} from './cdek-unmatched.ts';
-import {initCdekHistoryRecovery,recoverCdekHistory} from './cdek-history-recovery.ts';
 import {registryDay as day,registryResponse as responseSchema,bankRegistries,saveBankRegistries} from './cdek-bank-registry.ts';
 import {cdekToken} from './cdek.ts';
 import {sameRemittance,hasRemittanceConflict,type CdekRemittance} from './cdek-remittance.ts';
@@ -25,7 +24,6 @@ export async function applyCdekRegistries(d:Db,slot:number,data:unknown,at=new D
  const payments=registryPayments(data,slot);
  const bankRows=allowedIds?[]:bankRegistries(data,slot,at);
  if(!dryRun&&!allowedIds)await saveBankRegistries(d,bankRows);
- await initCdekHistoryRecovery(d);
  await initCdekUnmatched(d);
  const rows=(await d.prepare(`SELECT o.id,o.data,o.version,s.data shipment FROM orders o LEFT JOIN settings s ON s.id='cdek-shipment-'||o.id WHERE (json_extract(o.data,'$.delivery') IN ('cdek_pickup','cdek_courier') OR (json_extract(o.data,'$.delivery') IS NULL AND json_extract(o.data,'$.cdekHistoryRecovery') IS NOT NULL))`).all()).results;
  const ledgerRow:{data:string}|null=await d.prepare("SELECT data FROM settings WHERE id='premium-ledger'").first();
@@ -49,11 +47,7 @@ export async function applyCdekRegistries(d:Db,slot:number,data:unknown,at=new D
   const candidates=byTracking.get(tracking)||[];
   if(candidates.length>1){result.ambiguous++;continue;}
   if(!candidates.length&&!allowedIds){
-   const recovery=await recoverCdekHistory(d,tracking,receipts.map(r=>({...r,receivedAt:at})),at,dryRun);
-   if(recovery.status==='created'){if(!dryRun)await resolveCdekUnmatched(d,receipts);result.recovered++;result.orderIds.push(recovery.id);if(recovery.conflict)result.conflicts++;else result.added++;continue;}
-   if(recovery.status==='archived'){if(!dryRun)await resolveCdekUnmatched(d,receipts);result.archived++;continue;}
-   if(recovery.status==='ambiguous'){result.ambiguous++;continue;}
-   if(recovery.status==='race'){result.races++;continue;}
+   // Registries are payment evidence, never authority to create working orders.
    if(!dryRun)await saveCdekUnmatched(d,receipts,at);
   }
   const row=candidates[0];

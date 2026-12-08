@@ -67,6 +67,14 @@ try{
  await d.prepare("UPDATE crm_read_models SET data='broken' WHERE kind='finance-meta'").run();assert.equal((await readPreparedModel(d,'finance-meta','global')).status,'error');
  await d.prepare("UPDATE crm_read_models SET data='{}' WHERE kind='finance-meta'").run();assert.equal((await readPreparedModel(d,'finance-meta','global',undefined,Date.now(),'$.missing')).status,'error');
  const before=await readModelSource(d);await d.prepare("UPDATE orders SET data=json_set(data,'$.comment','harmless'),version=version+1 WHERE id='o'").run();assert.equal((await readModelSource(d)).financeRevision,before.financeRevision,'ordinary card notes do not rebuild finance');
+ for(const [key,value] of [['premiumExclusion',{at:'now',by:'admin',reason:'historical recovery'}],['premiumRestoredAt','2026-12-08'],['premiumManager','another-op']]){
+  const source=await readModelSource(d);
+  await d.prepare("UPDATE orders SET data=json_set(data,?,json(?)),version=version+1 WHERE id='o'").bind('$.'+key,JSON.stringify(value)).run();
+  assert.notEqual((await readModelSource(d)).financeRevision,source.financeRevision,key+' must invalidate payroll and stages');
+  const changed=await readModelSource(d);
+  await d.prepare("UPDATE orders SET data=json_remove(data,?),version=version+1 WHERE id='o'").bind('$.'+key).run();
+  assert.notEqual((await readModelSource(d)).financeRevision,changed.financeRevision,key+' removal must invalidate payroll');
+ }
  // A coherent older context may publish during ordinary saves; its source token exposes staleness.
  const contextSource=await readModelSource(d),contextWrite={...write,kind:'context',scope:'concurrent',sourceRevision:'old-scope',accessRevision:contextSource.accessRevision};
  let edited=false;
