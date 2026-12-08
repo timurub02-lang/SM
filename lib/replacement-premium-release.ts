@@ -1,7 +1,7 @@
 import type {ActivityDb} from './activity-store.ts';
 import type {Order} from './crm.ts';
 import {orderKey} from './premium-ledger.ts';
-import {orderDisplayGroup} from './order-premium-stage.ts';
+import {orderFinancialGroup} from './order-premium-stage.ts';
 
 export async function premiumReleaseGroups(d:ActivityDb,stages:Record<string,Order['premiumStage']>){
  const groups:Record<string,string[]>={};
@@ -10,7 +10,7 @@ export async function premiumReleaseGroups(d:ActivityDb,stages:Record<string,Ord
   WHERE a.released_at IS NULL AND json_extract(o.data,'$.status')='redeemed'`).all();
  for(const row of rows.results){
   const order=JSON.parse(row.data) as Order;
-  const group=orderDisplayGroup({...order,premiumStage:stages[orderKey(order)]});
+  const group=orderFinancialGroup({...order,premiumStage:stages[orderKey(order)]});
   if(group.id==='accrued'||group.id==='premium_paid')(groups[group.label]??=[]).push(row.id);
  }
  return groups;

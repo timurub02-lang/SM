@@ -8,7 +8,7 @@ const accrued={id:'accrued',label:'Начислено'};
 const paid={id:'premium_paid',label:'Выплачено'};
 export const orderDisplayGroups=orderGroups.flatMap(group=>group.id==='new'?[group,transferred]:group.id==='paid'?[group,accrued,paid]:[group]);
 // Financial stages only affect the order list, never fulfilment or retention.
-export function orderDisplayGroup(order:Order){
+export function orderFinancialGroup(order:Order){
  if(order.zvd)return transferred;
  if(order.status==='confirm')return transferred;
  if(order.status==='redeemed'&&order.premiumStage?.periodId){
@@ -18,6 +18,13 @@ export function orderDisplayGroup(order:Order){
  // Imported LV labels are provisional: they do not enter the paid payroll ledger.
  if(order.status==='redeemed'&&(order.legacyLv?.paymentPendingReview||legacyPremiumPaid(order)))return paid;
  return orderGroup(order);
+}
+
+// This explicit exclusion moves a row in the workspace only. It creates no payroll stage.
+export function orderDisplayGroup(order:Order){
+ const group=orderFinancialGroup(order);
+ return group.id==='paid'&&order.status==='redeemed'&&order.premiumExclusion?.showAsAccrued
+  ?{id:accrued.id,label:'Начислено · Без премии'}:group;
 }
 
 export function orderCurrentStatusLabel(order:Order){

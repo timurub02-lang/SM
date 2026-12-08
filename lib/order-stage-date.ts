@@ -11,7 +11,10 @@ export function orderStageDate(o:Order):{label:string;at?:string}{
   case 'accepted':label='Принят';at=o.confirmedAt;break;
   case 'sent':label='Отправлен';at=o.shippedAt;break;
   case 'paid':label='Оплачен';at=o.redeemedAt;break;
-  case 'accrued':label='Деньги получены';at=premiumRemittance(o)?.paymentDate||o.paymentReceivedAt;break;
+  case 'accrued':
+   if(o.premiumExclusion?.showAsAccrued){label='Переведён в «Начислено»';at=o.premiumExclusion.at;}
+   else{label='Деньги получены';at=premiumRemittance(o)?.paymentDate||o.paymentReceivedAt;}
+   break;
   case 'premium_paid':label='Выплачено';at=o.premiumStage?.paidAt;break;
   case 'cancelled':label='Отменён';at=o.cancelledAt;break;
   case 'returned':label='Возврат';at=o.returnedAt;break;
