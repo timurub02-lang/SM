@@ -609,8 +609,9 @@ async function handlePOST(request:Request){
    if(decision==='edit'){next.reworkHours=s.settings.orderPolicy!.reworkHours;next.reworkDeadline=reworkDeadlineFrom(now,next.reworkHours);next.timerCalendar='weekdays-v1';}
    text=decision==='edit'?'Логист передал заказ оператору на редактирование · '+o.editRequest!.reason:'Логист отклонил запрос редактирования · '+reason;
   }else if(p.action==='completeOrderEdit'){
-   next={...next,...completeOrderEdit(o,employee,z.string().min(1).parse(p.requestId),now),_mutation:next._mutation,updatedAt:now};
-   text='Оператор сохранил исправления и вернул заказ логисту на прежний этап · '+o.editRequest!.reason;
+   const noChanges=z.boolean().optional().default(false).parse(p.noChanges);
+   next={...next,...completeOrderEdit(o,employee,z.string().min(1).parse(p.requestId),now,noChanges),_mutation:next._mutation,updatedAt:now};
+   text=(noChanges?'Связался с клиентом, изменения не требуются · заказ возвращён логисту на прежний этап':'Оператор сохранил исправления и вернул заказ логисту на прежний этап')+' · '+o.editRequest!.reason;
   }else if(p.action==='requestOrderCancellation'){
    const incomingId=z.string().min(1).max(100).parse(p.incomingId),reason=z.string().trim().min(1,'Укажите причину отмены').max(1900).parse(p.reason);
    cancellationIncoming=await incomingForAction(d,incomingId,employee,s.employees,c.id);

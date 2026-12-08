@@ -7,6 +7,8 @@ for(const status of ['draft','confirm','extra','check','packing','phone']){
  assert.throws(()=>resolveOrderEdit(requested,op,'req','edit','','now'));
  const editing=resolveOrderEdit(requested,log,'req','edit','','now');assert.equal(editing.status,'rework');assert.equal(editing.returnKind,'clarification');assert.equal(editing.manager,'op');
  assert.throws(()=>completeOrderEdit(editing,op,'req','now'));
+ const noEdits=completeOrderEdit(editing,op,'req','done',true);assert.equal(noEdits.status,status);assert.equal(noEdits.editRequest.noChanges,true);assert.equal(noEdits.editRequest.savedAt,undefined);assert.deepEqual(noEdits.items,o.items);assert.equal(noEdits.confirmationStartedAt,o.confirmationStartedAt);assert.equal(noEdits.manager,o.manager);
+ assert.throws(()=>completeOrderEdit(editing,{...op,id:'other'},'req','now',true));assert.throws(()=>completeOrderEdit(editing,op,'stale','now',true));assert.throws(()=>completeOrderEdit({...editing,shippedAt:'sent'},op,'req','now',true));
  const done=completeOrderEdit({...editing,editRequest:{...editing.editRequest,savedAt:'saved'}},op,'req','done');assert.equal(done.status,status);assert.equal(done.confirmationStartedAt,o.confirmationStartedAt);assert.equal(done.manager,'op');assert.equal(done.editRequest.status,'completed');assert.equal(done.packingWaybillAt,o.packingWaybillAt);
  assert.throws(()=>requestOrderEdit(editing,op,'again','in','other','now'));
 }
