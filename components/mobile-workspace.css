@@ -10,6 +10,16 @@
 .crm-mobile nav button, .crm-mobile-order, .crm-mobile-row {
  min-height: 44px; padding: .65rem .85rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); color: var(--foreground);
 }
+.crm-mobile nav[aria-label="Разделы мобильной CRM"] button {
+ display: flex; align-items: center; justify-content: center; gap: .35rem; line-height: 1.2;
+}
+.mobile-menu-count {
+ flex: none; padding: .12rem .4rem; border-radius: .5rem; background: color-mix(in srgb, currentColor 12%, transparent);
+ font-size: .85em; font-variant-numeric: tabular-nums;
+}
+.crm-mobile .incoming-filters, .crm-mobile .incoming-tabs { min-width: 0; max-width: 100%; }
+.crm-mobile .incoming-tabs { height: auto; flex-wrap: wrap; }
+.crm-mobile .incoming-tabs button { min-height: 44px; }
 .mobile-base-choice {
  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
  padding: 4px; border: 1px solid var(--border); border-radius: 16px;

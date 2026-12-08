@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {openDatabase} from '../server/sqlite.ts';
 import {initIncoming,markIncomingMissed,readIncoming,canPlayMissedRecording} from '../lib/incoming.ts';
 import {initMissedHistory} from '../lib/incoming-missed-history.ts';
-import {incomingCounts,incomingIsMissed} from '../lib/incoming-status.ts';
+import {incomingCounts,incomingIsMissed,isNewIncoming} from '../lib/incoming-status.ts';
 const d=openDatabase(':memory:'),now='2026-11-17T10:00:00.000Z',until='2026-11-17T11:00:00.000Z';
 try{
  for(const sql of ['CREATE TABLE employees(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE clients(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE orders(id TEXT PRIMARY KEY,client_id TEXT,data TEXT,version INTEGER DEFAULT 1)','CREATE TABLE auth_accounts(employee_id TEXT,enabled INTEGER)','CREATE TABLE events(id TEXT PRIMARY KEY,client_id TEXT,order_id TEXT,at TEXT,data TEXT)'])await d.prepare(sql).run();
@@ -66,6 +66,10 @@ try{
  const oldUnknown=(await readIncoming(d,staff[2],staff,[])).find(i=>i.id==='unknown');
  assert.equal(oldUnknown.missedHistory.length,1);
  const sample=[...Array.from({length:3},()=>({})),...Array.from({length:4},()=>({missedUntil:until})),{closedAt:now},{spam:true}];
+ const arrivals=[{at:now},{at:now,closedAt:until},{at:now,spam:true},{at:now,blocked:true},
+  {at:now,missedAt:now,missedUntil:until},{at:now,handoff:{at:until}},
+  {at:now,missedAt:until,lastAt:tomorrow},{at:now,handoff:{at:until},lastAt:tomorrow}];
+ assert.deepEqual(arrivals.filter(isNewIncoming),[arrivals[0],arrivals[6],arrivals[7]]);
  assert.deepEqual(incomingCounts(sample,Date.parse(now)),{ready:3,missed:4});assert.deepEqual(incomingCounts(sample,Date.parse(until)),{ready:7,missed:0});
  assert.equal(JSON.stringify((await d.prepare('SELECT * FROM orders').all()).results),beforeOrders);assert.equal(JSON.stringify((await d.prepare('SELECT * FROM clients').all()).results),beforeClients);
  console.log('Incoming ND: all six roles, one-hour boundary, 3/4 counters, retry, repeat attempt, permissions, unknown, closed/spam and unchanged clients/orders passed');
