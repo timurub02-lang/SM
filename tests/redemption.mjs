@@ -100,11 +100,25 @@ try{
  await syncRedemption(d,new Date('2026-10-16T09:00:00Z'));assert(awaitingReturn(await row()));
  await assert.rejects(edit(op,{action:'refusal',result:'delivered'}),/недоступен/);await assert.rejects(edit(admin,{action:'refusal',result:'returned'}),/недоступен/);
  await assert.rejects(edit(buyer,{action:'refusal',result:'delivered'}),/недоступен/);
- await d.prepare('UPDATE orders SET data=?').bind(JSON.stringify({...order,cdekStatus:{code:'DELIVERED'}})).run();await syncRedemption(d,now);assert(awaitingReturn(await row()));
  for(const actor of [buyer,admin])for(const change of [{action:'courier',result:'courier'},{action:'nd',result:'none'},{action:'date',result:'date',date:'2026-10-18'},{action:'client_delivered',result:'client_delivered'}])await assert.rejects(edit(actor,change),/недоступен/);
  assert(awaitingReturn(await row()));
  await assert.rejects(edit(buyer,{action:'refusal',result:'returned'}),/накладной/);await edit(buyer,{action:'refusal',result:'returned',returnWaybill:'TEST-RETURN-123'});assert.equal((await row()).returnWaybill,'TEST-RETURN-123');await syncRedemption(d,now);assert.equal((await row()).result,'returned');
  await d.prepare('UPDATE orders SET data=?').bind(JSON.stringify(order)).run();assert(!inWorkday(await row(),'2026-10-16'));assert(!inWorkday(await row(),'2026-10-15'));assert(!awaitingReturn(await row()));
+ for(const result of ['to_return','returned']){
+  await d.prepare("UPDATE redemption_entries SET data=json_set(data,'$.result',?)").bind(result).run();
+  await d.prepare("UPDATE orders SET data=json_set(data,'$.status','returned','$.warehouseReturnedAt',?,'$.cdekStatus.code','DELIVERED')").bind(now.toISOString()).run();
+  await syncRedemption(d,now);assert.equal((await row()).result,result);
+  await d.prepare("UPDATE orders SET data=json_remove(data,'$.warehouseReturnedAt')").run();
+  await syncRedemption(d,now);
+  const delivered=await row();
+  assert.equal(delivered.result,'delivered');assert.equal(delivered.author,'API');
+  assert.equal(delivered.returnWaybill,'TEST-RETURN-123');
+  assert(inWorkday(delivered,dayOf(now)));assert(!inWorkday(delivered,'2026-10-16'));
+  const last=await d.prepare("SELECT data FROM redemption_history WHERE order_id='o' ORDER BY id DESC LIMIT 1").first();
+  assert.equal(JSON.parse(last.data).changeKind,'delivery');
+  await syncRedemption(d,now);assert.equal((await row()).version,delivered.version);
+ }
+ await d.prepare('UPDATE orders SET data=?').bind(JSON.stringify(order)).run();
  assert.deepEqual(allowedResults('work',{storageUntil:'2026-10-18'},'operator','2026-10-15'),['date']);
  assert.deepEqual(allowedResults('date',{storageUntil:'2026-10-15'},'redemption','2026-10-15'),[]);
  assert.deepEqual(allowedResults('refusal',{storageUntil:'2026-10-15'},'operator','2026-10-15'),['to_return']);

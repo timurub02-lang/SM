@@ -69,6 +69,17 @@ try{
  mode='return-label';assert.equal((await syncCdekShipments(db,request)).changed,0);assert.equal((await row('RETRY')).status,'shipping');
  mode='normal';await syncCdekShipments(db,request);assert.equal((await row('RETRY')).status,'redeemed');assert.equal((await shipment('RETRY')).syncError,undefined);
  await reset();await fixture('DELETING',{}, {state:'deleting'});await fixture('INVALID',{}, {state:'invalid'});await fixture('NO-UUID',{}, {uuid:undefined});await fixture('TEST',{testOnly:true});await fixture('RETURNED',{status:'returned'});await fixture('CANCELLED',{status:'refused'});assert.equal((await syncCdekShipments(db,request)).checked,0);assert.equal(calls.length,0);
+ await reset();
+ for(const [id,status,result] of [['RETURN-REQUEST','refused','to_return'],['RETURN-LABEL','returned','returned'],['BACK-IN-STOCK','returned','returned']]){
+  await fixture(id,{status,...(id==='BACK-IN-STOCK'?{warehouseReturnedAt:at}:{})});
+  await db.prepare('INSERT INTO redemption_entries(order_id,entered_at,data) VALUES(?,?,?)').bind(id,at,JSON.stringify({result})).run();
+ }
+ mode='return-label';assert.equal((await syncCdekShipments(db,request)).changed,0);
+ mode='normal';assert.deepEqual(await syncCdekShipments(db,request),{checked:2,changed:2,failed:0});
+ assert.equal((await row('RETURN-REQUEST')).cdekStatus.code,'DELIVERED');
+ assert.equal((await row('RETURN-LABEL')).cdekStatus.code,'DELIVERED');
+ assert.equal((await row('RETURN-LABEL')).status,'returned');
+ assert.equal((await row('BACK-IN-STOCK')).cdekStatus,undefined);
  await reset();await fixture('RACE');race=async()=>{const s=await shipment('RACE');await db.prepare('UPDATE settings SET data=? WHERE id=?').bind(JSON.stringify({...s,state:'deleting'}),'cdek-shipment-RACE').run();};assert.equal((await syncCdekShipments(db,request)).failed,1);assert.equal((await row('RACE')).status,'shipping');assert.equal((await shipment('RACE')).state,'deleting');
  await reset();await fixture('EDIT');race=async()=>{await db.prepare("UPDATE orders SET data=json_set(data,'$.comment','newer edit'),version=version+1 WHERE id='EDIT'").run();};assert.equal((await syncCdekShipments(db,request)).failed,1);assert.equal((await row('EDIT')).status,'shipping');assert.equal((await row('EDIT')).comment,'newer edit');assert.equal((await db.prepare('SELECT COUNT(*) n FROM events').first()).n,0);
  await reset();const atomic=await fixture('ATOMIC');const previous=JSON.stringify(atomic.s);await db.prepare("CREATE TRIGGER test_event_failure BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'synthetic audit failure'); END").run();
