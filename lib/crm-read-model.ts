@@ -40,7 +40,7 @@ export async function initPreparedModels(d:ActivityDb){
      if(table==='employees')access='OLD.data IS NOT NEW.data OR OLD.version IS NOT NEW.version';
      if(table==='auth_accounts')access='OLD.enabled IS NOT NEW.enabled OR OLD.password_hash IS NOT NEW.password_hash';
      if(table==='employees')finance='OLD.data IS NOT NEW.data';
-     if(table==='orders')finance=['id','manager','status','testOnly','priorPremiumPaid','legacyLv','importedPayment','delivery','paymentReceivedAt','paymentReceipt','paymentReceivedAmount','cdekRemittances','cdekHistoryRecovery','premiumStage'].map(key=>`json_extract(OLD.data,'$.${key}') IS NOT json_extract(NEW.data,'$.${key}')`).join(' OR ');
+     if(table==='orders')finance=['id','manager','premiumManager','premiumExclusion','premiumRestoredAt','status','testOnly','priorPremiumPaid','legacyLv','importedPayment','delivery','paymentReceivedAt','paymentReceipt','paymentReceivedAmount','cdekRemittances','cdekHistoryRecovery','premiumStage'].map(key=>`json_extract(OLD.data,'$.${key}') IS NOT json_extract(NEW.data,'$.${key}')`).join(' OR ');
     }
     if(table==='settings'){
      access='0';
