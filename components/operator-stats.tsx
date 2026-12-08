@@ -10,7 +10,7 @@ import {BarChart3,ChevronLeft,ChevronRight} from 'lucide-react';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
 import {shiftStatsPeriod,buyoutStatsByDay,operatorStats,sortOperatorStats,type StatsSortKey, type operatorStatsSummary} from '../lib/operator-stats';
 import {money,statuses,type Order,type State,type Employee} from '../lib/crm';
-export function OperatorStats({state,actor,onOpenOrder,detailOpen}:{state:State;actor:Employee;onOpenOrder:(id:string)=>void;detailOpen:boolean}){
+export function OperatorStats({state,actor,onOpenOrder,detailOpen,mobile=false}:{mobile?:boolean;state:State;actor:Employee;onOpenOrder:(id:string)=>void;detailOpen:boolean}){
  const departments=useDepartments();
 
  const shippedOnly=actor.role==='redemption';
@@ -50,8 +50,8 @@ export function OperatorStats({state,actor,onOpenOrder,detailOpen}:{state:State;
  const allOrders=(key:'created'|'inWork'|'cancelled'|'confirmed'|'awaitingShipment'|'sent')=>rows.flatMap(r=>r.orderLists[key]);
  const count=rows.reduce((n,r)=>n+r.created,0),amount=rows.reduce((n,r)=>n+Math.round(r.amount*100),0)/100;
  return <>
-  <button className="secondary" onClick={()=>{const today=new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"});setFrom(today);setTo(today);setOpen(true);}} title="Статистика операторов"><BarChart3 size={18}/>Статистика</button>
-  <Dialog open={visible} onOpenChange={setOpen}>{visible&&<DialogContent className="form-dialog operator-stats-dialog">
+  <button className={mobile?"secondary mobile-stats-trigger":"secondary"} aria-haspopup="dialog" onClick={()=>{const today=new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"});setFrom(today);setTo(today);setOpen(true);}} title="Статистика операторов"><BarChart3 size={18}/>Статистика</button>
+  <Dialog open={visible} onOpenChange={setOpen}>{visible&&<DialogContent className={`form-dialog operator-stats-dialog${mobile?" mobile-stats-dialog":""}`}>
    <DialogHeader><DialogTitle>Статистика операторов</DialogTitle><DialogDescription>{section==='confirmation'?'Подтверждённые и переданные на упаковку заказы: автор согласия клиента и текущее состояние. Даты — по Москве.':section==='shipped'?'Заказы по дате отправки и их текущий выкуп. Даты — по Москве.':section==='base'?'Закреплённые клиенты операторов и отделов.':section==='buyouts'?'По дате выкупа, включая перенесённые заказы ЛВ. Даты — по Москве.':'Заказы из Скорозвона и CRM, созданные за выбранный период. Даты — по Москве.'}</DialogDescription></DialogHeader>
    <div className="stack">
     <Tabs value={section} onValueChange={value=>{setSection(value);setSort({key:value==='buyouts'?'buyoutCount':'created',ascending:false});}}><TabsList aria-label="Вид статистики">{!shippedOnly&&<><TabsTrigger value="created">Созданные заказы</TabsTrigger><TabsTrigger value="buyouts">Выкупы</TabsTrigger><TabsTrigger value="confirmation">Подтверждение</TabsTrigger></>}<TabsTrigger value="shipped">Отправленные</TabsTrigger>{actor.role==='admin'&&<TabsTrigger value="base">База</TabsTrigger>}</TabsList></Tabs>

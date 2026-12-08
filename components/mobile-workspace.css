@@ -66,3 +66,36 @@
  .crm-mobile-detail .order-detail-tabs [role="tab"],
  .client-profile-dialog .tabs-line [role="tab"] { flex: 0 1 auto; height: auto; min-height: 44px; }
 }
+
+.crm-mobile > header { justify-content: flex-start; gap: .5rem; }
+.crm-mobile .mobile-search-trigger { width: 44px; height: 44px; padding: 0; }
+.crm-mobile .mobile-stats-trigger { margin-inline-start: auto; min-height: 44px; }
+.mobile-stats-dialog.operator-stats-dialog {
+ display: flex; flex-direction: column; width: min(100%, 42rem)!important;
+ max-height: calc(100dvh - 16px); top: 8px!important; overflow: hidden;
+}
+.mobile-stats-dialog > [data-slot="dialog-header"] { padding-inline-end: 32px; text-align: start; }
+.mobile-stats-dialog > .stack { overflow-y: auto; min-width: 0; min-height: 0; }
+.mobile-stats-dialog [role="tablist"] {
+ display: flex; flex-wrap: wrap; width: 100%; height: auto; justify-content: flex-start;
+}
+.mobile-stats-dialog [role="tab"] { flex: 1 1 auto; height: auto; min-height: 44px; }
+.mobile-stats-dialog.operator-stats-dialog .stats-period { gap: 8px; align-items: end; }
+.mobile-stats-dialog.operator-stats-dialog .stats-period label:has(input[type="date"]) {
+ display: grid; flex: 1 1 40%; min-width: 0;
+}
+.mobile-stats-dialog.operator-stats-dialog .stats-period input[type="date"] {
+ box-sizing: border-box; min-width: 0; width: 100%; min-height: 44px; font-size: 16px;
+}
+.mobile-stats-dialog.operator-stats-dialog .stats-period button.secondary { min-height: 44px; }
+.mobile-stats-dialog .stats-departments { margin-inline-start: 0; }
+.mobile-stats-dialog .stats-results, .mobile-stats-dialog .stats-table-wrap { min-width: 0; max-width: 100%; }
+.mobile-stats-dialog.operator-stats-dialog .stats-table { min-width: 0; table-layout: auto; }
+.mobile-stats-dialog.operator-stats-dialog .stats-table col:first-child { width: auto!important; }
+.mobile-stats-dialog.operator-stats-dialog .stats-table :is(th,td) { min-width: 6rem; }
+.mobile-stats-dialog.operator-stats-dialog .stats-table :is(th,td):first-child {
+ position: sticky; left: 0; z-index: 1; min-width: 6rem; max-width: 8rem;
+ white-space: normal; overflow-wrap: anywhere; background: var(--card);
+}
+.mobile-stats-dialog.operator-stats-dialog .stats-table :is(thead,tfoot) th:first-child { z-index: 2; }
+.mobile-stats-dialog.operator-stats-dialog .stats-table .stats-metric { min-height: 44px; }
