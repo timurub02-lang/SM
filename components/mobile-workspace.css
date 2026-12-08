@@ -5,11 +5,23 @@
 .crm-mobile header, .crm-mobile-row {
  display: flex; align-items: center; justify-content: space-between; gap: .75rem;
 }
+.crm-mobile .mobile-crm-brand { min-height: 44px; padding-inline: .25rem; font-weight: 700; }
 .crm-mobile nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; margin-block: 1rem; }
 .crm-mobile nav button, .crm-mobile-order, .crm-mobile-row {
  min-height: 44px; padding: .65rem .85rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); color: var(--foreground);
 }
-.crm-mobile nav button[aria-current] { background: var(--primary); color: var(--primary-foreground); }
+.mobile-base-choice {
+ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
+ padding: 4px; border: 1px solid var(--border); border-radius: 16px;
+}
+.mobile-base-choice button { min-height: 52px; border-radius: 12px; font-size: 1rem; }
+.crm-mobile nav button[aria-current="page"], .mobile-base-choice button[aria-pressed="true"] {
+ background: #245caa; border-color: #245caa; color: white; font-weight: 700;
+}
+.crm-mobile .mobile-sheet-choice select {
+ min-height: 54px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px;
+ background-color: var(--background); color: var(--foreground); font-size: 1rem; appearance: auto;
+}
 .crm-mobile h1 { font-size: 1.5rem; margin-block: 1rem; }
 .crm-mobile h2 { font-size: 1rem; }
 .crm-mobile-order { display: grid; gap: .25rem; text-align: left; }
