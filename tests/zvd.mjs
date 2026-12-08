@@ -21,6 +21,8 @@ assert.throws(()=>authorizeCrm(head,{action:'markZvd',id:'hold'},state));
 const q={view:'check',filter:'new',query:'',showNextPremium:false};
 assert.deepEqual(filteredOrderList(state,admin,q).map(o=>o.id),['new']);
 assert.deepEqual(filteredOrderList(state,admin,{...q,filter:'zvd'}).map(o=>o.id),['hold']);
+assert.deepEqual(filteredOrderList(state,admin,{...q,filter:'review-all'}).map(o=>o.id).sort(),['hold','new']);
+assert.ok(filteredOrderList(state,log,{...q,filter:'review-all'}).every(o=>!o.zvd));
 for(const direction of ['asc','desc'])assert.deepEqual(filteredOrderList(state,op,{...q,view:'orders',filter:'transferred',direction}).map(o=>o.id),['transferred','hold']);
 const db={prepare(){return {first:async()=>null}},batch(){throw Error('Paused order must not be changed by maintenance')}};
 await reconcileOrderTimers(db,[{...held,status:'confirm',confirmationStartedAt:'2000-01-01',confirmationHours:1}],[]);
