@@ -54,6 +54,12 @@ try{
  periods.next.status='paid';put('premium-ledger',{periods});
  assert.equal((await (await get('a')).json()).total,54);
  assert.equal(d.prepare('SELECT COUNT(*) n FROM cdek_unmatched_remittances').get().n,61);
+ const manual={slot:3,registry:'previous',tracking:'manual-track',paymentDate:'2026-11-10',amountCents:8500,collectedCents:10000};
+ put('cdek-unmatched-reviewed-paid',[{receipt:reviewedReceipt},{receipt:JSON.stringify(manual),externalId:'301'}]);
+ addReceipt('manual-track','later');addReceipt('manual-track','amount-differs',11000);
+ const afterReview=await (await get('a')).json();
+ assert.equal(afterReview.total,55);
+ assert.deepEqual(afterReview.rows.filter(r=>r.tracking==='manual-track').map(r=>r.registry),['amount-differs']);
  for(const page of ['-1','NaN','1.5','100001'])assert.equal((await get('a','?page='+page)).status,400);
  assert.equal((await get('h','?actorId=a')).status,403);
  assert.equal((await fetch(url,{method:'POST',headers:{cookie:cookies.a,Origin:origin,'Content-Type':'application/json'},body:'{}'})).status,405);
