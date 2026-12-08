@@ -40,6 +40,9 @@
  .admin-search-dialog .toolbar .search { flex: 1 1 100%; min-width: 0; }
  .admin-search-dialog .order-mini { flex-wrap: wrap; overflow-wrap: anywhere; }
  .client-profile-dialog > .sheet-body { padding-inline: 16px; }
+ .crm-mobile-detail .order-header-actions .call-route-buttons.card-header-call { display: flex; flex-wrap: wrap; max-width: 100%; }
+ .crm-mobile-detail .order-detail-tabs [role="tablist"],
  .client-profile-dialog .tabs-line { width: 100%; height: auto; flex-wrap: wrap; justify-content: flex-start; }
+ .crm-mobile-detail .order-detail-tabs [role="tab"],
  .client-profile-dialog .tabs-line [role="tab"] { flex: 0 1 auto; height: auto; min-height: 44px; }
 }
