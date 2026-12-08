@@ -66,3 +66,17 @@ assert.equal(shipmentDay({...physical,shippedAt:undefined,courier:{assignedAt:'2
 
 assert.equal(shipmentDay({...physical,shippedAt:undefined,courier:undefined,courierHandedAt:'2026-11-12T07:57:46Z'}),'2026-11-12','Physical handoff survives recall and replacement of courier assignment');
 
+
+const buyoutAmounts={employees,orders:[
+ order('paid-a',{status:'redeemed',items:[{quantity:1,price:0.1}]}),
+ order('paid-b',{status:'redeemed',items:[{quantity:1,price:0.2}]}),
+ order('unpaid',{status:'shipping',items:[{quantity:1,price:100}]}),
+ order('returned-amount',{status:'returned',items:[{quantity:1,price:200}]}),
+ order('paid-other',{manager:'b',status:'redeemed',items:[{quantity:1,price:12.34}]})
+]};
+buyoutAmounts.orders.push({...buyoutAmounts.orders[0]});
+const buyoutAmountRows=shipmentStats(buyoutAmounts,{role:'admin'},'2026-11-16','2026-11-16');
+assert.deepEqual(buyoutAmountRows.map(r=>r.redeemedAmount),[0.3,12.34]);
+assert.equal(shipmentStats(buyoutAmounts,{role:'admin'},'2026-11-16','2026-11-16','',true)[0].redeemedAmount,12.64);
+assert.equal(shipmentStats(buyoutAmounts,{role:'department_head',department:'1'},'2026-11-16','2026-11-16')[0].redeemedAmount,0.3);
+console.log('Redeemed shipment amount: paid-only cohort, exact cents, duplicates, day totals and role scope passed');
