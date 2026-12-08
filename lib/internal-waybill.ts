@@ -1,11 +1,17 @@
 import {courierRecalledAtWarehouse} from './courier.ts';
-import {packingStage,type Order,type Client,type Employee} from './crm.ts';
+import {departments,packingStage,type Order,type Client,type Employee} from './crm.ts';
+
+function operatorSignature(manager?:Employee){
+ const alias=manager?.alias?.trim()||'—';
+ const department=manager?.department;
+ return department ? `${departments[department]||department} ${alias}` : alias;
+}
 
 export function internalWaybill(order:Order,client:Client,manager?:Employee,callbacks?:{printBoth?:boolean;phones:string[];departments:Record<string,string>}){
  return {
   id:order.id,
   sender:order.delivery==='moscow_courier'?'ООО «Симфония молодости»':undefined,
-  operator:manager?.login||'—',
+  operator:operatorSignature(manager),
   client:client.name,
   phone:client.phone,
   address:order.address??client.address,
@@ -23,7 +29,7 @@ export function selectedPackingOrders(orders:Order[],ids:string[]){
 export function courierCheatsheet(order:Order,client:Client,manager?:Employee,courier?:Employee){
  return {id:order.id,client:client.name,phone:client.phone,address:order.address??client.address,
   comment:order.logisticComment||'—',courier:courier?.name||order.courier?.name||'—',
-  author:manager?.alias?.trim()||'—',
+  author:operatorSignature(manager),
   amount:order.items.reduce((sum,item)=>sum+item.quantity*Math.round(item.price*100),0)/100};
 }
 export type CourierCheatsheetData=ReturnType<typeof courierCheatsheet>;
