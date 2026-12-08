@@ -116,3 +116,7 @@
 .mobile-department-cash dd { margin: 0; font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .mobile-department-cash .cash-shortage { padding-top: 12px; border-top: 1px solid var(--border); }
 .mobile-department-cash .cash-shortage[data-shortage="true"] dd { color: #c63939; }
+
+.mobile-stats-dialog.operator-stats-dialog .stats-period { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.mobile-period-shortcuts { grid-column: 1 / -1; display: flex; gap: 8px; }
+.mobile-period-shortcuts button:nth-child(2), .mobile-period-shortcuts button:nth-child(3) { flex: 1; }
