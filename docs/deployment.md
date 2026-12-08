@@ -670,3 +670,6 @@ save it on the client and in history; order review also retains it on the order.
 Leaving the blacklist clears the current client reason, not history. PV refusal
 and return rules supply their order-based reason automatically. Existing records
 without a reason display an explicit missing-reason label; imports are unchanged.
+
+## Mobile CDEK phone history
+See [phone history behavior and configuration](cdek-phone-history.md). Administrator-only read-only lookup; no schema migration. The bridge requires separate installation and private environment settings before enabling the CRM feature.

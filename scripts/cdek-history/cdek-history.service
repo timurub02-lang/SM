@@ -1,0 +1,15 @@
+[Unit]
+Description=CDEK read-only history bridge
+After=cdek-browser-pilot.service
+[Service]
+User=browser
+Group=browser
+EnvironmentFile=/etc/cdek-history.env
+ExecStart=/usr/bin/node --experimental-websocket /opt/cdek-history/bridge.mjs
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+[Install]
+WantedBy=multi-user.target

@@ -689,3 +689,11 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .order-edit-notice>summary span{margin-left:12px;font-size:13px;text-decoration:underline}
 .order-edit-notice>div{margin-top:12px}
 .order-edit-notice:not([open]) .order-edit-collapse,.order-edit-notice[open] .order-edit-expand{display:none}
+
+.cdek-session-trigger.connected{background:#e5f5ec!important;color:#18713c!important;border-color:#95d3ad!important}
+.cdek-phone-link{padding:0;border:0;background:none;color:var(--primary,#286457);font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.cdek-history-dialog{width:min(96vw,540px)!important;max-height:90dvh;overflow-y:auto}
+.cdek-history-table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
+.cdek-history-table th,.cdek-history-table td{text-align:left;padding:12px 5px;border-bottom:1px solid #e3e7e5;overflow-wrap:anywhere;vertical-align:top}
+.cdek-history-table th{font-size:12px;color:#64736c;font-weight:500}.cdek-history-table th:first-child{width:27%}.cdek-history-table th:last-child{width:32%}.cdek-history-table td:last-child{text-align:right;font-weight:700}
+.crm-mobile header{flex-wrap:wrap}
