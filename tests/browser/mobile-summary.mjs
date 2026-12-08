@@ -7,7 +7,7 @@ const cwd=process.cwd(),dir=mkdtempSync('/tmp/crm-mobile-599-'),db=new DatabaseS
 const {authSchema}=await import(cwd+'/lib/auth-schema.ts'),{hashPassword}=await import(cwd+'/lib/auth-crypto.ts');
 db.exec(readFileSync('drizzle/0000_cynical_monster_badoon.sql','utf8'));for(const sql of authSchema)db.exec(sql);
 for(const [id,role] of [['admin','admin'],['op','operator']])db.prepare('insert into employees(id,data) values(?,?)').run(id,JSON.stringify({id,role,name:id,login:id,department:"1",version:1,salary:0,bonus:0,baseAccess:'both'}));
-for(const [id,department] of [['head1','1'],['head2','2']])db.prepare('insert into employees(id,data) values(?,?)').run(id,JSON.stringify({id,role:'department_head',department,name:'Руководитель '+id,login:id,leaderPremium:true,version:1}));
+for(const [id,department] of [['head1','1'],['head2','2'],['A_Emil','5'],['A_Alena','5']])db.prepare('insert into employees(id,data) values(?,?)').run(id,JSON.stringify({id,role:'department_head',department,name:'Руководитель '+id,login:id,leaderPremium:true,version:1}));
 const pw='SyntheticMobileOnly123';
 db.prepare('insert into auth_accounts values(?,?,1)').run('admin',await hashPassword(pw));
 db.prepare('insert into settings values(?,?)').run('main',JSON.stringify({retentionDays:30}));
@@ -34,7 +34,8 @@ try{
  function call(method,params={}){return new Promise(r=>{queue.set(++id,r);ws.send(JSON.stringify({id,method,params}))})}
  const cookie=login.headers.get('set-cookie').split(';')[0].split('=');
  await call('Network.setCookie',{url:base,path:"/",secure:true,httpOnly:true,name:cookie[0],value:cookie[1]});await call('Emulation.setDeviceMetricsOverride',{width:Number(process.env.MOBILE_WIDTH||390),height:844,deviceScaleFactor:1,mobile:true});await call('Page.enable');await call('Page.addScriptToEvaluateOnNewDocument',{source:`const originalFetch=window.fetch;window.fetch=async function(url,options){
- if(String(url).startsWith('/api/cash?scope=all'))return Response.json({accounts:[{id:'head1',role:'department_head',name:'РК Один',login:'head1',balance:100000,pending:900000},{id:'head2',role:'department_head',name:'РК Два',login:'head2',balance:200000,pending:0}]});
+ if(String(url).startsWith('/api/cash?scope=all'))return Response.json({accounts:[{id:'head1',role:'department_head',name:'РК Один',login:'head1',balance:100000,pending:900000},{id:'head2',role:'department_head',name:'РК Два',login:'head2',balance:200000,pending:0},{id:'A_Emil',role:'department_head',name:'Эмиль',login:'A_Emil',balance:0,pending:0},{id:'A_Alena',role:'department_head',name:'Алёна',login:'A_Alena',balance:999000,pending:0}]});
+ if(String(url)==='/api/partner-cash')return Response.json({accountBalance:77700,premium:0,accountRemaining:77700,period:${JSON.stringify(period)}});
  if(String(url).startsWith('/api/premium?'))return Response.json({activePeriod:${JSON.stringify(period)},lifecycle:{status:'open'},payroll:[{department:'1',payout:1500,input:{sz:false}},{department:'1',payout:9000,input:{sz:true}},{department:'2',payout:1000,input:{sz:false}}]});
  return originalFetch.apply(this,arguments);
  };`});await call('Page.navigate',{url:base});
@@ -59,6 +60,8 @@ try{
  await until('!document.querySelector(".mobile-stats-dialog")');await ev(menu('Финансы')+'.click()');
  await until('document.querySelectorAll(".mobile-department-cash").length===2&&!document.querySelector(".mobile-department-cash").textContent.includes("Загрузка")');
  assert.deepEqual(await ev('Array.from(document.querySelectorAll(".mobile-department-cash h2")).map(e=>e.textContent)'),['SKP','POD']);
+ assert.ok(await ev("Array.from(document.querySelectorAll('.crm-mobile-row')).some(e=>e.textContent.includes('Эмиль')&&e.textContent.includes('777'))"),'Partner cash keeps its separate balance');
+ assert.ok(await ev("!document.querySelector('.crm-mobile').innerText.includes('Алёна')"),'Hidden cash remains hidden');
  const values=await ev('Array.from(document.querySelectorAll(".mobile-department-cash")).map(e=>Array.from(e.querySelectorAll("dd")).map(v=>v.textContent.replace(/[^0-9]/g,"")))');
  assert.deepEqual(values,[['1000','1500','500'],['2000','1000','0']]);assert.ok(await fit(),'finance overflow');
  const shot=await call('Page.captureScreenshot',{format:'png'});writeFileSync('/tmp/mobile-summary-finance.png',Buffer.from(shot.result.data,'base64'));

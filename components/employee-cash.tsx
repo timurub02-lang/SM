@@ -50,7 +50,7 @@ export function EmployeeCash({balancesOnly=false,employees,payroll,premiumContex
  useEffect(()=>{void load();const refresh=()=>void load();const timer=setInterval(()=>{if(!document.hidden&&navigator.onLine)void load();},15000);window.addEventListener('cash-refresh',refresh);return()=>{clearInterval(timer);window.removeEventListener('cash-refresh',refresh);};},[payroll?.period]);
  useEffect(()=>{if(!selected||isEmil(selected))return;setPage(0);let active=true;setOperations([]);setCourierOrders([]);setHistoryError('');setHistoryLoading(true);fetch('/api/cash?employeeId='+encodeURIComponent(selected.id),{cache:'no-store'}).then(async r=>{const data=await r.json() as {operations:Operation[];courierOrders?:Order[];error?:string};if(!r.ok)throw Error(data.error||'Не удалось загрузить историю');if(active){setOperations(data.operations);setCourierOrders(data.courierOrders||[]);}}).catch(e=>{if(active)setHistoryError(e.message);}).finally(()=>{if(active)setHistoryLoading(false);});return()=>{active=false;};},[selected]);
  if(balancesOnly){
-  const heads=accounts.filter(a=>a.role==='department_head'&&employees.some(e=>e.id===a.id&&e.department));
+  const heads=accounts.filter(a=>a.role==='department_head'&&a.login!=='A_Alena'&&!isEmil(a)&&employees.some(e=>e.id===a.id&&e.department));
   const groups=[...new Set(heads.map(a=>employees.find(e=>e.id===a.id)!.department!))];
   const mobilePeriod=premiumPeriods.find(p=>p.id===mobilePayroll?.period);
   return <section aria-label="Кассы отделов и сотрудников" className="stack">
