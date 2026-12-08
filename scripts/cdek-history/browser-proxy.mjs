@@ -17,12 +17,14 @@ export function browserUpgrade(req,socket,head,authorized){
  if(!authorized||browserPath(req.url||'')!=='/websockify'||!process.env.CDEK_BROWSER_ORIGIN||req.headers.origin!==process.env.CDEK_BROWSER_ORIGIN){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
  const upstream=http.request({hostname:'127.0.0.1',port:6080,path:'/websockify',headers:{host:'127.0.0.1:6080',upgrade:'websocket',connection:'Upgrade','sec-websocket-key':req.headers['sec-websocket-key'],'sec-websocket-version':'13',...(req.headers['sec-websocket-protocol']?{'sec-websocket-protocol':req.headers['sec-websocket-protocol']}:{}),origin:'http://127.0.0.1:18770'}});
  upstream.on('upgrade',(reply,remote,buffer)=>{
+  remote.setTimeout(0);
   socket.write('HTTP/1.1 101 Switching Protocols\r\n'+Object.entries(reply.headers).map(([k,v])=>k+': '+v+'\r\n').join('')+'\r\n');
   if(buffer.length)socket.write(buffer);if(head.length)remote.write(head);
   socket.pipe(remote);remote.pipe(socket);
   // Reconnect through CRM authentication every five minutes; the browser session remains intact.
   const timer=setTimeout(()=>{socket.destroy();remote.destroy();},300000);
-  const close=()=>{clearTimeout(timer);socket.destroy();remote.destroy();};socket.on('error',close);remote.on('error',close);socket.on('close',close);remote.on('close',close);
+  const close=()=>{clearTimeout(timer);socket.destroy();remote.destroy();};socket.on('error',close);remote.on('error',close);socket.on('end',close);remote.on('end',close);socket.on('close',close);remote.on('close',close);
  });
+ upstream.setTimeout(10000,()=>upstream.destroy());
  upstream.on('response',()=>socket.destroy());upstream.on('error',()=>socket.destroy());socket.on('error',()=>upstream.destroy());upstream.end();
 }

@@ -1,0 +1,10 @@
+import http from 'node:http';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
+import {browserHttp,browserUpgrade} from '../scripts/cdek-history/browser-proxy.mjs';
+const upstream=http.createServer((req,res)=>{assert.equal(req.url,'/vnc.html');assert.equal(req.headers.cookie,undefined);res.setHeader('content-type','text/html');res.end('<html>synthetic noVNC</html>');});
+upstream.on('upgrade',(req,socket)=>{assert.equal(req.headers.origin,'http://127.0.0.1:18770');assert.equal(req.headers.authorization,undefined);const accept=createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');socket.write(Buffer.from([0x82,3,82,70,66]));socket.on('data',()=>{});socket.on('error',()=>{});});
+await new Promise(r=>upstream.listen(6080,'127.0.0.1',r));process.env.CDEK_BROWSER_ORIGIN='https://crm.test';
+const proxy=http.createServer(browserHttp);proxy.on('upgrade',(req,s,h)=>browserUpgrade(req,s,h,true));await new Promise(r=>proxy.listen(0,'127.0.0.1',r));
+const port=proxy.address().port;
+const r=await fetch('http://127.0.0.1:'+port+'/browser/vnc.html',{headers:{cookie:'secret-cookie'}});assert.equal(r.status,200);assert.equal(r.headers.get('x-frame-options'),'SAMEORIGIN');assert.ok((await r.text()).includes('synthetic'));
+await new Promise((resolve,reject)=>{const req=http.request({hostname:'127.0.0.1',port,path:'/browser/websockify',headers:{Origin:'https://crm.test',Connection:'Upgrade',Upgrade:'websocket','Sec-WebSocket-Key':'dGhlIHNhbXBsZSBub25jZQ==','Sec-WebSocket-Version':'13'}});req.on('upgrade',(res,s,h)=>{assert.equal(res.statusCode,101);const done=b=>{assert.ok(b.includes(Buffer.from('RFB')));s.destroy();resolve();};if(h.length)done(h);else s.once('data',done);});req.on('error',reject);req.end();});
+proxy.close();upstream.close();console.log('PASS static content, cookie isolation, WebSocket upgrade and binary transport');
