@@ -600,7 +600,7 @@ export default function Page(){
   <header><button type="button" className="mobile-crm-brand" aria-label="СМ · CRM — перейти на полную версию" onClick={()=>{
    if(window.confirm("Переключиться на полную версию CRM?"))chooseLayout(false);
   }}>СМ · CRM</button></header>
-  {!permissionView&&!mobileReview&&workspaceSearch}
+  {view!=="base"&&!permissionView&&!mobileReview&&workspaceSearch}
   <nav aria-label="Разделы мобильной CRM">{mobileSections.map(([key,label])=><button type="button" key={key} aria-current={view===key?"page":undefined} onClick={()=>{setMobileTab(key);setQuery("");}}>{label}</button>)}</nav>
   {!mobileReview&&<h1>{mobileSections.find(([key])=>key===view)?.[1]}</h1>}
   {loadError&&<p role="alert">{loadError} <button onClick={()=>void load()}>Повторить</button></p>}
