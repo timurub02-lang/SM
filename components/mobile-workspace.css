@@ -43,6 +43,7 @@
  .crm-mobile-detail .order-workspace { display: flex; flex-direction: column; }
  .crm-mobile-detail .order-workspace > * { width: 100%; min-width: 0; }
  .crm-mobile-detail .action-buttons { flex-wrap: wrap; }
+ .crm-mobile-detail .order-detail-tabs:empty { display: none; }
  .crm-mobile-detail .order-detail-tabs { overflow-x: auto; max-width: 100%; }
  .admin-search-dialog.form-dialog { display: flex; flex-direction: column; padding: 16px; max-height: calc(100dvh - 16px); }
  .admin-search-dialog > [data-slot="dialog-header"] { padding-inline-end: 32px; }
