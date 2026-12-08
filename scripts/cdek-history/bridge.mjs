@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {browserHttp,browserUpgrade} from './browser-proxy.mjs';
 import {timingSafeEqual} from 'node:crypto';
 import {searchHistory} from './history.mjs';
 const secret=process.env.CDEK_HISTORY_TOKEN;
@@ -16,12 +17,13 @@ async function browserToken(){
   ws.onmessage=e=>{const data=JSON.parse(e.data);if(data.id!==1)return;const value=data.result?.result?.value;if(typeof value!=='string'||value.length<100)finish(Error('Войдите в СДЭК в серверном браузере.'));else finish(null,value);};
  });
 }
+function authorized(req){const got=(req.headers.authorization||'').replace(/^Bearer /,'');return Buffer.byteLength(got)===Buffer.byteLength(secret)&&timingSafeEqual(Buffer.from(got),Buffer.from(secret));}
 let busy=false;
 const server=http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','application/json; charset=utf-8');
  const send=(status,data)=>{res.writeHead(status);res.end(JSON.stringify(data));};
- const got=(req.headers.authorization||'').replace(/^Bearer /,'');
- if(Buffer.byteLength(got)!==Buffer.byteLength(secret)||!timingSafeEqual(Buffer.from(got),Buffer.from(secret)))return send(403,{error:'Forbidden'});
+ if(!authorized(req))return send(403,{error:'Forbidden'});
+ if(req.url?.startsWith('/browser/'))return browserHttp(req,res);
  if(req.method!=='POST'||!['/history','/status'].includes(req.url))return send(404,{error:'Not found'});
  if(busy)return send(429,{error:'СДЭК занят другим поиском. Повторите через несколько секунд.'});
  busy=true;
@@ -42,5 +44,6 @@ const server=http.createServer(async(req,res)=>{
   send(502,{error:safe});
  }finally{busy=false;}
 });
+server.on('upgrade',(req,socket,head)=>browserUpgrade(req,socket,head,authorized(req)));
 server.requestTimeout=55000;server.headersTimeout=10000;
 server.listen(8787,process.env.CDEK_HISTORY_BIND||'127.0.0.1');
