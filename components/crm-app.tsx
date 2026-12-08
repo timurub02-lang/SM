@@ -224,7 +224,7 @@ export default function Page(){
  const [personalAuth,setPersonalAuth]=useState(false);
  const impersonationId=useImpersonationSession()?.id;
  const sessionEmployee=useRef<Employee|null>(null);
- const [actor,setActor]=useState("anna");const [query,setQuery]=useState("");const [permissionCount,setPermissionCount]=useState<number|null>(null);
+ const [actor,setActor]=useState("anna");const [searchQuery,setQuery]=useState("");const [permissionCount,setPermissionCount]=useState<number|null>(null);
  useEffect(()=>{
   const current=sessionEmployee.current;
   if(ready&&personalAuth&&current)return watchAccount(current.id,impersonationId);
@@ -319,7 +319,10 @@ export default function Page(){
  const redemptionPost=view==="post"&&employee.role==="redemption";
  const deliveryTabs=deliveryStageTabs(view).filter(tab=>!redemptionPost||!["new","waybill"].includes(tab.id));
  const [showNextPremium,setShowNextPremium]=useState(false);
- const [filter,setFilter]=useSessionTab<string>(navigationKey?`${navigationKey}:${view}:filter`:null,redemptionPost?"exported":["orders","rework","confirm"].includes(view)||shippingView?"new":"all");
+ const [savedFilter,setFilter]=useSessionTab<string>(navigationKey?`${navigationKey}:${view}:filter`:null,redemptionPost?"exported":["orders","rework","confirm"].includes(view)||shippingView?"new":"all");
+ const mobileReview=mobile&&view==="check";
+ const filter=mobileReview?"review-all":savedFilter;
+ const query=mobileReview?"":searchQuery;
  useEffect(()=>{if(view==="rework"&&filter==="urgent")setFilter("new");},[view,filter,setFilter]);
  const notifiedCalls=useRef(new Set<string>());
  const doorToasts=useRef(new Set<string>());
@@ -597,17 +600,15 @@ export default function Page(){
   <header><button type="button" className="mobile-crm-brand" aria-label="СМ · CRM — перейти на полную версию" onClick={()=>{
    if(window.confirm("Переключиться на полную версию CRM?"))chooseLayout(false);
   }}>СМ · CRM</button></header>
-  {!permissionView&&workspaceSearch}
+  {!permissionView&&!mobileReview&&workspaceSearch}
   <nav aria-label="Разделы мобильной CRM">{mobileSections.map(([key,label])=><button type="button" key={key} aria-current={view===key?"page":undefined} onClick={()=>{setMobileTab(key);setQuery("");}}>{label}</button>)}</nav>
-  <h1>{mobileSections.find(([key])=>key===view)?.[1]}</h1>
+  {!mobileReview&&<h1>{mobileSections.find(([key])=>key===view)?.[1]}</h1>}
   {loadError&&<p role="alert">{loadError} <button onClick={()=>void load()}>Повторить</button></p>}
   {view==="base"&&<ClientBase mobile actorId={actor} base={selectedBase} onBaseChange={setSelectedBase} refreshKey={baseRefresh} settingsOpen={false} onSettingsOpenChange={()=>{}} journalOpen={false} onJournalOpenChange={()=>{}} onOpenClient={()=>{}}/>}
   {permissionQueue}
   {view==="redemption"&&<MobileBuyout key={actor} actorId={actor}/>}
   {view==="finances"&&isAdmin&&<Finances balancesOnly orders={state.orders} employee={employee} employees={state.employees} clients={state.clients} onOpen={()=>{}} onReload={()=>load(true)}/>}
   {view==="check"&&<section className="stack">
-   <label className="field">Очередь<select value={filter==="zvd"?"zvd":"new"} onChange={e=>setFilter(e.target.value)}><option value="new">Новые</option><option value="zvd">ЗВД</option></select></label>
-   <input type="search" aria-label="Поиск заказа" placeholder="Имя или номер заказа" value={query} onChange={e=>setQuery(e.target.value)}/>
    {remotePage.error&&<p role="alert">{remotePage.error} <button onClick={remotePage.retry}>Повторить</button></p>}
    {remotePage.enabled&&remotePage.loading?<p role="status">Загрузка заказов…</p>:<>
    {(remotePage.enabled?remotePage.data?.rows||[]:orderList.slice(page*50,(page+1)*50)).map(o=><button type="button" className="crm-mobile-order" key={o.id} onClick={()=>setDetail({type:"order",id:o.id})}><strong>{o.id}</strong><span>{(remotePage.data?.clients.find(c=>c.id===o.clientId)||clientsById.get(o.clientId))?.name}</span><small>{money(total(o))}</small></button>)}
