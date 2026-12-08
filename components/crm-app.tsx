@@ -106,6 +106,7 @@ import {MaskedCallHistory} from "@/components/masked-call-history";
 import {ActivityJournal} from "@/components/activity-journal";
 import {EmployeeActivity} from "@/components/employee-activity";
 import {OrderAccess} from '@/components/order-access';
+import {MobileStatistics} from "@/components/mobile-statistics";
 import {OperatorStats} from "@/components/operator-stats";
 import {MainSmsSettings,OrderSms} from "@/components/mainsms";
 import {requestCdekPrint} from "@/lib/cdek-print-client";
@@ -602,7 +603,7 @@ export default function Page(){
   orders:permissionCount===null||splitReads&&!contextReady?"…":permissionCount+orderRequests.length,
   incoming:!ready||splitReads&&!tasksReady?"…":incoming.filter(isNewIncoming).length,
  }:{};
- const workspaceStats=(!splitReads||contextReady)&&<OperatorStats mobile={mobile} state={state} actor={employee} detailOpen={!!detail} onOpenOrder={id=>setDetail({type:"order",id})}/>;
+ const workspaceStats=(!splitReads||contextReady)&&(mobile?<MobileStatistics key={actor} state={state} actor={employee} detailOpen={!!detail}/>:<OperatorStats state={state} actor={employee} detailOpen={!!detail} onOpenOrder={id=>setDetail({type:"order",id})}/>);
  const workspaceSearch=(isAdmin||employee.role==="department_head"||isLogistic(employee.role))&&<AdminSidebarSearch iconOnly={mobile} allowMerge={isAdmin&&!mobile} head={employee.role==="department_head"} key={`search-${actor}`} actorId={actor} orders={state.orders} employees={state.employees} onOpen={(client,orderId)=>{setState(s=>({...s,clients:[...s.clients.filter(c=>c.id!==client.id),client]}));setDetail(orderId?{type:"order",id:orderId}:{type:"client",id:client.id});}}/>;
  return <BrowserPhone key={actor} onSkFinished={showSkResult} admin={isAdmin} actorId={actor} oktellEnabled={hasOktellLink(employee)}><SidebarProvider><Dialog open={nameExplanationOpen} onOpenChange={open=>{if(!open)finishNameExplanation(null);}}><DialogContent className="form-dialog"><DialogHeader><DialogTitle>ФИО неполное</DialogTitle><DialogDescription>Укажите, почему заказ передаётся логисту без полного ФИО клиента. Причина будет сохранена в истории заказа.</DialogDescription></DialogHeader><Field label="Причина неполного ФИО"><textarea autoFocus rows={3} maxLength={1000} value={nameExplanation} onChange={e=>setNameExplanation(e.target.value)} placeholder="Например: клиент пожелал не указывать фамилию"/></Field><div className="action-buttons"><button className="secondary" onClick={()=>finishNameExplanation(null)}>Отмена</button><button className="primary" disabled={!nameExplanation.trim()} onClick={()=>finishNameExplanation(nameExplanation)}>Продолжить передачу</button></div></DialogContent></Dialog><Toaster richColors position="bottom-right" toastOptions={{closeButtonAriaLabel:"Закрыть уведомление"}}/>{mobile?<main className="crm-mobile">
   <header><button type="button" className="mobile-crm-brand" aria-label="СМ · CRM — перейти на полную версию" onClick={()=>{

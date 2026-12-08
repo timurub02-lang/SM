@@ -99,3 +99,20 @@
 }
 .mobile-stats-dialog.operator-stats-dialog .stats-table :is(thead,tfoot) th:first-child { z-index: 2; }
 .mobile-stats-dialog.operator-stats-dialog .stats-table .stats-metric { min-height: 44px; }
+
+.mobile-totals { display: grid; gap: 12px; }
+.mobile-total-card, .mobile-total-group, .mobile-department-cash { padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); min-width: 0; }
+.mobile-total-card h3, .mobile-total-group h2 { margin: 0 0 10px; font-size: 16px; }
+.mobile-total-card > strong { display: block; font-size: 28px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.mobile-total-card small { font-size: 14px; font-weight: 400; color: var(--muted-foreground); }
+.mobile-total-card > p { margin: 8px 0 0; font-size: 22px; font-weight: 650; overflow-wrap: anywhere; }
+.mobile-total-pair { display: grid; gap: 12px; }
+.mobile-total-pair .mobile-total-card { background: var(--background); }
+.mobile-total-group > p { margin-bottom: 0; font-size: 13px; }
+.mobile-department-cash h2 { margin: 0 0 12px; font-size: 20px; }
+.mobile-department-cash dl { display: grid; gap: 12px; margin: 0; }
+.mobile-department-cash dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+.mobile-department-cash dt { color: var(--muted-foreground); }
+.mobile-department-cash dd { margin: 0; font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mobile-department-cash .cash-shortage { padding-top: 12px; border-top: 1px solid var(--border); }
+.mobile-department-cash .cash-shortage[data-shortage="true"] dd { color: #c63939; }
