@@ -37,7 +37,7 @@ export function OperatorStats({state,actor,onOpenOrder,detailOpen,mobile=false}:
  const grouped=daily&&!summaryMode?buyoutStatsByDay(filtered):filtered;
  const invalid=!!from&&!!to&&from>to,rows=invalid||!visible?[]:sortOperatorStats(grouped.filter(r=>section==='buyouts'?r.buyoutCount>0:r.created>0),sort.key,sort.ascending);
  const columns: [StatsSortKey,string][]=section==='buyouts'?[["login",daily?"Дата":"Оператор"],["buyoutCdek","СДЭК"],["buyoutPost","Почта России"],["buyoutMoscow","Курьер Москва"],["buyoutCount","Всего выкуплено"],["buyoutAmount","Сумма выкупов"]]:[["login","Оператор"],["created","Создано"],["inWork","В работе"],["average","Средний чек"],["amount","Сумма"],["cancelled","Отменено"],["confirmed","Подтверждено"],["confirmedAmount","Сумма подтверждённых"],["awaitingShipment","Ожидают отправки"],["sent","Отправлено"]];
- const colgroup=<colgroup><col style={{width:"28%"}}/>{Array.from({length:columns.length-1},(_,i)=><col key={i}/>)}</colgroup>;
+ const colgroup=<colgroup><col style={{width:daily?"12%":"20%"}}/>{columns.slice(1).map(([key])=><col key={key} style={["average","amount","confirmedAmount","buyoutAmount"].includes(key)?{width:"14%"}:undefined}/>)}</colgroup>;
  const headers=<thead><tr>{columns.map(([key,label])=><th key={key} aria-sort={sort.key===key?(sort.ascending?"ascending":"descending"):"none"}><button className="stats-sort" onClick={()=>setSort({key,ascending:sort.key===key?!sort.ascending:key==="login"})}>{label} <span aria-hidden="true">{sort.key===key?(sort.ascending?"↑":"↓"):"↕"}</span></button></th>)}</tr></thead>;
  function openOrder(id:string){onOpenOrder(id);}
  function metric(value:string|number,orders:Order[],label:string){
