@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {authSchema} from '../lib/auth-schema.ts';
 import {hashPassword} from '../lib/auth-crypto.ts';
@@ -28,6 +28,38 @@ try{
  d.prepare('INSERT INTO settings(id,data) VALUES(?,?)').run('cdek-unmatched-reviewed-paid',JSON.stringify([{receipt:reviewedReceipt,externalId:'synthetic-paid',period:'2026-11-1'}]));
  const reviewed=await (await get('a')).json();assert.equal(reviewed.total,51);assert.ok(!reviewed.rows.some(r=>JSON.stringify(r)===reviewedReceipt));
  assert.equal(d.prepare('SELECT COUNT(*) n FROM cdek_unmatched_remittances').get().n,54);
+
+ const exportRows={}, orders=[
+  ['301','10100000001'],['302','10100000002'],['303','10100000003'],
+  ['304','10100000004'],['305','10100000004'],['306','10100000005'],['307','10100000006']
+ ];
+ for(const [id,tracking] of orders)exportRows[id]={statusGroup:'paid',total:100,cdekTrack:tracking};
+ Object.assign(exportRows['302'],{cdekTrack:'',additional16:'СДЭК 2д\n10100000002'});
+ writeFileSync(join(dir,'orders-40-0.json'),JSON.stringify(exportRows));
+ execFileSync('python3',['scripts/index-cdek-archive-waybills.py',dir,path,'--apply']);
+ const put=(key,value)=>d.prepare('INSERT OR REPLACE INTO settings(id,data) VALUES(?,?)').run(key,JSON.stringify(value));
+ put('premium-paid-history',{orders:[{externalId:'301'},{externalId:'304'},{externalId:'306'}]});
+ const periods={old:{status:'paid',orders:[{externalId:'302'}],excludedOrders:[{externalId:'307'}]},next:{status:'open',orders:[{externalId:'303'}]}};
+ put('premium-ledger',{periods});
+ const addReceipt=(tracking,registry,collectedCents=10000)=>{
+  const receipt={slot:3,registry,tracking,paymentDate:'2026-12-01',amountCents:9000,collectedCents};
+  d.prepare('INSERT INTO cdek_unmatched_remittances VALUES(?,?,?,?,?)').run(JSON.stringify(receipt),3,tracking,receipt.paymentDate,new Date().toISOString());
+ };
+ for(const tracking of new Set(orders.map(([,track])=>track)))addReceipt(tracking,'new',tracking==='10100000005'?9900:10000);
+ addReceipt('10100000001','another');
+ const current=await (await get('a')).json();
+ assert.equal(current.total,55);
+ assert.deepEqual(current.rows.filter(r=>r.registry==='new').map(r=>r.tracking).sort(),['10100000003','10100000004','10100000005','10100000006']);
+ assert.ok(!current.rows.some(r=>r.registry==='another'));
+ periods.next.status='paid';put('premium-ledger',{periods});
+ assert.equal((await (await get('a')).json()).total,54);
+ assert.equal(d.prepare('SELECT COUNT(*) n FROM cdek_unmatched_remittances').get().n,61);
+ const manual={slot:3,registry:'previous',tracking:'manual-track',paymentDate:'2026-11-10',amountCents:8500,collectedCents:10000};
+ put('cdek-unmatched-reviewed-paid',[{receipt:reviewedReceipt},{receipt:JSON.stringify(manual),externalId:'301'}]);
+ addReceipt('manual-track','later');addReceipt('manual-track','amount-differs',11000);
+ const afterReview=await (await get('a')).json();
+ assert.equal(afterReview.total,55);
+ assert.deepEqual(afterReview.rows.filter(r=>r.tracking==='manual-track').map(r=>r.registry),['amount-differs']);
  for(const page of ['-1','NaN','1.5','100001'])assert.equal((await get('a','?page='+page)).status,400);
  assert.equal((await get('h','?actorId=a')).status,403);
  assert.equal((await fetch(url,{method:'POST',headers:{cookie:cookies.a,Origin:origin,'Content-Type':'application/json'},body:'{}'})).status,405);
