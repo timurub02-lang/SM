@@ -21,6 +21,7 @@ try{
  for(let i=0;i<200;i++){try{await fetch(base+'/login');break}catch{await new Promise(r=>setTimeout(r,150))}}
  const cookies={};for(const login of ['admin','operator','head','logistic']){const r=await fetch(base+'/api/auth/login',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({login,password})});assert.equal(r.status,200);cookies[login]=r.headers.get('set-cookie').split(';')[0];}
  const url=base+'/api/cdek/phone-history',get=(who,q='')=>fetch(url+q,{headers:{cookie:cookies[who]}});
+ const authUrl=base+'/api/cdek/browser-auth';assert.equal((await fetch(authUrl)).status,401);for(const who of ['operator','head','logistic'])assert.equal((await fetch(authUrl,{headers:{cookie:cookies[who]}})).status,403);assert.equal((await fetch(authUrl,{headers:{cookie:cookies.admin}})).status,204);
  assert.equal((await fetch(url)).status,401);for(const who of ['operator','head','logistic'])assert.equal((await get(who,'?orderId=TEST-ORDER')).status,403);
  assert.equal(calls,0);assert.equal((await get('admin','?actorId=operator')).status,403);
  assert.equal((await get('admin','?orderId=missing')).status,403);

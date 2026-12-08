@@ -697,3 +697,5 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .cdek-history-table th,.cdek-history-table td{text-align:left;padding:12px 5px;border-bottom:1px solid #e3e7e5;overflow-wrap:anywhere;vertical-align:top}
 .cdek-history-table th{font-size:12px;color:#64736c;font-weight:500}.cdek-history-table th:first-child{width:27%}.cdek-history-table th:last-child{width:32%}.cdek-history-table td:last-child{text-align:right;font-weight:700}
 .crm-mobile header{flex-wrap:wrap}
+
+.cdek-login-dialog{width:min(98vw,1100px)!important;max-width:1100px!important;height:94dvh;display:flex!important;flex-direction:column;gap:12px;padding:16px!important}.cdek-login-dialog iframe{width:100%;flex:1;min-height:0;border:0;border-radius:8px}.cdek-login-dialog header{padding-right:36px}
