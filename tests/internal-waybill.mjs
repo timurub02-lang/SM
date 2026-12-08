@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import {internalWaybill} from '../lib/internal-waybill.ts';
 import {waybillPdf} from '../lib/waybill-pdf.ts';
-const data=internalWaybill({id:'1172222',address:'Россия, Санкт-Петербург, Сестрорецк, ул. Токарева, д. 6, кв. 20',logisticComment:'Курьер СДЭК',items:[{name:'Курс',quantity:1,price:11250},{name:'Фури',quantity:3,price:0}]},{name:'Кутюгин Юрий Николаевич',phone:'79213030782',address:'Старый адрес'},{login:'operator-login'});
-assert.equal(data.operator,'operator-login');
+const data=internalWaybill({id:'1172222',address:'Россия, Санкт-Петербург, Сестрорецк, ул. Токарева, д. 6, кв. 20',logisticComment:'Курьер СДЭК',items:[{name:'Курс',quantity:1,price:11250},{name:'Фури',quantity:3,price:0}]},{name:'Кутюгин Юрий Николаевич',phone:'79213030782',address:'Старый адрес'},{login:'operator-login',department:'2',alias:' Арина '});
+assert.equal(data.operator,'POD_ Арина');
 assert(!data.address.includes('Старый'));
 assert.equal(data.callbackPhone,'—');
 assert.equal(data.items.reduce((s,i)=>s+i.quantity*i.price,0),11250);
@@ -60,11 +60,15 @@ assert.deepEqual(selectedPackingOrders([moscow,{...moscow,id:"printed",packingWa
 
 const {courierCheatsheet}=await import('../lib/internal-waybill.ts');
 const {courierCheatsheetPdf}=await import('../lib/waybill-pdf.ts');
-const cheat=courierCheatsheet({id:'LV-160240',address:'Московская область, г. Балашиха, микрорайон Купавна, ул. Адмирала Нахимова, д. 4, кв. 4',logisticComment:'12/11 Купавна',manager:'author-id',items:[{name:'ИТОГО',quantity:1,price:11250},{name:'Омега 3',quantity:3,price:0}]},{name:'Тестовый Клиент',phone:'+79990000000'},{name:'Тестовый Автор',alias:' Арина '});
-assert.equal(cheat.author,'Арина');assert.equal(cheat.courier,'—');assert.equal(cheat.amount,11250);
+const cheat=courierCheatsheet({id:'LV-160240',address:'Московская область, г. Балашиха, микрорайон Купавна, ул. Адмирала Нахимова, д. 4, кв. 4',logisticComment:'12/11 Купавна',manager:'author-id',items:[{name:'ИТОГО',quantity:1,price:11250},{name:'Омега 3',quantity:3,price:0}]},{name:'Тестовый Клиент',phone:'+79990000000'},{name:'Тестовый Автор',department:'2',alias:' Арина '});
+assert.equal(cheat.author,'POD_ Арина');assert.equal(cheat.courier,'—');assert.equal(cheat.amount,11250);
 const imported={items:[],manager:'author-id',legacyLv:{originalOperatorLogin:'old-login'}};
 for(const manager of [undefined,{name:'Тестовый Автор',alias:'  '}]){
  assert.equal(courierCheatsheet(imported,{},manager).author,'—');
+}
+for(const [manager,expected] of [[{department:'ЮГ_',alias:'Елена'},'ЮГ_ Елена'],[{alias:'Арина'},'Арина'],[{department:'2',alias:' ',login:'internal'},'POD_ —']]){
+ assert.equal(courierCheatsheet(imported,{},manager).author,expected);
+ assert.equal(internalWaybill(imported,{},manager).operator,expected);
 }
 const cheatDoc=courierCheatsheetPdf(cheat,fonts);assert.equal(cheatDoc.getNumberOfPages(),1);
 writeFileSync('work/waybill/cheatsheet.pdf',Buffer.from(cheatDoc.output('arraybuffer')));

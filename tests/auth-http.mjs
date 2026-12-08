@@ -1342,12 +1342,14 @@ try{
  assert.equal(legacySaved.contact,'missed');assert.equal(legacySaved.reason,'Автоответчик');assert.deepEqual(legacySaved.items,legacyOrder.items);
  assert.ok(db.prepare("SELECT id FROM settings WHERE id='order-catalog-comparison-v2'").get());
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM events WHERE order_id=? AND json_extract(data,'$.text') LIKE 'Недозвон%'").get(legacyOrder.id).n,1);
- const cheatOperator=await fixture('cheat-operator');
+ const cheatOperator=await fixture('cheat-operator','2');
  db.prepare("UPDATE employees SET data=json_set(data,'$.alias',?) WHERE id=?").run('Courier alias',cheatOperator.e.id);
  const cheatOrder={...legacyOrder,id:'moscow-cheatsheet',manager:cheatOperator.e.id,delivery:'moscow_courier',status:'packing',logisticComment:'Bring after 12',courier:{id:'missing-courier',name:'Assigned courier'}};
  db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(cheatOrder.id,cheatOrder.clientId,JSON.stringify(cheatOrder));
  const cheat=await call('/api/warehouse/waybill?format=cheatsheet&orderId='+cheatOrder.id,{cookie:legacyLog.cookie});
- assert.equal(cheat.status,200,cheat.text);assert.equal(cheat.data.amount,13000);assert.equal(cheat.data.author,'Courier alias');assert.equal(cheat.data.courier,'Assigned courier');assert.equal(cheat.data.comment,'Bring after 12');
+ assert.equal(cheat.status,200,cheat.text);assert.equal(cheat.data.amount,13000);assert.equal(cheat.data.author,'POD_ Courier alias');assert.equal(cheat.data.courier,'Assigned courier');assert.equal(cheat.data.comment,'Bring after 12');
+ const form=await call('/api/warehouse/waybill?orderId='+cheatOrder.id,{cookie:legacyLog.cookie});
+ assert.equal(form.status,200,form.text);assert.equal(form.data.operator,cheat.data.author);
  assert.equal(JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get(cheatOrder.id).data).packingWaybillAt,undefined);
  assert.equal((await call('/api/warehouse/waybill?format=cheatsheet&orderId='+legacyOrder.id,{cookie:legacyLog.cookie})).status,400);
  assert.equal((await call('/api/warehouse/waybill?format=cheatsheet&orderId='+cheatOrder.id,{cookie:cheatOperator.cookie})).status,403);
