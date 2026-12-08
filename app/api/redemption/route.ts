@@ -59,6 +59,11 @@ export const GET=authenticated(async req=>{try{
  if(q.get('count')==='operator')return Response.json({count:await operatorReturnCount(d,e)});
  if(q.has('archiveOrder'))return Response.json({days:await archiveOrderDays(d,e,(q.get('archiveOrder')||'').trim())});
  await syncRedemption(d);const cfg=await redemptionConfig(d);
+ if(q.get('scope')==='stats'){
+  if(!['admin','department_head','redemption'].includes(e.role))return Response.json({error:'Недостаточно прав'},{status:403});
+  const day=dayOf();
+  return Response.json({day,stats:await redemptionStats(d,e,day)},{headers:{'Cache-Control':'no-store'}});
+ }
  if(q.has('projects')){if(e.role!=='admin')return Response.json({error:'Недостаточно прав'},{status:403});const credentials=await d.prepare("SELECT data FROM settings WHERE id='skorozvon'").first<{data:string}>();if(!credentials)throw Error('Сначала подключите Скорозвон в интеграциях');const token=await skorozvonToken(JSON.parse(credentials.data));const projects=[];for(let page=1;page<=100;page++){const r=await fetch('https://api.skorozvon.ru/api/v2/call_projects?length=100&page='+page,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Не удалось получить проекты СК');const data=await r.json() as any,part=Array.isArray(data)?data:data.data;if(!Array.isArray(part))throw Error('Неожиданный ответ СК');projects.push(...part.map((p:any)=>({id:String(p.id),title:p.title})));if(part.length<100)break;}return Response.json({projects});}
  if(q.get('incomingId'))await prepareIncomingRedemption(d,e,q.get('id')||'',q.get('incomingId')!);
  const all=await redemptionRows(d,!!q.get('id')),archives=(await d.prepare('SELECT day,at FROM redemption_archives ORDER BY day DESC').all()).results;
