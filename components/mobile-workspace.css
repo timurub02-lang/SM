@@ -14,10 +14,20 @@
  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
  padding: 4px; border: 1px solid var(--border); border-radius: 16px;
 }
+.crm-mobile .mobile-dispatch-button,
 .mobile-base-choice button { min-height: 52px; border-radius: 12px; font-size: 1rem; }
-.crm-mobile nav button[aria-current="page"], .mobile-base-choice button[aria-pressed="true"] {
+.crm-mobile nav button[aria-current="page"] {
  background: #245caa; border-color: #245caa; color: white; font-weight: 700;
 }
+.mobile-base-choice button[aria-pressed="true"] { font-weight: 700; }
+.mobile-base-choice [data-base="M"][aria-pressed="true"] { background: #dcedff; color: #23486c; }
+.mobile-base-choice [data-base="J"][aria-pressed="true"] { background: #fbe2ec; color: #743b54; }
+.mobile-buyout-counts {
+ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem;
+ margin: 0; padding: 1rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card);
+}
+.mobile-buyout-counts dt { font-size: .875rem; color: var(--muted-foreground); }
+.mobile-buyout-counts dd { margin: 0; font-size: 1.25rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .crm-mobile .mobile-sheet-choice select {
  min-height: 54px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px;
  background-color: var(--background); color: var(--foreground); font-size: 1rem; appearance: auto;
@@ -33,6 +43,7 @@
  .crm-mobile-detail .order-workspace { display: flex; flex-direction: column; }
  .crm-mobile-detail .order-workspace > * { width: 100%; min-width: 0; }
  .crm-mobile-detail .action-buttons { flex-wrap: wrap; }
+ .crm-mobile-detail .order-detail-tabs:empty { display: none; }
  .crm-mobile-detail .order-detail-tabs { overflow-x: auto; max-width: 100%; }
  .admin-search-dialog.form-dialog { display: flex; flex-direction: column; padding: 16px; max-height: calc(100dvh - 16px); }
  .admin-search-dialog > [data-slot="dialog-header"] { padding-inline-end: 32px; }
