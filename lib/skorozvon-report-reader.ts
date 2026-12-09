@@ -12,11 +12,7 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
  const mapping=await setting('activity-sk-map')||{};
  const staff=(await d.prepare('SELECT data FROM employees').all()).results.map((r:{data:string})=>JSON.parse(r.data)) as Employee[];
  const limited:typeof fetch=(url,init)=>{signal?.throwIfAborted();return skProviderRequest(d,request,String(url),{...init,signal:signal?AbortSignal.any([signal,init?.signal||AbortSignal.timeout(30000)]):init?.signal},Date.now,ms=>new Promise(resolve=>setTimeout(resolve,ms)));};
- const projects=await readSkorozvonProjects(config,limited);
- await d.prepare('CREATE TABLE IF NOT EXISTS sk_report_restricted_projects(id TEXT PRIMARY KEY)').run();
- const remembered=(await d.prepare('SELECT id FROM sk_report_restricted_projects').all()).results.map((r:{id:string})=>r.id);
- const restricted=new Set<string>([...remembered,...buyoutProjectIds]);
- for(const p of projects)if(isBuyoutTitle(p.title)){restricted.add(p.id);await d.prepare('INSERT OR IGNORE INTO sk_report_restricted_projects(id) VALUES(?)').bind(p.id).run();}
+ const {projects,restricted}=await reportProjectCatalog(d,config,limited);
  reportCalls([],actor,staff,mapping,projects,restricted,project,start,end);
  const token=await skorozvonToken(config,limited),calls:(SkReportCall&{resultName:string})[]=[],seen=new Map<string,string>();
  let pages=through<start?0:1;
@@ -45,4 +41,21 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
  const visible=reportCalls(calls,actor,staff,mapping,projects,restricted,project,start,end),names=new Map<string,string>();
  for(const c of visible){const name=(c as typeof calls[number]).resultName;if(name)names.set(`${skId(c.scenario_id)}:${skId(c.result_id)}`,name);}
  return {...aggregateReport(visible,names,staff,mapping),projects:projects.filter(p=>actor.role==='admin'||!restricted.has(p.id)&&!isBuyoutTitle(p.title)),updatedAt:new Date().toISOString(),through:new Date(through).toISOString()};
+}
+
+async function reportProjectCatalog(d:ActivityDb,config:SkCredentials,limited:typeof fetch){
+ const projects=await readSkorozvonProjects(config,limited);
+ await d.prepare('CREATE TABLE IF NOT EXISTS sk_report_restricted_projects(id TEXT PRIMARY KEY)').run();
+ const remembered=(await d.prepare('SELECT id FROM sk_report_restricted_projects').all()).results.map((r:{id:string})=>r.id);
+ const restricted=new Set<string>([...remembered,...buyoutProjectIds]);
+ for(const p of projects)if(isBuyoutTitle(p.title)){restricted.add(p.id);await d.prepare('INSERT OR IGNORE INTO sk_report_restricted_projects(id) VALUES(?)').bind(p.id).run();}
+ return {projects,restricted};
+}
+export async function readSkReportProjects(d:ActivityDb,actor:Employee,request:typeof fetch=fetch){
+ if(!['admin','department_head'].includes(actor.role))throw Error('Недостаточно прав');
+ const row=await d.prepare("SELECT data FROM settings WHERE id='skorozvon'").first();
+ if(!row)throw Error('Сначала настройте подключение Скорозвона');
+ const limited:typeof fetch=(url,init)=>skProviderRequest(d,request,String(url),init||{},Date.now,ms=>new Promise(resolve=>setTimeout(resolve,ms)));
+ const {projects,restricted}=await reportProjectCatalog(d,JSON.parse(row.data),limited);
+ return projects.filter(p=>actor.role==='admin'||!restricted.has(p.id)&&!isBuyoutTitle(p.title));
 }

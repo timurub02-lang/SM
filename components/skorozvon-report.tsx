@@ -17,15 +17,28 @@ export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:
  }
  const [projects,setProjects]=useState<SkEmployeeReport['projects']>([]);
  useEffect(()=>{if(data)setProjects(data.projects);},[data]);
- useEffect(()=>{setProjects([]);setProject(initialProject);},[actorId,initialProject]);
+ const [projectsBusy,setProjectsBusy]=useState(true),[projectsError,setProjectsError]=useState(''),[projectsAttempt,setProjectsAttempt]=useState(0);
+ useEffect(()=>{setProject(initialProject);},[actorId,initialProject]);
+ useEffect(()=>{
+  const abort=new AbortController();setProjects([]);setProjectsBusy(true);setProjectsError('');
+  void (async()=>{try{
+   const response=await fetch('/api/skorozvon-report?'+new URLSearchParams({actorId,part:'projects'}),{signal:abort.signal,cache:'no-store'});
+   const result=await response.json() as {projects?:SkEmployeeReport['projects'];error?:string};if(!response.ok)throw Error(result.error||'Не удалось загрузить проекты');
+   if(!Array.isArray(result.projects))throw Error('Не удалось загрузить проекты');
+   if(!abort.signal.aborted)setProjects(result.projects);
+  }catch(e){if(!abort.signal.aborted)setProjectsError(e instanceof Error?e.message:'Не удалось загрузить проекты');}
+  finally{if(!abort.signal.aborted)setProjectsBusy(false);}})();
+  return ()=>abort.abort();
+ },[actorId,projectsAttempt]);
  return <section className="stack sk-employee-report" aria-label="Скорозвон — по сотрудникам">
   <div><h2>Скорозвон · По сотрудникам</h2><p className="muted">Принятые звонки и поставленные результаты. Даты — по Москве.{!isAdmin?' Показаны сотрудники вашего отдела и доступные проекты.':''}</p></div>
   <form className="sk-report-filters" onSubmit={e=>{e.preventDefault();void load();}}>
    <label className="field"><span>С даты</span><input type="date" value={from} max={to} required onChange={e=>{clear();setFrom(e.target.value);}}/></label>
    <label className="field"><span>По дату</span><input type="date" value={to} min={from} required onChange={e=>{clear();setTo(e.target.value);}}/></label>
-   <label className="field"><span>Проект</span><select value={project} onChange={e=>{clear();setProject(e.target.value);}}><option value="all">{isAdmin?'Все проекты':'Все доступные проекты'}</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+   <label className="field"><span>Проект</span><select disabled={projectsBusy} aria-busy={projectsBusy} value={project} onChange={e=>{clear();setProject(e.target.value);}}><option value="all">{projectsBusy?'Загрузка проектов…':isAdmin?'Все проекты':'Все доступные проекты'}</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
    <button type="submit" disabled={busy}>{busy?'Загрузка…':'Показать отчёт'}</button>
   </form>
+  {projectsError&&<p role="alert" className="notice amber">{projectsError} <button type="button" onClick={()=>setProjectsAttempt(n=>n+1)}>Повторить загрузку проектов</button></p>}
   {busy&&<p role="status">Получаем звонки и результаты из Скорозвона. Большой отчёт может загружаться несколько минут…</p>}
   {error&&<p role="alert" className="notice amber">{error}</p>}
   {!data&&!busy&&!error&&<p className="muted">Выберите период до 31 дня и нажмите «Показать отчёт».</p>}
