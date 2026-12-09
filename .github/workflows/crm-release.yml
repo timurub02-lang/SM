@@ -52,6 +52,7 @@ jobs:
           python3 tests/cmcalls-diagnostic.py
           python3 tests/cmcalls-worker.py
           node tests/run-units.mjs
+          node --experimental-strip-types tests/skorozvon-report-http.mjs
           node --experimental-strip-types tests/client-merge-http.mjs
           node --experimental-strip-types tests/operator-release-history-http.mjs
           node --experimental-strip-types tests/order-rollback-http.mjs
