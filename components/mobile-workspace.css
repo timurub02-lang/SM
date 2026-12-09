@@ -121,10 +121,10 @@
 .mobile-period-shortcuts { grid-column: 1 / -1; display: flex; gap: 8px; }
 .mobile-period-shortcuts button:nth-child(2), .mobile-period-shortcuts button:nth-child(3) { flex: 1; }
 
-.crm-mobile-check .order-header-status-row { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.crm-mobile-check .order-header-status-row { display: flex; align-items: center; gap: 6px; margin-top: 10px; width: 100%; min-width: 0; }
 .crm-mobile-check .order-current-status { flex: 1; min-width: 0; margin: 0; padding: 6px 8px; gap: 5px; flex-wrap: nowrap; min-height: 40px; }
 .crm-mobile-check .order-current-status > span { font-size: 10px; }
-.crm-mobile-check .order-current-status > strong { font-size: 13px; }
+.crm-mobile-check .order-current-status > strong { font-size: 13px; white-space: nowrap; }
 .crm-mobile-check .mobile-check-marks-host { flex-shrink: 0; }
 .crm-mobile-check .admin-order-marks { display: flex; gap: 4px; }
 .crm-mobile-check .admin-order-marks .admin-order-mark { min-height: 40px; min-width: 40px; padding: 6px; gap: 4px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
