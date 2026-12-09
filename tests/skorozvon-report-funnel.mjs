@@ -13,6 +13,11 @@ let r=await readSkReportFunnel(d,calls,head,staff,mapping,projects,new Set(),'al
 assert.equal(r.rows.length,1);assert.equal(r.total.accepted,2);assert.equal(r.total.averageTalkSeconds,120);assert.equal(r.total.sent,2);assert.equal(r.total.confirmed,3);assert.equal(r.total.confirmationRate,150);assert.equal(r.total.orderRate,150);assert.equal(r.rows[0].name,'One','original sender, not current manager');
 r=await readSkReportFunnel(d,calls,admin,staff,mapping,projects,new Set(),'1',start,end);
 assert.equal(r.total.accepted,4);assert.equal(r.total.averageTalkSeconds,77.5);assert.equal(r.total.sent,3);assert.equal(r.total.confirmed,4);assert.equal(r.unmappedEmployees,1);assert.equal(r.departments.length,3);assert.equal(r.rows.find(x=>x.id==='crm:two').sent,1);
+r=await readSkReportFunnel(d,calls,admin,staff,mapping,projects,new Set(),'50000192327',start,end);
+assert.equal(r.rows.length,1);assert.equal(r.rows[0].departmentId,'1');assert.equal(r.total.accepted,1);assert.equal(r.total.sent,1);assert.equal(r.total.confirmed,1);assert.equal(r.total.sentRate,100);assert.equal(r.total.confirmationRate,100);assert.equal(r.total.averageTalkSeconds,10);
+r=await readSkReportFunnel(d,calls,head,staff,mapping,projects,new Set(),'50000192327',start,end);assert.equal(r.rows.length,0);
+r=await readSkReportFunnel(d,calls,admin,staff,mapping,projects,new Set(),'all',start,end);
+assert.equal(r.total.accepted,5);assert.equal(r.total.sent,5);assert.equal(r.total.confirmed,6);assert.equal(r.rows.filter(x=>x.id==='crm:one').length,1,'all projects consolidate the same employee');assert.equal(r.departments.find(x=>x.id==='1').name,'SKP_');
 r=await readSkReportFunnel(d,[],admin,staff,mapping,projects,new Set(),'1',start,end);assert.equal(r.total.sent,3);assert.equal(r.total.confirmed,4);assert.equal(r.total.sentRate,null);assert.equal(r.total.averageTalkSeconds,null);
 r=await readSkReportFunnel(d,calls,head,staff,mapping,projects,new Set(['1']),'all',start,end);assert.equal(r.rows.length,0);
 assert.equal(funnelMetrics({accepted:0,sent:0,confirmed:2,talkSeconds:0}).confirmationRate,null);
