@@ -421,6 +421,9 @@ try{
  db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(detailOrder.id,detailOrder.clientId,JSON.stringify(detailOrder));
  db.prepare('INSERT INTO redemption_entries(order_id,entered_at,data) VALUES(?,?,?)').run(detailOrder.id,detailOrder.createdAt,'{}');
  const detailUrl='/api/redemption?id='+detailOrder.id;
+ const creationEvent={id:'CC-ORDER-test-detail',clientId:detailOrder.clientId,orderId:detailOrder.id,at:detailOrder.createdAt,actor:'Первоначальный оператор',text:'Создана карточка из CRMCalls · СМ СРМ'};
+ db.prepare('INSERT INTO events(id,client_id,order_id,at,data) VALUES(?,?,?,?,?)').run(creationEvent.id,creationEvent.clientId,creationEvent.orderId,creationEvent.at,JSON.stringify(creationEvent));
+ assert.equal((await call(detailUrl,{cookie:redemptionOrdinary.cookie})).data.rows[0].orderCreatedBy,creationEvent.actor);
  const futureDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10),oldDate=new Date(Date.now()-86400000).toISOString();
  db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify({...detailOrder,testOnly:true,cdekStorageUntil:futureDate}),detailOrder.id);
  db.prepare('UPDATE redemption_entries SET data=? WHERE order_id=?').run(JSON.stringify({action:'date',result:'date',resultDate:futureDate,dateConfirmation:'confirmed',dateConfirmedAt:oldDate,author:'Earlier result'}),detailOrder.id);

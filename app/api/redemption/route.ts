@@ -76,7 +76,7 @@ export const GET=authenticated(async req=>{try{
  rows=rows.filter((r:any)=>canSeeRedemption(e,r,headsAll)&&(!q.get('id')||r.order_id===q.get('id'))).map(({phone,...r}:any)=>({...r,author:authorLabel(r)}));
  if(q.get('id')&&rows.length){
   const order=await d.prepare('SELECT data FROM orders WHERE id=?').bind(q.get('id')).first<{data:string}>();
-  const created=await d.prepare("SELECT data FROM events WHERE order_id=? AND json_extract(data,'$.text') LIKE 'Создан заказ%' ORDER BY at LIMIT 1").bind(q.get('id')).first<{data:string}>();
+  const created=await d.prepare("SELECT data FROM events WHERE order_id=? AND (id GLOB 'CC-ORDER-*' OR json_extract(data,'$.text') LIKE 'Создан заказ%') ORDER BY at,id LIMIT 1").bind(q.get('id')).first<{data:string}>();
   const o=JSON.parse(order?.data||'{}');
   const savedShipment=await d.prepare('SELECT data FROM settings WHERE id=?').bind('cdek-shipment-'+q.get('id')).first<{data:string}>();
   let shipment=JSON.parse(savedShipment?.data||'{}');
