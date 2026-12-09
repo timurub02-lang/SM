@@ -699,3 +699,23 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .crm-mobile header{flex-wrap:wrap}
 
 .cdek-login-dialog{width:min(98vw,1100px)!important;max-width:1100px!important;height:94dvh;display:flex!important;flex-direction:column;gap:12px;padding:16px!important}.cdek-login-dialog iframe{width:100%;flex:1;min-height:0;border:0;border-radius:8px}.cdek-login-dialog header{padding-right:36px}
+
+/* Remote-region minimum: approved order-entry warning mockup. */
+[data-slot=dialog-content].remote-region-dialog{width:748px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);overflow:auto;padding:46px 36px 36px;border:1px solid #e5e8ef;border-radius:22px;background:#fff;color:#283245;gap:30px;box-shadow:0 28px 80px #18253c35}
+.remote-region-heading{display:flex;gap:28px;align-items:flex-start;padding-right:16px}
+.remote-region-icon{display:grid;place-items:center;width:78px;height:78px;flex:none;border-radius:17px;background:#fff0e1;color:#f38625}
+.remote-region-icon svg{width:44px;height:44px;stroke-width:1.8}
+.remote-region-dialog [data-slot=dialog-title]{font-size:36px;font-weight:700;line-height:1.2;letter-spacing:-.6px;margin:2px 0 10px;color:#283245}
+.remote-region-name{display:inline-block;padding:7px 15px;background:#e9edf5;border-radius:12px;font-size:21px;line-height:1.35;color:#283245}
+.remote-region-dialog .remote-region-description,.remote-region-explanation{font-size:25px;line-height:1.4;color:#283245;margin:0}
+.remote-region-amounts{display:grid;grid-template-columns:1fr 1fr;padding:24px 28px;background:linear-gradient(110deg,#fff1e1,#fff3e8);border:1px solid #ffc38d;border-radius:16px;gap:28px;color:#243044}
+.remote-region-amounts>div+div{border-left:1px solid #f5c49b;padding-left:28px}
+.remote-region-amounts span{display:block;font-size:21px;line-height:1.3;margin-bottom:8px}
+.remote-region-amounts strong{display:block;font-size:34px;line-height:1.2;font-weight:700;white-space:nowrap}
+.remote-region-actions{display:grid;grid-template-columns:1fr 1.45fr;gap:22px;margin-top:16px}
+.remote-region-actions button{font-size:25px;line-height:1.3;min-height:66px;border-radius:13px;padding:14px 18px;box-shadow:none;justify-content:center}
+.remote-region-actions .secondary{background:#fff;border:1px solid #afbbce;color:#283245}
+.remote-region-actions .primary{background:#1764e8;border:1px solid #1764e8;color:#fff}
+.remote-region-actions .primary:hover{background:#1159d3}
+.remote-region-dialog>[data-slot=dialog-close]{top:24px;right:24px;color:#748197}
+@media(max-width:600px){[data-slot=dialog-content].remote-region-dialog{padding:32px 20px 22px;gap:22px;border-radius:18px}.remote-region-heading{gap:14px;padding-right:12px}.remote-region-icon{width:48px;height:48px;border-radius:12px}.remote-region-icon svg{width:30px;height:30px}.remote-region-dialog [data-slot=dialog-title]{font-size:24px;letter-spacing:0}.remote-region-name{font-size:15px;padding:6px 10px}.remote-region-dialog .remote-region-description,.remote-region-explanation{font-size:18px}.remote-region-amounts{padding:18px 14px;gap:14px}.remote-region-amounts>div+div{padding-left:14px}.remote-region-amounts span{font-size:15px}.remote-region-amounts strong{font-size:25px}.remote-region-actions{grid-template-columns:1fr;gap:12px;margin-top:0}.remote-region-actions button{font-size:18px;min-height:50px}.remote-region-dialog>[data-slot=dialog-close]{top:12px;right:12px}}
