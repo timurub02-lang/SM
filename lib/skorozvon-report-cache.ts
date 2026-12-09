@@ -1,6 +1,13 @@
 import type {ActivityDb} from './activity-store.ts';
 import type {SkReportCall} from './skorozvon-report.ts';
 export type ReportSnapshot={calls:(SkReportCall&{resultName:string})[];through:number};
+export class ReportSnapshotUnavailable extends Error {}
+export async function savedReportCalls(d:ActivityDb,key:string):Promise<ReportSnapshot>{
+ const exists=await d.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sk_report_snapshots'").first();
+ const row=exists?await d.prepare('SELECT data FROM sk_report_snapshots WHERE cache_key=?').bind(key).first():null;
+ if(!row?.data)throw new ReportSnapshotUnavailable();
+ return JSON.parse(row.data);
+}
 const freshness=5*60000,leaseMs=90000,maxBytes=16*1024*1024;
 export async function cachedReportCalls(d:ActivityDb,key:string,load:(renew:()=>Promise<void>)=>Promise<ReportSnapshot>,onCached:((value:ReportSnapshot)=>Promise<void>)|undefined,signal?:AbortSignal,clock=Date.now,pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms))):Promise<ReportSnapshot>{
  signal?.throwIfAborted();

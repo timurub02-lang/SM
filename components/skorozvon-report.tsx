@@ -12,7 +12,12 @@ export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:
  useEffect(()=>{controller.current?.abort();setData(null);setError('');setBusy(false);},[actorId]);
  const clear=()=>{controller.current?.abort();setBusy(false);setData(null);setError('');};
  async function load(){controller.current?.abort();const abort=new AbortController();controller.current=abort;setBusy(true);setError('');setData(null);
-  try{const response=await fetch('/api/skorozvon-report?'+new URLSearchParams({actorId,from,to,project,stream:'1'}),{signal:abort.signal,cache:'no-store'});if(!response.ok){const failure=await response.json() as {error?:string};throw Error(failure.error||'Не удалось загрузить отчёт');}const result=await parseReportStream(response,value=>{if(!abort.signal.aborted)setData(value);});if(!abort.signal.aborted)setData(result);}
+  try{
+   const query=new URLSearchParams({actorId,from,to,project});
+   // A completed JSON response makes saved data visible even when intermediaries buffer streams.
+   const saved=await fetch('/api/skorozvon-report?'+new URLSearchParams({...Object.fromEntries(query),part:'saved'}),{signal:abort.signal,cache:'no-store'});
+   if(saved.ok&&saved.status!==204){const value=await saved.json() as SkEmployeeReport;if(!abort.signal.aborted)setData(value);}
+   const response=await fetch('/api/skorozvon-report?'+new URLSearchParams({actorId,from,to,project,stream:'1'}),{signal:abort.signal,cache:'no-store'});if(!response.ok){const failure=await response.json() as {error?:string};throw Error(failure.error||'Не удалось загрузить отчёт');}const result=await parseReportStream(response,value=>{if(!abort.signal.aborted)setData(value);});if(!abort.signal.aborted)setData(result);}
   catch(e){if(!abort.signal.aborted)setError(e instanceof Error?e.message:'Не удалось загрузить отчёт');}
   finally{if(!abort.signal.aborted)setBusy(false);}
  }

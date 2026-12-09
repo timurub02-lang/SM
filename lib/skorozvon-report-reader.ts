@@ -1,4 +1,4 @@
-import {cachedReportCalls,type ReportSnapshot} from './skorozvon-report-cache.ts';
+import {savedReportCalls,cachedReportCalls,type ReportSnapshot} from './skorozvon-report-cache.ts';
 import {readSkReportFunnel} from './skorozvon-report-funnel.ts';
 import {createHash} from 'node:crypto';
 import {skorozvonToken,readSkorozvonProjects,type SkCredentials} from './skorozvon.ts';
@@ -6,7 +6,7 @@ import {skProviderRequest} from './sk-provider-request.ts';
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
 import {aggregateReport,buyoutProjectIds,isBuyoutTitle,reportCalls,reportRange,skId,type SkReportCall,type SkEmployeeReport} from './skorozvon-report.ts';
-export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:string,to:string,project:string,request:typeof fetch=fetch,signal?:AbortSignal,onCached?:((report:SkEmployeeReport)=>Promise<void>)):Promise<SkEmployeeReport>{
+export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:string,to:string,project:string,request:typeof fetch=fetch,signal?:AbortSignal,onCached?:((report:SkEmployeeReport)=>Promise<void>),savedOnly=false):Promise<SkEmployeeReport>{
  const {start,end}=reportRange(from,to);
  const through=Math.min(end-1,Date.now()-60000);
  const setting=async(id:string)=>{const r=await d.prepare('SELECT data FROM settings WHERE id=?').bind(id).first();return r?JSON.parse(r.data):null;};
@@ -23,6 +23,7 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
  return {funnel,...aggregateReport(visible,names,staff,mapping),projects:projects.filter(p=>actor.role==='admin'||!restricted.has(p.id)&&!isBuyoutTitle(p.title)),updatedAt:new Date().toISOString(),through:new Date(through).toISOString()};
  };
  const cacheKey=createHash('sha256').update(JSON.stringify(['report-calls-v1',config,from,to])).digest('hex');
+ if(savedOnly)return projectSnapshot(await savedReportCalls(d,cacheKey));
  const snapshot=await cachedReportCalls(d,cacheKey,async renew=>{
  const token=await skorozvonToken(config,limited),calls:(SkReportCall&{resultName:string})[]=[],seen=new Map<string,string>();
  let pages=through<start?0:1;
