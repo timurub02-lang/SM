@@ -1,0 +1,35 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import type {SkEmployeeReport} from '@/lib/skorozvon-report';
+const today=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
+export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:string;isAdmin:boolean;initialProject?:string}){
+ const [from,setFrom]=useState(today),[to,setTo]=useState(today),[project,setProject]=useState(initialProject);
+ const [data,setData]=useState<SkEmployeeReport|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const controller=useRef<AbortController|null>(null);
+ useEffect(()=>()=>controller.current?.abort(),[]);
+ useEffect(()=>{controller.current?.abort();setData(null);setError('');setBusy(false);},[actorId]);
+ const clear=()=>{controller.current?.abort();setBusy(false);setData(null);setError('');};
+ async function load(){controller.current?.abort();const abort=new AbortController();controller.current=abort;setBusy(true);setError('');setData(null);
+  try{const response=await fetch('/api/skorozvon-report?'+new URLSearchParams({actorId,from,to,project}),{signal:abort.signal,cache:'no-store'});const result=await response.json() as SkEmployeeReport&{error?:string};if(!response.ok)throw Error(result.error||'Не удалось загрузить отчёт');if(!abort.signal.aborted)setData(result);}
+  catch(e){if(!abort.signal.aborted)setError(e instanceof Error?e.message:'Не удалось загрузить отчёт');}
+  finally{if(!abort.signal.aborted)setBusy(false);}
+ }
+ const [projects,setProjects]=useState<SkEmployeeReport['projects']>([]);
+ useEffect(()=>{if(data)setProjects(data.projects);},[data]);
+ useEffect(()=>{setProjects([]);setProject(initialProject);},[actorId,initialProject]);
+ return <section className="stack sk-employee-report" aria-label="Скорозвон — по сотрудникам">
+  <div><h2>Скорозвон · По сотрудникам</h2><p className="muted">Принятые звонки и поставленные результаты. Даты — по Москве.{!isAdmin?' Показаны сотрудники вашего отдела и доступные проекты.':''}</p></div>
+  <form className="sk-report-filters" onSubmit={e=>{e.preventDefault();void load();}}>
+   <label className="field"><span>С даты</span><input type="date" value={from} max={to} required onChange={e=>{clear();setFrom(e.target.value);}}/></label>
+   <label className="field"><span>По дату</span><input type="date" value={to} min={from} required onChange={e=>{clear();setTo(e.target.value);}}/></label>
+   <label className="field"><span>Проект</span><select value={project} onChange={e=>{clear();setProject(e.target.value);}}><option value="all">{isAdmin?'Все проекты':'Все доступные проекты'}</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+   <button type="submit" disabled={busy}>{busy?'Загрузка…':'Показать отчёт'}</button>
+  </form>
+  {busy&&<p role="status">Получаем звонки и результаты из Скорозвона…</p>}
+  {error&&<p role="alert" className="notice amber">{error}</p>}
+  {!data&&!busy&&!error&&<p className="muted">Выберите период до 31 дня и нажмите «Показать отчёт».</p>}
+  {data&&<><p role="status">Принято звонков: <strong>{data.total.toLocaleString('ru-RU')}</strong> · Обновлено {new Date(data.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</p>
+   {data.rows.length?<div className="sk-report-table"><table><caption className="muted">Результаты по сотрудникам за {from} — {to}</caption><thead><tr><th scope="col">Сотрудник</th><th scope="col">Принял звонков</th>{data.columns.map(c=><th scope="col" key={c.id}>{c.name}</th>)}</tr></thead><tbody>{data.rows.map(r=><tr key={r.id}><th scope="row">{r.name}</th><td><strong>{r.accepted}</strong></td>{data.columns.map(c=><td key={c.id}>{r.results[c.id]||0}</td>)}</tr>)}</tbody><tfoot><tr><th scope="row">Итого</th><td>{data.total}</td>{data.columns.map(c=><td key={c.id}>{data.rows.reduce((sum,r)=>sum+(r.results[c.id]||0),0)}</td>)}</tr></tfoot></table></div>:<p className="empty">За выбранный период принятых звонков в доступных проектах нет.</p>}
+   <p className="muted">Учтены завершённые звонки с соединением и сотрудником, включая звонки по проектам. Один звонок — один текущий результат. Незавершённые и пропущенные звонки не включены.</p></>}
+ </section>;
+}

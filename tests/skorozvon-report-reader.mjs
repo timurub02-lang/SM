@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {openDatabase} from '../server/sqlite.ts';
+import {readSkEmployeeReport} from '../lib/skorozvon-report-reader.ts';
+import {mayCallEndpoint} from '../lib/permissions.ts';
+const d=openDatabase(':memory:');
+for(const sql of ['CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE employees(id TEXT PRIMARY KEY,data TEXT)'])await d.prepare(sql).run();
+const staff=[{id:'one',role:'operator',department:'D',name:'One'}],admin={id:'a',role:'admin'},head={id:'h',role:'department_head',department:'D'};
+for(const e of staff)await d.prepare('INSERT INTO employees VALUES(?,?)').bind(e.id,JSON.stringify(e)).run();
+for(const [id,value] of Object.entries({skorozvon:{login:'test',apiKey:'test',clientId:'test',clientSecret:'test'},'activity-sk-map':{one:1}}))await d.prepare('INSERT INTO settings VALUES(?,?)').bind(id,JSON.stringify(value)).run();
+let rename=false,badPage=false;const paths=[];
+const request=async(url,init)=>{const u=new URL(url);paths.push(u.pathname);if(u.pathname==='/oauth/token')return Response.json({access_token:'test'});assert.equal(init.method,undefined);if(u.pathname==='/api/v2/call_projects')return Response.json({data:[{id:10,title:'Продажи'},{id:20,title:rename?'Новое название':'Выкуп'}],pagination:{total_pages:1}});if(u.pathname==='/api/v2/calls'){assert.equal(u.searchParams.get('start_time'),String(Date.parse('2026-12-08T21:00:00Z')/1000));return Response.json({data:[10,20].map((p,i)=>({id:i+1,user_id:1,started_at:'2026-12-09 07:00:00',connected_at:'2026-12-09 07:00:10',ended_at:'2026-12-09 07:01:00',call_project_id:p,scenario_id:p,result_id:p})),pagination:{total_pages:badPage?201:1}});}if(u.pathname.startsWith('/api/v2/scenarios/'))return Response.json([{id:Number(u.pathname.split('/')[4]),name:'Результат'}]);throw Error('Unexpected '+u.pathname);};
+let r=await readSkEmployeeReport(d,head,'2026-12-09','2026-12-09','all',request);assert.equal(r.total,1);assert.deepEqual(r.projects.map(p=>p.id),['10']);assert.equal(r.columns.length,1);assert.ok(!paths.includes('/api/v2/scenarios/20/results'));
+rename=true;r=await readSkEmployeeReport(d,head,'2026-12-09','2026-12-09','all',request);assert.equal(r.total,1);assert.deepEqual(r.projects.map(p=>p.id),['10']);
+await assert.rejects(readSkEmployeeReport(d,head,'2026-12-09','2026-12-09','20',request),/недоступен/);
+r=await readSkEmployeeReport(d,admin,'2026-12-09','2026-12-09','all',request);assert.equal(r.total,2);assert.equal(r.columns.length,2);
+badPage=true;await assert.rejects(readSkEmployeeReport(d,admin,'2026-12-09','2026-12-09','all',request),/большой/);
+for(const role of ['admin','department_head','operator','redemption','chief_logistic'])for(const method of ['GET','POST'])assert.equal(mayCallEndpoint({role},new URL('https://crm/api/skorozvon-report'),method,{}),method==='GET'&&['admin','department_head'].includes(role));
+console.log('Reader: safe requests, pagination rejection, role gate, result isolation and persistent buyout restrictions passed');
