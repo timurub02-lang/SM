@@ -12,7 +12,7 @@ export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:
  useEffect(()=>{controller.current?.abort();setData(null);setError('');setBusy(false);},[actorId]);
  const clear=()=>{controller.current?.abort();setBusy(false);setData(null);setError('');};
  async function load(){controller.current?.abort();const abort=new AbortController();controller.current=abort;setBusy(true);setError('');setData(null);
-  try{const response=await fetch('/api/skorozvon-report?'+new URLSearchParams({actorId,from,to,project,stream:'1'}),{signal:abort.signal,cache:'no-store'});if(!response.ok){const failure=await response.json() as {error?:string};throw Error(failure.error||'Не удалось загрузить отчёт');}const result=await parseReportStream(response);if(!abort.signal.aborted)setData(result);}
+  try{const response=await fetch('/api/skorozvon-report?'+new URLSearchParams({actorId,from,to,project,stream:'1'}),{signal:abort.signal,cache:'no-store'});if(!response.ok){const failure=await response.json() as {error?:string};throw Error(failure.error||'Не удалось загрузить отчёт');}const result=await parseReportStream(response,value=>{if(!abort.signal.aborted)setData(value);});if(!abort.signal.aborted)setData(result);}
   catch(e){if(!abort.signal.aborted)setError(e instanceof Error?e.message:'Не удалось загрузить отчёт');}
   finally{if(!abort.signal.aborted)setBusy(false);}
  }
@@ -37,10 +37,10 @@ export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:
    <label className="field"><span>С даты</span><input type="date" value={from} max={to} required onChange={e=>{clear();setFrom(e.target.value);}}/></label>
    <label className="field"><span>По дату</span><input type="date" value={to} min={from} required onChange={e=>{clear();setTo(e.target.value);}}/></label>
    <label className="field"><span>Проект</span><select className="pick" disabled={projectsBusy} aria-busy={projectsBusy} value={project} onChange={e=>{clear();setProject(e.target.value);}}><option value="all">{projectsBusy?'Загрузка проектов…':isAdmin?'Все проекты':'Все доступные проекты'}</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
-   <button className="primary" type="submit" disabled={busy}>{busy?'Загрузка…':'Показать отчёт'}</button>
+   <button className="primary" type="submit" disabled={busy}>{busy?(data?'Обновление…':'Загрузка…'):'Показать отчёт'}</button>
   </form>
   {projectsError&&<p role="alert" className="notice amber">{projectsError} <button type="button" onClick={()=>setProjectsAttempt(n=>n+1)}>Повторить загрузку проектов</button></p>}
-  {busy&&<p role="status">Получаем звонки и результаты из Скорозвона. Большой отчёт может загружаться несколько минут…</p>}
+  {busy&&<p role="status">{data?'Показан сохранённый срез звонков. Обновляем его в фоне; заказы и подтверждения уже проверены в CRM.':'Подготавливаем отчёт за этот период. При первой загрузке нужно получить данные из Скорозвона; повторное открытие будет быстрее.'}</p>}
   {error&&<p role="alert" className="notice amber">{error}</p>}
   {!data&&!busy&&!error&&<p className="muted">Выберите период до 31 дня и нажмите «Показать отчёт».</p>}
   {data&&<>

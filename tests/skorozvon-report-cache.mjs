@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {openDatabase} from '../server/sqlite.ts';
+import {cachedReportCalls} from '../lib/skorozvon-report-cache.ts';
+const d=openDatabase(':memory:');let now=1000000000,loads=0;
+const clock=()=>now,old={calls:[],through:now-60000},fresh={calls:[{id:1,resultName:'ok'}],through:now};
+const run=(key,load,callback,signal)=>cachedReportCalls(d,key,load,callback,signal,clock,()=>new Promise(r=>setTimeout(r,1)));
+assert.deepEqual(await run('account-day',async renew=>{await renew();loads++;return old;}),old);
+assert.deepEqual(await run('account-day',async()=>{loads++;return fresh;}),old);assert.equal(loads,1);
+now+=300001;let delivered=false;
+assert.deepEqual(await run('account-day',async()=>{assert.equal(delivered,true,'complete saved snapshot delivered before provider work');return fresh;},async value=>{assert.deepEqual(value,old);delivered=true;}),fresh);
+now+=300001;await assert.rejects(run('account-day',async()=>{throw Error('provider failed');}),/provider failed/);
+assert.deepEqual(JSON.parse((await d.prepare('SELECT data FROM sk_report_snapshots WHERE cache_key=?').bind('account-day').first()).data),fresh,'failed refresh keeps previous complete snapshot');
+let release,entered;const started=new Promise(r=>entered=r),gate=new Promise(r=>release=r);loads=0;
+const first=run('shared',async renew=>{loads++;await renew();entered();await gate;return fresh;});await started;
+const second=run('shared',async()=>{loads++;return old;});await new Promise(r=>setTimeout(r,5));release();assert.deepEqual(await first,fresh);assert.deepEqual(await second,fresh);assert.equal(loads,1,'same range shares a single provider load');
+const abort=new AbortController();await assert.rejects(run('cancelled',async()=>{abort.abort();return fresh;},undefined,abort.signal),/abort/i);assert.equal(await d.prepare("SELECT data FROM sk_report_snapshots WHERE cache_key='cancelled'").first(),null);
+let independent=0;await run('other-account',async()=>{independent++;return old;});assert.equal(independent,1);
+for(let i=0;i<12;i++){now++;await run('range-'+i,async()=>old);}
+assert.ok((await d.prepare('SELECT count(*) n FROM sk_report_snapshots').first()).n<=8);
+d.close();console.log('Report snapshots: warm reads, stale-first delivery, single flight, cancellation, failed refresh preservation, isolated keys and bounded retention passed');

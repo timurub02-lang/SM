@@ -1,3 +1,4 @@
+import {cachedReportCalls,type ReportSnapshot} from './skorozvon-report-cache.ts';
 import {readSkReportFunnel} from './skorozvon-report-funnel.ts';
 import {createHash} from 'node:crypto';
 import {skorozvonToken,readSkorozvonProjects,type SkCredentials} from './skorozvon.ts';
@@ -5,7 +6,7 @@ import {skProviderRequest} from './sk-provider-request.ts';
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
 import {aggregateReport,buyoutProjectIds,isBuyoutTitle,reportCalls,reportRange,skId,type SkReportCall,type SkEmployeeReport} from './skorozvon-report.ts';
-export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:string,to:string,project:string,request:typeof fetch=fetch,signal?:AbortSignal):Promise<SkEmployeeReport>{
+export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:string,to:string,project:string,request:typeof fetch=fetch,signal?:AbortSignal,onCached?:((report:SkEmployeeReport)=>Promise<void>)):Promise<SkEmployeeReport>{
  const {start,end}=reportRange(from,to);
  const through=Math.min(end-1,Date.now()-60000);
  const setting=async(id:string)=>{const r=await d.prepare('SELECT data FROM settings WHERE id=?').bind(id).first();return r?JSON.parse(r.data):null;};
@@ -15,10 +16,19 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
  const limited:typeof fetch=(url,init)=>{signal?.throwIfAborted();return skProviderRequest(d,request,String(url),{...init,signal:signal?AbortSignal.any([signal,init?.signal||AbortSignal.timeout(30000)]):init?.signal},Date.now,ms=>new Promise(resolve=>setTimeout(resolve,ms)));};
  const {projects,restricted}=await reportProjectCatalog(d,config,limited);
  reportCalls([],actor,staff,mapping,projects,restricted,project,start,end);
+ const projectSnapshot=async({calls,through}:ReportSnapshot):Promise<SkEmployeeReport>=>{
+ const visible=reportCalls(calls,actor,staff,mapping,projects,restricted,project,start,end),names=new Map<string,string>();
+ for(const c of visible){const name=(c as typeof calls[number]).resultName;if(name)names.set(`${skId(c.scenario_id)}:${skId(c.result_id)}`,name);}
+ const funnel=await readSkReportFunnel(d,visible,actor,staff,mapping,projects,restricted,project,start,end);
+ return {funnel,...aggregateReport(visible,names,staff,mapping),projects:projects.filter(p=>actor.role==='admin'||!restricted.has(p.id)&&!isBuyoutTitle(p.title)),updatedAt:new Date().toISOString(),through:new Date(through).toISOString()};
+ };
+ const cacheKey=createHash('sha256').update(JSON.stringify(['report-calls-v1',config,from,to])).digest('hex');
+ const snapshot=await cachedReportCalls(d,cacheKey,async renew=>{
  const token=await skorozvonToken(config,limited),calls:(SkReportCall&{resultName:string})[]=[],seen=new Map<string,string>();
  let pages=through<start?0:1;
  // The report endpoint supports 1000 rows. The calls resource silently caps pages at 100.
  for(let page=1;page<=pages;page++){
+  await renew();
   const res=await limited('https://api.skorozvon.ru/api/reports/calls_total.json',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({filter:{types:'all'},selected_fields:['id','started_at','user','duration','durations','call_type','call_type_code','call_project','scenario','scenario_result'],start_time:start/1000,end_time:Math.floor(through/1000),page,length:1000}),signal:AbortSignal.timeout(30000),redirect:'error'});
   if(!res.ok)throw Error('Скорозвон не вернул данные. Повторите отчёт позже');
   const raw:any=await res.json();
@@ -39,10 +49,9 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
    if(duration>0)calls.push({id,user_id:item.user?.id,user:item.user,started_at:item.started_at,talkSeconds:duration,conversationSeconds:item.durations?.without_holding!=null&&Number.isFinite(Number(item.durations.without_holding))&&Number(item.durations.without_holding)>=0?Number(item.durations.without_holding):duration,call_type:item.call_type_code||item.call_type,call_project_id:pid,call_project_title:title,scenario_id:item.scenario?.id,result_id:item.scenario_result?.id,resultName:typeof item.scenario_result?.name==='string'?item.scenario_result.name:''});
   }
  }
- const visible=reportCalls(calls,actor,staff,mapping,projects,restricted,project,start,end),names=new Map<string,string>();
- for(const c of visible){const name=(c as typeof calls[number]).resultName;if(name)names.set(`${skId(c.scenario_id)}:${skId(c.result_id)}`,name);}
- const funnel=await readSkReportFunnel(d,visible,actor,staff,mapping,projects,restricted,project,start,end);
- return {funnel,...aggregateReport(visible,names,staff,mapping),projects:projects.filter(p=>actor.role==='admin'||!restricted.has(p.id)&&!isBuyoutTitle(p.title)),updatedAt:new Date().toISOString(),through:new Date(through).toISOString()};
+ return {calls,through};
+ },onCached?async value=>onCached(await projectSnapshot(value)):undefined,signal);
+ return projectSnapshot(snapshot);
 }
 
 async function reportProjectCatalog(d:ActivityDb,config:SkCredentials,limited:typeof fetch){
