@@ -32,7 +32,7 @@ export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:
   return ()=>abort.abort();
  },[actorId,projectsAttempt]);
  return <section className="stack sk-employee-report" aria-label="Скорозвон — по сотрудникам">
-  <div><h2>Скорозвон · Конверсия заказов</h2><p className="muted">Звонки, передачи и подтверждения по датам каждого события. Даты — по Москве.{!isAdmin?' Показаны сотрудники вашего отдела и доступные проекты.':''}</p></div>
+  <div><h2>Скорозвон · Конверсия заказов</h2><p className="muted">Выберите проект: сотрудники сгруппированы по отделам CRM. В «Все проекты» данные суммируются по каждому сотруднику.{!isAdmin?' Показаны сотрудники вашего отдела и доступные проекты.':''}</p></div>
   <form className="sk-report-filters" onSubmit={e=>{e.preventDefault();void load();}}>
    <label className="field"><span>С даты</span><input type="date" value={from} max={to} required onChange={e=>{clear();setFrom(e.target.value);}}/></label>
    <label className="field"><span>По дату</span><input type="date" value={to} min={from} required onChange={e=>{clear();setTo(e.target.value);}}/></label>
@@ -45,11 +45,12 @@ export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:
   {!data&&!busy&&!error&&<p className="muted">Выберите период до 31 дня и нажмите «Показать отчёт».</p>}
   {data&&<>
    <p role="status">Данные звонков по {new Date(data.through||data.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} · Заказы проверены {new Date(data.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</p>
-   {data.funnel&&<FunnelTable funnel={data.funnel} from={from} to={to}/>}
+   {data.funnel&&<FunnelTable funnel={data.funnel} from={from} to={to} projectName={project==='all'?(isAdmin?'Все проекты':'Все доступные проекты'):data.projects.find(p=>p.id===project)?.title||'Выбранный проект'}/>}
    <details className="sk-report-notes"><summary>Как считаются показатели</summary>
     <p>Принято — звонки с сотрудником и положительной длительностью за выбранные даты. Среднее время — сумма длительности разговоров, без удержания при наличии этих данных, делённая на число принятых звонков.</p>
     <p>Передано в CRM — реально созданные из Скорозвона заказы по дате создания. Подтверждено — связанные заказы по дате подтверждения в CRM. Заказ относится к автору первоначальной передачи и его текущему отделу. Передачи в ожидании, отклонённые и дубли не учитываются.</p>
-    <p>Каждый этап считается по своей дате: подтверждения могут относиться к передачам прошлых дней. Проценты — соотношения событий за период, поэтому могут превышать 100%. При нулевом знаменателе показано «—».</p>
+    <p>Конверсия в передачу — передал в CRM ÷ принял звонков × 100%. Конверсия в подтверждение — подтвердилось в CRM ÷ передал в CRM × 100%.</p>
+    <p>Даты — по Москве. Каждый этап считается по своей дате: подтверждения могут относиться к передачам прошлых дней. Проценты — соотношения событий за период, поэтому могут превышать 100%. При нулевом знаменателе показано «—».</p>
    </details>
   </>}
  </section>;
