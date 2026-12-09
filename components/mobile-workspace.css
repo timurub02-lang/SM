@@ -133,3 +133,5 @@
 .crm-mobile-check .action-section > .action-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 .crm-mobile-check .action-section > .action-buttons > button { flex: 1 1 auto; min-height: 44px; padding-inline: 10px; }
 @media (max-width: 390px) { .crm-mobile-check .order-current-status > span { display: none; } }
+.client-detail-dialog.crm-mobile-check.has-header-call > [data-slot="dialog-header"] { padding-right: 18px; }
+.crm-mobile-check > [data-slot="dialog-header"] > :is([data-slot="dialog-title"],.order-header-client) { padding-right: 40px; }
