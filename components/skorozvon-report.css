@@ -1,0 +1,29 @@
+.sk-employee-report{gap:12px;min-width:0}
+.sk-employee-report h2{font-size:20px;line-height:1.3}
+.sk-employee-report>div>p.muted{font-size:13px;margin-top:4px}
+.sk-employee-report .sk-report-filters{padding:10px 12px;gap:12px;border-radius:10px}
+.sk-employee-report .sk-report-filters .field{flex:0 1 auto;min-width:0;gap:4px}
+.sk-employee-report .sk-report-filters input,.sk-employee-report .sk-report-filters select{min-height:32px;padding:5px 10px;font-size:13px;border-radius:6px;min-width:160px}
+.sk-employee-report .sk-report-filters select{background:var(--background);color:var(--foreground);border:1px solid var(--border);width:auto;max-width:100%}
+.sk-employee-report .sk-report-filters .secondary{min-height:32px;padding:5px 12px;border-radius:6px;font-size:13px}
+.sk-employee-report .stats-departments{margin-left:0;gap:6px}
+.sk-employee-report .stats-departments .secondary{min-height:32px;padding:5px 12px;border-radius:6px;font-size:13px}
+.sk-employee-report .sk-report-meta,.sk-employee-report .sk-report-loading{font-size:12px;line-height:1.5;color:var(--muted-foreground)}
+.sk-employee-report .sk-report-table{border-radius:10px;max-height:62dvh}
+.sk-employee-report .sk-report-table table{min-width:900px;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:14px}
+.sk-employee-report .sk-report-table :is(th,td){padding:7px 10px;min-width:0;height:38px;line-height:1.4;text-align:right;vertical-align:middle}
+.sk-employee-report .sk-report-table :is(th,td):first-child{text-align:left;padding-left:10px;white-space:normal;overflow-wrap:anywhere}
+.sk-employee-report .sk-report-table thead th{height:46px;font-size:12px}
+.sk-employee-report .sk-report-table caption{text-align:left;padding:10px 12px;font-size:13px}
+.sk-employee-report .sk-report-person{font-weight:500}
+.sk-employee-report .sk-report-person small{display:block;color:var(--muted-foreground);font-size:11px;font-weight:400}
+.sk-employee-report .sk-report-department{background:transparent}
+.sk-employee-report .sk-report-department :is(th,td){background:color-mix(in srgb,var(--foreground) 6%,var(--background));border-top:1px solid var(--border);font-weight:600}
+.sk-employee-report .sk-report-notes{font-size:12px}
+.sk-employee-report .sk-report-warning{font-size:12px;padding:8px 12px}
+@media(max-width:700px){
+ .sk-employee-report .sk-report-filters .field{flex:1 1 140px}
+ .sk-employee-report .sk-report-filters input,.sk-employee-report .sk-report-filters select{width:100%;min-width:0;font-size:16px}
+ .sk-employee-report .sk-report-table{max-height:65dvh}
+}
+@media(pointer:coarse){.sk-employee-report .stats-departments .secondary,.sk-employee-report .sk-report-filters :is(input,select,button){min-height:44px}}

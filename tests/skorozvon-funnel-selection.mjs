@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {selectFunnelDepartment} from '../lib/skorozvon-funnel-selection.ts';
+const first={id:'1',name:'SKP_',accepted:3,sent:2,confirmed:1,talkSeconds:300,averageTalkSeconds:100,sentRate:200/3,confirmationRate:50,orderRate:100/3};
+const other={...first,id:'2',name:'POD_',accepted:10,averageTalkSeconds:20};
+const source={rows:[{...first,id:'crm:a',departmentId:'1'},{...other,id:'crm:b',departmentId:'2'}],departments:[first,other],total:{...first,accepted:13},unmappedEmployees:0,crmAvailable:true};
+assert.equal(selectFunnelDepartment(source,''),source);
+const selected=selectFunnelDepartment(source,'1');
+assert.deepEqual(selected.rows.map(r=>r.id),['crm:a']);assert.deepEqual(selected.departments,[first]);assert.equal(selected.total,first,'use server weighted metrics, not averages of employee rates');
+assert.equal(selected.total.averageTalkSeconds,100);assert.equal(selected.total.confirmationRate,50);
+const missing=selectFunnelDepartment(source,'MNV_');assert.deepEqual(missing.rows,[]);assert.equal(missing.total.accepted,0);assert.equal(missing.total.averageTalkSeconds,null);assert.equal(missing.total.sentRate,null);
+assert.equal(source.rows.length,2,'switching departments must preserve the complete authorized report');
+assert.equal(selectFunnelDepartment({...source,crmAvailable:false},'1').crmAvailable,false);
+console.log('Department selection: scoped rows and totals, weighted metrics, empty selection and source preservation passed');

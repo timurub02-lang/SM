@@ -1,15 +1,19 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import './skorozvon-report.css';
+import {useDepartments} from './department-directory';
 import {FunnelTable} from './skorozvon-funnel-table';
 import {parseReportStream} from '@/lib/skorozvon-report-stream';
 import type {SkEmployeeReport} from '@/lib/skorozvon-report';
 const today=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
 export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:string;isAdmin:boolean;initialProject?:string}){
  const [from,setFrom]=useState(today),[to,setTo]=useState(today),[project,setProject]=useState(initialProject);
+ const directory=useDepartments();
+ const [department,setDepartment]=useState('');
  const [data,setData]=useState<SkEmployeeReport|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const controller=useRef<AbortController|null>(null);
  useEffect(()=>()=>controller.current?.abort(),[]);
- useEffect(()=>{controller.current?.abort();setData(null);setError('');setBusy(false);},[actorId]);
+ useEffect(()=>{controller.current?.abort();setData(null);setError('');setBusy(false);setDepartment('');},[actorId]);
  const clear=()=>{controller.current?.abort();setBusy(false);setData(null);setError('');};
  async function load(){controller.current?.abort();const abort=new AbortController();controller.current=abort;setBusy(true);setError('');setData(null);
   try{
@@ -36,21 +40,23 @@ export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:
   finally{if(!abort.signal.aborted)setProjectsBusy(false);}})();
   return ()=>abort.abort();
  },[actorId,projectsAttempt]);
+ const departmentOptions=isAdmin?{...directory,...Object.fromEntries((data?.funnel?.departments||[]).map(d=>[d.id,d.name]))}:Object.fromEntries((data?.funnel?.departments||[]).map(d=>[d.id,d.name]));
  return <section className="stack sk-employee-report" aria-label="Скорозвон — по сотрудникам">
-  <div><h2>Скорозвон · Конверсия заказов</h2><p className="muted">Выберите проект: сотрудники сгруппированы по отделам CRM. В «Все проекты» данные суммируются по каждому сотруднику.{!isAdmin?' Показаны сотрудники вашего отдела и доступные проекты.':''}</p></div>
-  <form className="sk-report-filters" onSubmit={e=>{e.preventDefault();void load();}}>
+  <div><h2>Статистика Скорозвона</h2><p className="muted">Звонки и заказы по сотрудникам и отделам.{!isAdmin?' Показаны сотрудники вашего отдела и доступные проекты.':''}</p></div>
+  <form className="stats-period sk-report-filters" onSubmit={e=>{e.preventDefault();void load();}}>
    <label className="field"><span>С даты</span><input type="date" value={from} max={to} required onChange={e=>{clear();setFrom(e.target.value);}}/></label>
    <label className="field"><span>По дату</span><input type="date" value={to} min={from} required onChange={e=>{clear();setTo(e.target.value);}}/></label>
    <label className="field"><span>Проект</span><select className="pick" disabled={projectsBusy} aria-busy={projectsBusy} value={project} onChange={e=>{clear();setProject(e.target.value);}}><option value="all">{projectsBusy?'Загрузка проектов…':isAdmin?'Все проекты':'Все доступные проекты'}</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
-   <button className="primary" type="submit" disabled={busy}>{busy?(data?'Обновление…':'Загрузка…'):'Показать отчёт'}</button>
+   <button className="secondary" type="submit" disabled={busy}>{busy?(data?'Обновление…':'Загрузка…'):'Показать отчёт'}</button>
   </form>
+  {Object.keys(departmentOptions).length>0&&<div className="stats-departments" role="group" aria-label="Отделы Скорозвона"><button className="secondary" type="button" aria-pressed={!department} onClick={()=>setDepartment('')}>{isAdmin?'Все отделы':'Мой отдел'}</button>{Object.entries(departmentOptions).map(([id,name])=><button className="secondary" type="button" key={id} aria-pressed={department===id} onClick={()=>setDepartment(id)}>{name}</button>)}</div>}
   {projectsError&&<p role="alert" className="notice amber">{projectsError} <button type="button" onClick={()=>setProjectsAttempt(n=>n+1)}>Повторить загрузку проектов</button></p>}
-  {busy&&<p role="status">{data?'Показан сохранённый срез звонков. Обновляем его в фоне; заказы и подтверждения уже проверены в CRM.':'Подготавливаем отчёт за этот период. При первой загрузке нужно получить данные из Скорозвона; повторное открытие будет быстрее.'}</p>}
+  {busy&&<p className="sk-report-loading" role="status">{data?'Звонки обновляются в фоне. Сохранённые данные уже доступны.':'Подготавливаем отчёт за этот период. При первой загрузке нужно получить данные из Скорозвона; повторное открытие будет быстрее.'}</p>}
   {error&&<p role="alert" className="notice amber">{error}</p>}
   {!data&&!busy&&!error&&<p className="muted">Выберите период до 31 дня и нажмите «Показать отчёт».</p>}
   {data&&<>
-   <p role="status">Данные звонков по {new Date(data.through||data.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} · Заказы проверены {new Date(data.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</p>
-   {data.funnel&&<FunnelTable funnel={data.funnel} from={from} to={to} projectName={project==='all'?(isAdmin?'Все проекты':'Все доступные проекты'):data.projects.find(p=>p.id===project)?.title||'Выбранный проект'}/>}
+   <p className="sk-report-meta" role="status">Данные звонков по {new Date(data.through||data.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} · Заказы проверены {new Date(data.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</p>
+   {data.funnel&&<FunnelTable department={department} departmentNames={directory} funnel={data.funnel} from={from} to={to} projectName={project==='all'?(isAdmin?'Все проекты':'Все доступные проекты'):data.projects.find(p=>p.id===project)?.title||'Выбранный проект'}/>}
    <details className="sk-report-notes"><summary>Как считаются показатели</summary>
     <p>Принято — звонки с сотрудником и положительной длительностью за выбранные даты. Среднее время — сумма длительности разговоров, без удержания при наличии этих данных, делённая на число принятых звонков.</p>
     <p>Передано в CRM — реально созданные из Скорозвона заказы по дате создания. Подтверждено — связанные заказы по дате подтверждения в CRM. Заказ относится к автору первоначальной передачи и его текущему отделу. Передачи в ожидании, отклонённые и дубли не учитываются.</p>
