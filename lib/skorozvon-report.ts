@@ -2,6 +2,8 @@ import type {Employee} from './crm.ts';
 import type {SkProject} from './skorozvon.ts';
 export type SkReportCall={id:unknown;user_id?:unknown;user?:{id?:unknown;name?:string};started_at?:string;connected_at?:string|null;ended_at?:string|null;call_type?:string;call_project_id?:unknown;call_project_title?:string;scenario_id?:unknown;result_id?:unknown};
 export type SkEmployeeReport={projects:SkProject[];columns:{id:string;name:string}[];rows:{id:string;name:string;accepted:number;results:Record<string,number>}[];total:number;updatedAt:string};
+// Verified project identity: protect it even before the first catalog refresh.
+export const buyoutProjectIds=new Set(['50000192327']);
 export const isBuyoutTitle=(title:string)=>/выкуп|buyout|redemption/i.test(title.normalize('NFKC'));
 export const skId=(v:unknown)=>/^[1-9]\d*$/.test(String(v))?String(v):'';
 export function reportRange(from:string,to:string){
@@ -15,7 +17,7 @@ export function reportCalls(calls:SkReportCall[],actor:Employee,staff:Employee[]
  if(!['admin','department_head'].includes(actor.role))throw Error('Недостаточно прав');
  const admin=actor.role==='admin',known=new Map(projects.map(p=>[p.id,p])),reverse=new Map<string,Employee>();
  for(const [id,sk] of Object.entries(mapping)){const e=staff.find(e=>e.id===id);if(!e)continue;const key=skId(sk);if(!key||reverse.has(key))throw Error('Проверьте сопоставление сотрудников Скорозвона');reverse.set(key,e);}
- const blocked=(id:string,title='')=>restricted.has(id)||isBuyoutTitle(title)||isBuyoutTitle(known.get(id)?.title||'');
+ const blocked=(id:string,title='')=>buyoutProjectIds.has(id)||restricted.has(id)||isBuyoutTitle(title)||isBuyoutTitle(known.get(id)?.title||'');
  if(project!=='all'&&(!known.has(project)||!admin&&blocked(project)))throw Error('Проект недоступен');
  const seen=new Set<string>();
  return calls.filter(c=>{

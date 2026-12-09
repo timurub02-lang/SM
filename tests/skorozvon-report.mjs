@@ -15,3 +15,5 @@ const report=aggregateReport(filter(head),new Map([['5:6','Заказ']]),staff,
 assert.equal(reportCalls([call,call],admin,staff,map,projects,restricted,'all',range.start,range.end).length,1);
 assert.throws(()=>reportCalls([],head,staff,{one:1,two:1},projects,restricted,'all',range.start,range.end),/сопоставление/);
 console.log('Employee report: Moscow boundaries, answered calls, results, department scope, buyout/renamed/unknown project exclusion passed');
+
+assert.throws(()=>reportCalls([],head,staff,map,[{id:'50000192327',title:'Новое название'}],new Set(),'50000192327',range.start,range.end),/недоступен/);

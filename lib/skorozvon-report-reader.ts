@@ -2,7 +2,7 @@ import {skorozvonToken,readSkorozvonProjects,type SkCredentials} from './skorozv
 import {skProviderRequest} from './sk-provider-request.ts';
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
-import {aggregateReport,isBuyoutTitle,reportCalls,reportRange,skId,type SkReportCall,type SkEmployeeReport} from './skorozvon-report.ts';
+import {aggregateReport,buyoutProjectIds,isBuyoutTitle,reportCalls,reportRange,skId,type SkReportCall,type SkEmployeeReport} from './skorozvon-report.ts';
 export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:string,to:string,project:string,request:typeof fetch=fetch):Promise<SkEmployeeReport>{
  const {start,end}=reportRange(from,to);
  const setting=async(id:string)=>{const r=await d.prepare('SELECT data FROM settings WHERE id=?').bind(id).first();return r?JSON.parse(r.data):null;};
@@ -14,7 +14,7 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
  await d.prepare('CREATE TABLE IF NOT EXISTS sk_report_restricted_projects(id TEXT PRIMARY KEY)').run();
  // Restrictions survive renames and project archival. Never automatically remove an ID.
  const remembered=(await d.prepare('SELECT id FROM sk_report_restricted_projects').all()).results.map((r:{id:string})=>r.id);
- const restricted=new Set<string>(remembered);
+ const restricted=new Set<string>([...remembered,...buyoutProjectIds]);
  for(const p of projects)if(isBuyoutTitle(p.title)){restricted.add(p.id);await d.prepare('INSERT OR IGNORE INTO sk_report_restricted_projects(id) VALUES(?)').bind(p.id).run();}
  reportCalls([],actor,staff,mapping,projects,restricted,project,start,end);
  const token=await skorozvonToken(config,limited);
