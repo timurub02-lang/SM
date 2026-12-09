@@ -83,9 +83,11 @@
 .mobile-stats-dialog.operator-stats-dialog .stats-period { gap: 8px; align-items: end; }
 .mobile-stats-dialog.operator-stats-dialog .stats-period label:has(input[type="date"]) {
  display: grid; flex: 1 1 40%; min-width: 0;
+ width: calc(100% - 8px); max-width: 160px; justify-self: center; text-align: center;
 }
 .mobile-stats-dialog.operator-stats-dialog .stats-period input[type="date"] {
  box-sizing: border-box; min-width: 0; width: 100%; min-height: 44px; font-size: 16px;
+ padding-inline: 6px; text-align: center;
 }
 .mobile-stats-dialog.operator-stats-dialog .stats-period button.secondary { min-height: 44px; }
 .mobile-stats-dialog .stats-departments { margin-inline-start: 0; }
