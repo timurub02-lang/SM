@@ -730,3 +730,10 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .sk-report-table th:first-child{text-align:left;min-width:180px}
 .sk-report-table thead th{min-width:110px}
 .sk-report-table tfoot{font-weight:600}
+.sk-report-department{background:color-mix(in srgb,var(--foreground) 7%,var(--background));font-weight:700}
+.sk-report-table .sk-report-employee{padding-left:28px;font-weight:400}
+.sk-report-table td{white-space:nowrap}
+.sk-report-table:focus-visible{outline:2px solid var(--color-primary);outline-offset:3px}
+.sk-report-notes{max-width:80ch;font-size:.875rem;line-height:1.55}
+.sk-report-notes summary{cursor:pointer;font-weight:600}
+.sk-report-notes p{margin-top:12px}

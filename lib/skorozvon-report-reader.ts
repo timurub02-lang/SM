@@ -1,3 +1,4 @@
+import {readSkReportFunnel} from './skorozvon-report-funnel.ts';
 import {createHash} from 'node:crypto';
 import {skorozvonToken,readSkorozvonProjects,type SkCredentials} from './skorozvon.ts';
 import {skProviderRequest} from './sk-provider-request.ts';
@@ -27,7 +28,7 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
   if(page<pages&&!raw.data.length)throw Error('Скорозвон вернул неполный отчёт');
   for(const item of raw.data){
    const id=skId(item?.id);if(!id)throw Error('Скорозвон вернул звонок без идентификатора');
-   const fingerprint=createHash('sha256').update(JSON.stringify([item.started_at,item.user?.id,item.user?.name,item.duration,item.call_type_code||item.call_type,item.call_project?.id,item.call_project?.title,item.scenario?.id,item.scenario_result?.id,item.scenario_result?.name])).digest('hex');
+   const fingerprint=createHash('sha256').update(JSON.stringify([item.started_at,item.user?.id,item.user?.name,item.duration,item.durations?.without_holding,item.call_type_code||item.call_type,item.call_project?.id,item.call_project?.title,item.scenario?.id,item.scenario_result?.id,item.scenario_result?.name])).digest('hex');
    const previous=seen.get(id);if(previous===fingerprint)continue;
    if(previous)throw Error('Список Скорозвона изменился во время загрузки. Повторите отчёт');
    seen.set(id,fingerprint);
@@ -35,12 +36,13 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
    if(pid&&isBuyoutTitle(title)){restricted.add(pid);await d.prepare('INSERT OR IGNORE INTO sk_report_restricted_projects(id) VALUES(?)').bind(pid).run();}
    const duration=Number(item.duration);if(!Number.isFinite(duration)||duration<0)throw Error('Скорозвон вернул неверную длительность разговора');
    // Keep only report fields required for the aggregation, never contacts or recording URLs.
-   if(duration>0)calls.push({id,user_id:item.user?.id,user:item.user,started_at:item.started_at,talkSeconds:duration,call_type:item.call_type_code||item.call_type,call_project_id:pid,call_project_title:title,scenario_id:item.scenario?.id,result_id:item.scenario_result?.id,resultName:typeof item.scenario_result?.name==='string'?item.scenario_result.name:''});
+   if(duration>0)calls.push({id,user_id:item.user?.id,user:item.user,started_at:item.started_at,talkSeconds:duration,conversationSeconds:item.durations?.without_holding!=null&&Number.isFinite(Number(item.durations.without_holding))&&Number(item.durations.without_holding)>=0?Number(item.durations.without_holding):duration,call_type:item.call_type_code||item.call_type,call_project_id:pid,call_project_title:title,scenario_id:item.scenario?.id,result_id:item.scenario_result?.id,resultName:typeof item.scenario_result?.name==='string'?item.scenario_result.name:''});
   }
  }
  const visible=reportCalls(calls,actor,staff,mapping,projects,restricted,project,start,end),names=new Map<string,string>();
  for(const c of visible){const name=(c as typeof calls[number]).resultName;if(name)names.set(`${skId(c.scenario_id)}:${skId(c.result_id)}`,name);}
- return {...aggregateReport(visible,names,staff,mapping),projects:projects.filter(p=>actor.role==='admin'||!restricted.has(p.id)&&!isBuyoutTitle(p.title)),updatedAt:new Date().toISOString(),through:new Date(through).toISOString()};
+ const funnel=await readSkReportFunnel(d,visible,actor,staff,mapping,projects,restricted,project,start,end);
+ return {funnel,...aggregateReport(visible,names,staff,mapping),projects:projects.filter(p=>actor.role==='admin'||!restricted.has(p.id)&&!isBuyoutTitle(p.title)),updatedAt:new Date().toISOString(),through:new Date(through).toISOString()};
 }
 
 async function reportProjectCatalog(d:ActivityDb,config:SkCredentials,limited:typeof fetch){

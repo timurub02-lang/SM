@@ -1,7 +1,7 @@
 import type {Employee} from './crm.ts';
 import type {SkProject} from './skorozvon.ts';
-export type SkReportCall={id:unknown;user_id?:unknown;user?:{id?:unknown;name?:string};started_at?:string;connected_at?:string|null;ended_at?:string|null;call_type?:string;talkSeconds?:number;call_project_id?:unknown;call_project_title?:string;scenario_id?:unknown;result_id?:unknown};
-export type SkEmployeeReport={projects:SkProject[];columns:{id:string;name:string}[];rows:{id:string;name:string;accepted:number;results:Record<string,number>}[];total:number;updatedAt:string;through?:string};
+export type SkReportCall={id:unknown;user_id?:unknown;user?:{id?:unknown;name?:string};started_at?:string;connected_at?:string|null;ended_at?:string|null;call_type?:string;talkSeconds?:number;conversationSeconds?:number;call_project_id?:unknown;call_project_title?:string;scenario_id?:unknown;result_id?:unknown};
+export type SkEmployeeReport={funnel?:import('./skorozvon-report-funnel.ts').SkReportFunnel;projects:SkProject[];columns:{id:string;name:string}[];rows:{id:string;name:string;accepted:number;results:Record<string,number>}[];total:number;updatedAt:string;through?:string};
 // Verified project identity: protect it even before the first catalog refresh.
 export const buyoutProjectIds=new Set(['50000192327']);
 export const isBuyoutTitle=(title:string)=>/выкуп|buyout|redemption/i.test(title.normalize('NFKC'));

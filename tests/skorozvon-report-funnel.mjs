@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {openDatabase} from '../server/sqlite.ts';
+import {readSkReportFunnel,funnelMetrics} from '../lib/skorozvon-report-funnel.ts';
+const d=openDatabase(':memory:');
+for(const sql of ['CREATE TABLE sk_order_transfers(id TEXT PRIMARY KEY,data TEXT,state TEXT,order_id TEXT)','CREATE TABLE orders(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE events(id TEXT PRIMARY KEY,data TEXT)'])await d.prepare(sql).run();
+const start=Date.parse('2026-12-08T21:00:00Z'),end=start+86400000,today='2026-12-09T08:00:00Z',before='2026-12-08T08:00:00Z',after='2026-12-10T08:00:00Z';
+const staff=[{id:'one',name:'One',role:'operator',department:'1'},{id:'two',name:'Two',role:'operator',department:'2'}],mapping={one:10,two:20},projects=[{id:'1',title:'Sales'},{id:'50000192327',title:'Renamed restricted'}],admin={role:'admin'},head={role:'department_head',department:'1'};
+async function order(id,sent,confirmed,sender='one',project='1',state='imported',source){await d.prepare('INSERT INTO sk_order_transfers VALUES(?,?,?,?)').bind(id,JSON.stringify({projectId:project,...(source?{source}:{})}),state,'o'+id).run();await d.prepare('INSERT INTO orders VALUES(?,?)').bind('o'+id,JSON.stringify({createdAt:sent,confirmedAt:confirmed,manager:'two'})).run();await d.prepare('INSERT INTO events VALUES(?,?)').bind('SK-ORDER-'+id,JSON.stringify({actorId:sender})).run();}
+await order('1',today,today);await order('2',before,today);await order('3',today,after);await order('4',before,today);
+await order('5',today,today,'two');await order('6',today,today,'one','50000192327');await order('7',today,today,'one','1','pending');await order('8',today,today,'one','1','imported','CRMCalls');await order('9',before,before);await order('10',today,today,'one',null);
+const calls=[{id:100,user_id:10,call_project_id:'1',talkSeconds:60},{id:101,user_id:10,call_project_id:'1',talkSeconds:200,conversationSeconds:180},{id:102,user_id:20,call_project_id:'1',talkSeconds:30},{id:103,user_id:99,user:{name:'Unknown'},call_project_id:'1',talkSeconds:40},{id:104,user_id:10,call_project_id:'50000192327',talkSeconds:10}];
+let r=await readSkReportFunnel(d,calls,head,staff,mapping,projects,new Set(),'all',start,end);
+assert.equal(r.rows.length,1);assert.equal(r.total.accepted,2);assert.equal(r.total.averageTalkSeconds,120);assert.equal(r.total.sent,2);assert.equal(r.total.confirmed,3);assert.equal(r.total.confirmationRate,150);assert.equal(r.total.orderRate,150);assert.equal(r.rows[0].name,'One','original sender, not current manager');
+r=await readSkReportFunnel(d,calls,admin,staff,mapping,projects,new Set(),'1',start,end);
+assert.equal(r.total.accepted,4);assert.equal(r.total.averageTalkSeconds,77.5);assert.equal(r.total.sent,3);assert.equal(r.total.confirmed,4);assert.equal(r.unmappedEmployees,1);assert.equal(r.departments.length,3);assert.equal(r.rows.find(x=>x.id==='crm:two').sent,1);
+r=await readSkReportFunnel(d,[],admin,staff,mapping,projects,new Set(),'1',start,end);assert.equal(r.total.sent,3);assert.equal(r.total.confirmed,4);assert.equal(r.total.sentRate,null);assert.equal(r.total.averageTalkSeconds,null);
+r=await readSkReportFunnel(d,calls,head,staff,mapping,projects,new Set(['1']),'all',start,end);assert.equal(r.rows.length,0);
+assert.equal(funnelMetrics({accepted:0,sent:0,confirmed:2,talkSeconds:0}).confirmationRate,null);
+await assert.rejects(readSkReportFunnel(d,calls,{role:'operator'},staff,mapping,projects,new Set(),'all',start,end),/прав/);
+d.close();console.log('Funnel: event dates, original sender, departments, weighted duration, missing mappings, safe division, source isolation and buyout restrictions passed');
