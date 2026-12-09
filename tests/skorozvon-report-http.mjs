@@ -31,5 +31,6 @@ try{
  for(const role of ['operator','buyer'])assert.equal((await call(path,cookies[role])).status,403);
  assert.equal((await call(path+'&actorId=admin',cookies.head)).status,403);
  for(const role of ['admin','head']){const r=await call(path,cookies[role]);assert.equal(r.status,400,r.text);assert.match(r.text,/Сначала настройте/);assert.equal(r.headers.get('cache-control'),'no-store');}
+ const streamed=await call(path+'&stream=1',cookies.admin);assert.equal(streamed.status,200);assert.equal(streamed.headers.get('x-accel-buffering'),'no');assert.match(streamed.text,/Сначала настройте/);assert.equal((await call(path+'&stream=1',cookies.operator)).status,403);
  console.log('Skorozvon report HTTP: sessions, role denials, impersonated actor rejection and no-store passed');
 }catch(error){console.error(logs);throw error;}finally{if(server&&server.exitCode===null){server.kill();await once(server,'exit');}db.close();rmSync(dir,{recursive:true,force:true});}

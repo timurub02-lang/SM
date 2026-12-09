@@ -1,7 +1,7 @@
 import type {Employee} from './crm.ts';
 import type {SkProject} from './skorozvon.ts';
-export type SkReportCall={id:unknown;user_id?:unknown;user?:{id?:unknown;name?:string};started_at?:string;connected_at?:string|null;ended_at?:string|null;call_type?:string;call_project_id?:unknown;call_project_title?:string;scenario_id?:unknown;result_id?:unknown};
-export type SkEmployeeReport={projects:SkProject[];columns:{id:string;name:string}[];rows:{id:string;name:string;accepted:number;results:Record<string,number>}[];total:number;updatedAt:string};
+export type SkReportCall={id:unknown;user_id?:unknown;user?:{id?:unknown;name?:string};started_at?:string;connected_at?:string|null;ended_at?:string|null;call_type?:string;talkSeconds?:number;call_project_id?:unknown;call_project_title?:string;scenario_id?:unknown;result_id?:unknown};
+export type SkEmployeeReport={projects:SkProject[];columns:{id:string;name:string}[];rows:{id:string;name:string;accepted:number;results:Record<string,number>}[];total:number;updatedAt:string;through?:string};
 // Verified project identity: protect it even before the first catalog refresh.
 export const buyoutProjectIds=new Set(['50000192327']);
 export const isBuyoutTitle=(title:string)=>/выкуп|buyout|redemption/i.test(title.normalize('NFKC'));
@@ -27,7 +27,8 @@ export function reportCalls(calls:SkReportCall[],actor:Employee,staff:Employee[]
   if(project!=='all'&&pid!==project)return false;
   const started=time(c.started_at),connected=time(c.connected_at),ended=time(c.ended_at);
   if(!Number.isFinite(started))throw Error('Скорозвон вернул неверное время звонка');
-  return !!uid&&started>=start&&started<end&&Number.isFinite(connected)&&Number.isFinite(ended)&&connected>=started&&ended>=connected&&c.call_type!=='missed';
+  const answered=c.talkSeconds!==undefined?Number.isFinite(c.talkSeconds)&&c.talkSeconds>0:Number.isFinite(connected)&&Number.isFinite(ended)&&connected>=started&&ended>=connected;
+  return !!uid&&started>=start&&started<end&&answered&&!['missed','Пропущенный'].includes(c.call_type||'');
  });
 }
 export function aggregateReport(calls:SkReportCall[],names:Map<string,string>,staff:Employee[],mapping:Record<string,number>){

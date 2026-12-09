@@ -2,6 +2,7 @@ import {authenticated} from '@/lib/api-auth';
 import {db} from '@/lib/db';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {readSkEmployeeReport} from '@/lib/skorozvon-report-reader';
+import {streamReport} from '@/lib/skorozvon-report-stream';
 import type {Employee} from '@/lib/crm';
 export const dynamic='force-dynamic';
 async function get(req:Request){
@@ -9,6 +10,7 @@ async function get(req:Request){
  const q=new URL(req.url).searchParams,d=db(),row=await d.prepare('SELECT data FROM employees WHERE id=?').bind(q.get('actorId')||'').first<{data:string}>();
  const actor=row?JSON.parse(row.data) as Employee:null;
  if(!actor||!['admin','department_head'].includes(actor.role))return Response.json({error:'Недостаточно прав'},{status:403});
+ if(q.get('stream')==='1')return streamReport(signal=>readSkEmployeeReport(d,actor,q.get('from')||'',q.get('to')||'',q.get('project')||'all',fetch,signal));
  try{return Response.json(await readSkEmployeeReport(d,actor,q.get('from')||'',q.get('to')||'',q.get('project')||'all'),{headers:{'Cache-Control':'no-store'}});}
  catch(e){const message=e instanceof Error?e.message:'';return Response.json({error:/^(Скорозвон|Сначала|Проверьте|Проект|Список|Отчёт|Укажите|Некорректная|Выберите)/.test(message)?message:'Не удалось загрузить отчёт. Повторите позже'},{status:message==='Проект недоступен'?403:400,headers:{'Cache-Control':'no-store'}});}
 }
