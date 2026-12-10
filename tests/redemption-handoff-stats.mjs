@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {handoffReport} from '../lib/redemption-handoff-stats.ts';
+const staff=[{id:'op',name:'Operator',login:'op',role:'operator'},{id:'head',name:'Head',role:'department_head'},{id:'system',name:'System',role:'admin'}];
+const at='2026-12-01T08:00:00Z',end='2026-12-03T08:00:00Z';
+const order=id=>({id,manager:'op',clientId:'c'+id});
+const sample=(id,extra={})=>({order_id:id,data:JSON.stringify({manager:'op',clientId:'c'+id,operatorReturn:{at,resolvedAt:end,deadline:end,outcome:'Оператор не проработал заказ',...extra}})});
+const snapshots=[sample('idle'),sample('head'),sample('op'),sample('client'),sample('late'),sample('system'),sample('repeat'),sample('repeat',{at:'2026-12-04T08:00:00Z',resolvedAt:'2026-12-06T08:00:00Z',deadline:'2026-12-06T08:00:00Z'})];
+const act=(orderId,actorId,time='2026-12-02T08:00:00Z')=>({orderId,actorId,at:time,kind:'Звонок'});
+const report=handoffReport(staff,snapshots,[...new Set(snapshots.map(s=>s.order_id))].map(order),[act('head','head'),act('op','op'),{...act('','op'),clientId:'cclient'},act('late','op','2026-12-07T08:00:00Z'),act('system','system'),act('repeat','op')],'2026-12-01','2026-12-10','2026-12-10T10:00:00Z');
+assert.equal(report.rows[0].transferred,8);assert.equal(report.rows[0].timedOut,8);assert.equal(report.rows[0].worked,3);assert.equal(report.rows[0].byHead,1);assert.equal(report.rows[0].unworked,5);assert.equal(report.rows[0].clientCalls,1);
+assert.equal(handoffReport(staff,snapshots,[],[],'2026-12-05','2026-12-10').rows.length,0);
+console.log('Handoff intervals: RK counts, own work, client-only ambiguity, late/admin exclusions, repeated transfers and period passed');
+const duplicate=handoffReport(staff,[...snapshots,...snapshots],[],[],'2026-12-01','2026-12-10','2026-12-10T10:00:00Z');assert.equal(duplicate.rows[0].transferred,8);
+const resultAction={order_id:'action',at:'2026-12-02T08:00:00Z',data:JSON.stringify({manager:'op',authorId:'head',changeKind:'action',action:'date',result:'date',operatorReturn:{at,resolvedAt:'2026-12-02T08:00:00Z'}})};
+const acted=handoffReport(staff,[resultAction],[],[],'2026-12-01','2026-12-10','2026-12-10T10:00:00Z');assert.equal(acted.rows[0].worked,1);assert.equal(acted.rows[0].byHead,1);assert.equal(acted.details[0].outcome,'Дата · Дата');
+const testOnly={order_id:'test',data:JSON.stringify({testOnly:true,manager:'op',operatorReturn:{at}})};assert.equal(handoffReport(staff,[testOnly],[],[],'2026-12-01','2026-12-10').rows.length,0);
+assert.equal(handoffReport(staff,[sample('late',{deadline:'2026-12-02T00:00:00Z'})],[],[act('late','op')],'2026-12-01','2026-12-10').rows[0].worked,0);
+console.log('Archive/history deduplication, RK result actions, actual outcome labels, test exclusion and deadline cutoff passed');
