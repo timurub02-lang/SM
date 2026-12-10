@@ -1,3 +1,4 @@
+import {managesMnvTeam,mnvTeamSnapshot} from './mnv-team.ts';
 import {hasMnvFinanceAccess} from './mnv-finance.ts';
 import {canViewCMCalls} from './cmcalls-access.ts';
 import {canViewReleaseHistory} from './operator-release-access.ts';
@@ -30,7 +31,7 @@ export function hideClientNumbers(c:Client):Client{
 }
 export function visibleState(s:State,e:Employee):State{
  if(e.role==='admin')return s;
- if(e.role==='purchasing')return {clients:[],orders:[],employees:[e],events:[],incoming:[],settings:{retentionDays:0}};
+ if(e.role==='purchasing')return {clients:[],orders:[],employees:[e],...(managesMnvTeam(e)?mnvTeamSnapshot(s,e):{}),events:[],incoming:[],settings:{retentionDays:0}};
  if(e.role==='courier'){
   const orders=s.orders.filter(o=>seesOrder(e,o,s.employees)).map(o=>({...o,paymentReceipt:undefined,manager:'',logistic:'',paymentReceivedBy:undefined}));
   return {orders,clients:s.clients.filter(c=>orders.some(o=>o.clientId===c.id)).map(c=>({id:c.id,name:c.name,phone:c.phone,city:c.city,address:c.address,source:'',owner:'',assignedUntil:'',createdAt:c.createdAt,version:c.version})),employees:[e],events:[],incoming:[],settings:{retentionDays:0,orderPolicy:s.settings?.orderPolicy}};
@@ -59,7 +60,7 @@ export function authorizeCrm(e:Employee,p:any,s:State){
  if(e.role==='admin')return;
  if(canReviewOrders(e)&&s.orders.some(o=>o.id===p.id&&o.status==='check')&&['transition','markZvd','markPV','markBlacklist','comment'].includes(p.action))return;
  if(['markZvd','markBlacklist'].includes(p.action))return allow(false);
- if(e.role==='purchasing')return allow(false);
+ if(e.role==='purchasing')return allow(managesMnvTeam(e)&&['saveEmployee','deleteEmployee'].includes(p.action));
  if(e.role==='courier')return allow(p.action==='readReminder'||['courierOutcome','courierAccept','courierWorkflow','contact'].includes(p.action)&&s.orders.some(o=>o.id===p.id&&seesOrder(e,o,s.employees)));
  if(['missIncoming','readReminder','closeIncoming','transferIncoming','assignIncoming','linkIncomingClient','createIncomingClient'].includes(p.action))return;
  const client=s.clients.find(c=>c.id===(p.clientId||p.id));
@@ -127,6 +128,10 @@ export function mayCallEndpoint(e:Employee,url:URL,method:string,p:any){
  if(path==='/api/cmcalls-agent'||path==='/api/cmcalls-work')return ['GET','POST'].includes(method)&&e.role==='operator'&&e.cmcallsAccess===true;
  if(path==='/api/cmcalls-activity')return canViewCMCalls(e)&&method==='GET';
  if(path==='/api/cmcalls')return method==='GET'?canViewCMCalls(e):e.role==='admin'&&method==='POST';
+ if(managesMnvTeam(e)){
+  if(path==='/api/crm'&&method==='POST'&&['saveEmployee','deleteEmployee'].includes(p?.action))return true;
+  if(['/api/timesheet','/api/crmcalls-employee'].includes(path)&&['GET','POST'].includes(method))return true;
+ }
  if(path==='/api/crmcalls-employee')return ['GET','POST'].includes(method)&&['admin','department_head'].includes(e.role);
  if(path==='/api/call-reviews')return canReviewCalls(e)&&['GET','POST'].includes(method);
  if(path==='/api/call-history/recording'&&url.searchParams.get('review')==='1')return canReviewCalls(e)&&method==='GET';
