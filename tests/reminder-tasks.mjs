@@ -1,5 +1,6 @@
 import {reworkStage} from '../lib/crm.ts';
 import assert from 'node:assert/strict';
+import {notificationSections} from '../lib/notification-sections.ts';
 import {employeeTasks} from '../lib/reminder-tasks.ts';
 const at='2026-10-07T10:00:00Z',future='2026-10-07T11:00:00Z',now=Date.parse(at);
 const operator={id:'op',role:'operator',department:'1',name:'Оператор'},head={id:'head',role:'department_head',department:'1'},otherHead={id:'other-head',role:'department_head',department:'2'},admin={id:'admin',role:'admin'},logistic={id:'log',role:'logistic'},chief={id:'chief',role:'chief_logistic'},courier={id:'courier',role:'courier'},redemption={id:'redemption',role:'redemption'};
@@ -105,4 +106,14 @@ for(const e of [logistic,chief]){
  }
  assert.match(tasks(e,{...base,status:'returned',delivery:'russian_post'})[0].id,/:receive-return$/);
  assert.deepEqual(tasks(e,{...base,status:'returned',delivery:'russian_post',warehouseReturnedAt:at}),[]);
+}
+
+for(const e of [logistic,chief])for(const status of ['confirm','extra']){
+ const attempted={...base,status,contact:'missed',due:''};
+ assert.deepEqual(tasks(e,attempted),[]);
+ const retry=tasks(e,{...attempted,due:future});
+ assert.equal(notificationSections(retry,[],now).tasks.length,0);
+ assert.equal(notificationSections(retry,[],now).planned.length,1);
+ assert.equal(notificationSections(retry,[],Date.parse(future)).tasks.length,1);
+ assert.equal(tasks(e,{...attempted,contact:'none'}).length,1);
 }
