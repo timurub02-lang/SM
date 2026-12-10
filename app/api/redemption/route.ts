@@ -73,7 +73,8 @@ export const GET=authenticated(async req=>{try{
  else if(!q.get('id'))rows=all.filter((r:any)=>inEmployeeWorkTable(r,e,dayOf()));
  const {headsAll,until,available,enabled}=await storedRedemptionHeadScope(d);
  const authorLabel=await redemptionAuthorLabel(d);
- rows=rows.filter((r:any)=>canSeeRedemption(e,r,headsAll)&&(!q.get('id')||r.order_id===q.get('id'))).map(({phone,...r}:any)=>({...r,author:authorLabel(r)}));
+ rows=rows.filter((r:any)=>canSeeRedemption(e,r,headsAll)&&(!q.get('id')||r.order_id===q.get('id'))).map(({phone,...r}:any)=>({...r,author:authorLabel(r),
+  ...(awaitingOperator(r)&&r.operatorReturn.author?{operatorReturn:{...r.operatorReturn,author:authorLabel(r.operatorReturn)}}:{})}));
  if(q.get('id')&&rows.length){
   const order=await d.prepare('SELECT data FROM orders WHERE id=?').bind(q.get('id')).first<{data:string}>();
   const created=await d.prepare("SELECT data FROM events WHERE order_id=? AND (id GLOB 'CC-ORDER-*' OR json_extract(data,'$.text') LIKE 'Создан заказ%') ORDER BY at,id LIMIT 1").bind(q.get('id')).first<{data:string}>();

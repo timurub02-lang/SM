@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {openDatabase} from '../server/sqlite.ts';
+import {redemptionRowAuthor} from '../lib/redemption.ts';
 import {redemptionDayCounts} from '../lib/redemption-day-counts.ts';
 const d=openDatabase(':memory:');
 try{
@@ -30,5 +31,13 @@ try{
  assert.deepEqual(await redemptionDayCounts(measured,rows,admin,false,day),{total:3,morning:2,added:1,withoutAuthor:0});
  assert(historyRows<=3,`Repeated check states must collapse, got ${historyRows}`);
  assert(historyBytes<3000,`Comments and polling timestamps must not be hydrated, got ${historyBytes}`);
+ rows[3]={...rows[3],author:'Previous',lastDay:'2026-10-15',operatorReturn:{author:'Sender'}};
+ assert.equal(redemptionRowAuthor(rows[3],'work',day),'Sender');
+ assert.equal((await get()).withoutAuthor,0);
+ assert.equal((await redemptionDayCounts(d,rows,admin,false,'2026-10-17')).withoutAuthor,0);
+ rows[3].operatorReturn.resolvedAt='2026-10-16T10:00:00Z';
+ assert.equal((await get()).withoutAuthor,1);
+ rows[3].author='Operator';rows[3].lastDay=day;
+ assert.equal(redemptionRowAuthor(rows[3],'work',day),'Operator');
  console.log('Daily cohort: morning, additions, moved/verified orders retained, current authors, scopes and next day passed');
 }finally{d.close();}

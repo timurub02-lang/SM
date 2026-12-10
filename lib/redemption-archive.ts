@@ -1,6 +1,6 @@
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
-import {actions,canSeeRedemption,dayOf,storedRedemptionHeadScope,redemptionNdCount,results} from './redemption.ts';
+import {actions,awaitingOperator,canSeeRedemption,dayOf,storedRedemptionHeadScope,redemptionNdCount,results} from './redemption.ts';
 
 import {redemptionAuthorLabel} from './redemption-author.ts';
 import {isArchiveOrderNumber} from './order-search.ts';
@@ -36,7 +36,7 @@ export async function archiveOrderDays(db:ActivityDb,employee:Employee,number:st
    action:row.result==='delivered'?'СДЭК':row.action==='nd'?nd:actions[row.action as keyof typeof actions]||'—',
    result:row.result==='date'?(row.resultDate||'').split('-').reverse().join('.')||'—':
     row.result==='none'?nd:row.result==='returned'&&row.returnCheck?.state!=='verified'?'Ожидает проверки СДЭК':results[row.result as keyof typeof results]||'—',
-   author:authorLabel(row)||'—',comments:comments.filter(c=>c.text && Number.isFinite(Date.parse(c.at)) && dayOf(new Date(c.at))===day)
+   author:authorLabel(awaitingOperator(row)&&row.operatorReturn.author?row.operatorReturn:row)||'—',comments:comments.filter(c=>c.text && Number.isFinite(Date.parse(c.at)) && dayOf(new Date(c.at))===day)
     .sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).map(c=>({text:c.text,author:c.author||'',at:c.at}))}];
  });
 }
