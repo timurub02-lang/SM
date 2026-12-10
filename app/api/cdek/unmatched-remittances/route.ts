@@ -13,11 +13,17 @@ export const GET=authenticated(async(req:Request)=>{
  if(!Number.isSafeInteger(page)||page<0||page>100000)return Response.json({error:'Неверная страница'},{status:400});
  await initCdekUnmatched(d);
  // The archive stores payout membership by order number. A waybill link alone is not proof of payout.
- const found=await d.prepare(`WITH paid_ids AS (
+ const found=await d.prepare(`WITH paid_orders AS MATERIALIZED (
+   SELECT CAST(o.value->>'$.externalId' AS TEXT) AS external_id,
+          CASE WHEN json_type(o.value,'$.amount') IN ('integer','real') AND o.value->>'$.amount'>0
+                    AND NOT COALESCE(o.value->>'$.amountUnknown',0)
+               THEN CAST(ROUND(100*(o.value->>'$.amount')) AS INTEGER) END AS amount_cents
+   FROM settings s,json_each(s.data,'$.periods') p,json_each(p.value,'$.orders') o
+   WHERE s.id='premium-ledger' AND p.value->>'$.status'='paid'
+ ), paid_ids AS (
    SELECT CAST(h.value->>'$.externalId' AS TEXT) AS external_id FROM settings s,json_each(s.data,'$.orders') h WHERE s.id='premium-paid-history'
    UNION
-   SELECT CAST(o.value->>'$.externalId' AS TEXT) FROM settings s,json_each(s.data,'$.periods') p,json_each(p.value,'$.orders') o
-    WHERE s.id='premium-ledger' AND p.value->>'$.status'='paid'
+   SELECT external_id FROM paid_orders
  ), reviewed AS (
    SELECT r.value->>'$.receipt' receipt,r.value->>'$.externalId' external_id
    FROM settings s,json_each(s.data) r WHERE s.id='cdek-unmatched-reviewed-paid'
@@ -28,7 +34,11 @@ export const GET=authenticated(async(req:Request)=>{
    GROUP BY slot,tracking,collected HAVING COUNT(DISTINCT external_id)=1
  )
  SELECT u.receipt FROM cdek_unmatched_remittances u
- LEFT JOIN cdek_archive_waybills a ON a.tracking=u.tracking AND a.amount_cents=u.receipt->>'$.collectedCents'
+ LEFT JOIN cdek_archive_waybills a ON a.tracking=u.tracking AND (
+   a.amount_cents=u.receipt->>'$.collectedCents' OR EXISTS (
+     SELECT 1 FROM paid_orders p WHERE p.external_id=a.external_id AND p.amount_cents=u.receipt->>'$.collectedCents'
+   )
+ )
  LEFT JOIN reviewed_links v ON v.tracking=u.tracking AND v.slot=u.slot AND v.collected=u.receipt->>'$.collectedCents'
  WHERE u.payment_date >= ? AND u.receipt NOT IN (SELECT receipt FROM reviewed WHERE receipt IS NOT NULL)
    AND (a.external_id<>v.external_id OR NOT EXISTS (
