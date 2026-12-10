@@ -89,7 +89,7 @@ import {authenticated} from '@/lib/api-auth';
 import {initInventory} from '@/lib/inventory';
 import {canManageDelivery} from "@/lib/cdek-calculator";
 import {cleanImportedAddress} from "@/lib/dadata";
-import {addressPartsSchema,orderAddressWarnings} from "@/lib/address";
+import {clientOrderAddress,addressPartsSchema,orderAddressWarnings} from "@/lib/address";
 import {db} from "@/lib/db";
 import {getChatGPTUser} from "@/app/chatgpt-auth";
 import {departmentDirectory} from '@/lib/department-store';
@@ -505,7 +505,8 @@ async function handlePOST(request:Request){
   if(hasActiveOrder(s.orders,c.id)&&!approved)throw Error("У клиента уже есть активный заказ. Запросите разрешение руководителя отдела");
   const items=itemsSchemaFor(employee?.role==='admin').parse(p.items);validateManualOrderAmount(items);const comment=z.string().max(3000).parse(p.comment||"");
   if(!sourceIncoming&&employee?.role==="operator"&&c.owner&&c.owner!==employee.id)throw new Error("Клиент закреплён за другим оператором");const manager=sourceIncoming?(c.owner||sourceIncoming.assignee_id||''):employee?.role==="operator"?employee.id:c.owner;ownerValid(manager);if(!manager)throw new Error("Сначала закрепите клиента за оператором");if(sourceIncoming&&!c.owner&&!await d.prepare('SELECT employee_id FROM auth_accounts WHERE employee_id=? AND enabled=1').bind(manager).first())throw Error('Назначенный оператор отключён. Передайте обращение другому оператору');
-  const o:Order & {_mutation?:string}={id:await nextOrderId(d,id("create:")),clientId:c.id,delivery:deliverySchema.parse(p.delivery??""),addressParts:addressPartsSchema.optional().parse(p.addressParts??c.addressParts),address:z.string().trim().max(500).parse(p.address??c.address),status:"draft",draftHours:s.settings.orderPolicy!.draftHours,items,comment,reason:"",contact:"none",due:"",round:1,extra:false,createdAt:now,updatedAt:now,manager,logistic:"",version:1};
+  const initialAddress=clientOrderAddress(p.address===undefined||p.address===c.address?c:{address:z.string().max(500).parse(p.address)});
+  const o:Order & {_mutation?:string}={id:await nextOrderId(d,id("create:")),clientId:c.id,delivery:deliverySchema.parse(p.delivery??""),addressParts:addressPartsSchema.optional().parse(p.addressParts??initialAddress.addressParts),address:z.string().trim().max(500).parse(p.address??initialAddress.address),status:"draft",draftHours:s.settings.orderPolicy!.draftHours,items,comment,reason:"",contact:"none",due:"",round:1,extra:false,createdAt:now,updatedAt:now,manager,logistic:"",version:1};
   if(o.delivery==='russian_post'&&requiresPostalReason(employee?.role))o.postalReason=readPostalReason(p.postalReason);
   if(sourceIncoming)o._mutation=o.id;
   if(comment.trim()&&employee)o.operatorComments=[{text:comment,at:now,by:employee.id,name:employee.name}];
