@@ -1,3 +1,4 @@
+import {managesMnvTeam,teamManager} from '@/lib/mnv-team';
 import {requiresPostalReason,readPostalReason} from '@/lib/postal-delivery-reason';
 import {statuses} from '@/lib/crm';
 import {transferOrderOperator} from '@/lib/order-operator-transfer';
@@ -136,11 +137,12 @@ async function responseState(user:Awaited<ReturnType<typeof identity>>,fanout=fa
  const visible=visibleState(state,user.employee);
  if(clientId&&isLogistic(user.employee.role)&&!visible.clients.some(c=>c.id===clientId)){const client=state.clients.find(c=>c.id===clientId);if(client)visible.clients.push(client);}
  if(list!=='orders'&&list!=='tasks'&&['admin','operator','department_head'].includes(user.employee.role)){const saved=await db().prepare("SELECT data FROM settings WHERE id='base-settings'").first<{data:string}>();const config=baseSettingsSchema.parse(saved?JSON.parse(saved.data).config:initialBaseSettings());visible.retentionPreview=clientRetentionPreview(visible.clients,state.orders,config,Date.now(),(provided||orderId||clientId)?await readRetentionSales(db(),state.clients,config):state.orders);}
- if(user.employee.role==='purchasing')return {...visible,tasks:[],reminders:[],incomingOperators:[],currentEmployeeId:user.employee.id,personalAuth:true};
- if(!entityOnly&&!list&&(['admin','department_head','chief_logistic'].includes(user.employee.role)||canCreateRedemptionStaff(user.employee))){
+
+ if(!entityOnly&&!list&&(['admin','department_head','chief_logistic'].includes(user.employee.role)||canCreateRedemptionStaff(user.employee)||managesMnvTeam(user.employee))){
   const accounts=await db().prepare('SELECT employee_id,enabled FROM auth_accounts').all<{employee_id:string;enabled:number}>();
   visible.employees=visible.employees.map(e=>{const account=accounts.results.find(a=>a.employee_id===e.id);return {...e,...(user.employee?.role!=='chief_logistic'||e.role==='logistic'||e.id===user.employee.id?{hasPassword:!!account,accessEnabled:!!account?.enabled}:{})};});
  }
+ if(user.employee.role==='purchasing')return {...visible,tasks:[],reminders:[],incomingOperators:[],currentEmployeeId:user.employee.id,personalAuth:true};
  const incoming=!list||list==='tasks'||user.employee.role==='department_head'?await readIncoming(db(),user.employee,state.employees,state.orders,!!provided):[];
  if(user.employee.role==='department_head'){
   const sharedIds=new Set(incoming.filter(i=>!i.closedAt&&i.clientId&&i.sharedQueue).map(i=>i.clientId));
@@ -905,7 +907,7 @@ async function handlePOST(request:Request){
   if(!result[0].meta.changes)throw new Error("Заказ уже изменён. Обновите страницу и повторите");
  }else if(p.action==="deleteEmployee"){
   if(s.orders.some(o=>o.courier?.id===p.id&&courierOutstanding(o)))throw Error('Сначала примите у курьера все деньги и возвраты');
-  const plan=removalPlan(s,employee,p.id,p.version,p.mode,p.targetId);
+  const plan=removalPlan(s,employee&&teamManager(employee),p.id,p.version,p.mode,p.targetId);
   const archive=plan.employee.role==='operator';
   await initCash();
   const cash=await d.prepare("SELECT COALESCE((SELECT balance FROM cash_balances WHERE employee=?),0) AS balance,EXISTS(SELECT 1 FROM cash_operations WHERE (sender=? OR recipient=?) AND kind='transfer' AND accepted_at IS NULL) AS pending").bind(p.id,p.id,p.id).first<{balance:number;pending:number}>();
@@ -955,7 +957,8 @@ async function handlePOST(request:Request){
  }else if(p.action==="saveEmployee"){
   const existing=s.employees.find(e=>e.id===p.id);
   if(existing?.dismissedAt)throw Error("Оператор уволен. Финансовые условия изменяются в расчёте премии");
-  const data=employeeForManager(employee,{...p.employee,sz:p.employee.sz??existing?.sz??false},existing);
+  const manager=employee&&teamManager(employee);
+  const data=employeeForManager(manager,{...p.employee,sz:p.employee.sz??existing?.sz??false},existing);
   if(data.department&&!Object.hasOwn(builtinDepartments,data.department)&&!Object.hasOwn(await departmentDirectory(d),data.department))throw Error('Выберите существующий отдел');
   if(existing?.role==='courier'&&data.role!=='courier'&&s.orders.some(o=>o.courier?.id===existing.id&&courierOutstanding(o)))throw Error('Сначала примите у курьера все деньги и возвраты');
   data.login=data.login.trim();
@@ -972,7 +975,7 @@ async function handlePOST(request:Request){
    if(enabled&&!account&&!passwordHash)throw Error("Задайте пароль для включения входа сотрудника");
   }
   const cmcallsAccess=prepareCMCallsAccess(employee,data.role,existing,p.employee.cmcallsAccess);
-  if(p.employee.crmcallsLink!==undefined&&(!existing||!(employee?.role==='admin'||employee?.role==='department_head')))throw Error('Связь CRMCalls недоступна');
+  if(p.employee.crmcallsLink!==undefined&&(!existing||!(manager?.role==='admin'||manager?.role==='department_head')))throw Error('Связь CRMCalls недоступна');
   const crmcallsLink=await prepareCRMCallsEmployeeSave(d,p.employee.crmcallsLink,eid,data.role,enabled);
   const oktell=prepareOktellLink(employee,data,existing,p.employee.oktellRequested);
   const rateLedger=p.employee.leaderRates!==undefined?await d.prepare("SELECT data FROM settings WHERE id='premium-ledger'").first<{data:string}>():null;

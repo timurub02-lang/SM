@@ -1,10 +1,10 @@
 import type {Employee} from './crm.ts';
 import type {ActivityDb} from './activity-store.ts';
 
-const viewerId='E-45fa4ec3-eac';
+import {managesMnvTeam} from './mnv-team.ts';
 const headId='E-e6ff2801-067';
 export function hasMnvFinanceAccess(employee?:Employee|null){
- return employee?.id===viewerId && employee.role==='purchasing';
+ return managesMnvTeam(employee);
 }
 
 export function financeReader(employee:Employee|undefined,staff:Employee[]){

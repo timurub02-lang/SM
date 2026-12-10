@@ -1,3 +1,4 @@
+import {teamManager} from '@/lib/mnv-team';
 import {authenticated} from '@/lib/api-auth';
 import {db} from '@/lib/db';
 import type {Employee} from '@/lib/crm';
@@ -9,7 +10,8 @@ async function handle(req:Request){
   const d=db(),q=new URL(req.url).searchParams,period=q.get('period')||'';
   const days=timesheetDays(period);
   const employees=(await d.prepare('SELECT data FROM employees').all<{data:string}>()).results.map(r=>JSON.parse(r.data) as Employee);
-  const actor=employees.find(e=>e.id===q.get('actorId'));
+  const requester=employees.find(e=>e.id===q.get('actorId'));
+  const actor=requester&&teamManager(requester);
   if(!actor||!['admin','department_head'].includes(actor.role))return Response.json({error:'Табель недоступен'},{status:403});
   const prefix='timesheet:'+period+':',allowed=employees.filter(e=>timesheetStaff(actor,e));
   if(req.method==='POST'){

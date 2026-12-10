@@ -1,3 +1,4 @@
+import {managesMnvTeam} from '@/lib/mnv-team';
 import {z} from 'zod';
 import {authenticated} from '@/lib/api-auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
@@ -14,7 +15,7 @@ async function handle(req:Request){
   const url=new URL(req.url),p=req.method==='POST'?z.object({employeeId:z.string().min(1),name:z.string().trim().max(300),revision:z.string().max(100),actorId:z.string().optional()}).strict().parse(await req.json()):null;
   const employeeId=p?.employeeId||url.searchParams.get('employeeId'),staff=await skStaff(db());
   const actor=staff.find(e=>e.id===url.searchParams.get('actorId')),employee=staff.find(e=>e.id===employeeId);
-  if(!actor||!employee||employee.role!=='operator'||!(actor.role==='admin'||managesWorkDepartment(actor,employee.department,staff)))return Response.json({error:'Карточка сотрудника недоступна'},{status:403});
+  if(!actor||!employee||employee.role!=='operator'||!(actor.role==='admin'||managesMnvTeam(actor)&&employee.department==='MNV_'||managesWorkDepartment(actor,employee.department,staff)))return Response.json({error:'Карточка сотрудника недоступна'},{status:403});
   const config=await readIncomingConfig(db()),connection=await readCRMCalls(db());
   if(!config||!connection?.apiKey)throw Error('Сначала настройте подключение CRMCalls');
   const users=z.array(z.object({id:z.string(),name:z.string(),status:z.string()})).parse((await crmcallsApi(connection.apiKey)('/users')).data);
