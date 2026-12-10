@@ -13,7 +13,7 @@ export async function readSkReportFunnel(d:ActivityDb,calls:SkReportCall[],actor
  if(!['admin','department_head'].includes(actor.role))throw Error('Недостаточно прав');
  const admin=actor.role==='admin',employees=new Map(staff.map(e=>[e.id,e])),reverse=reportEmployeeMapping(calls,staff,mapping),known=new Map(projects.map(p=>[p.id,p]));
  const allowedEmployee=(e:Employee|undefined)=>admin||!!e&&e.role==='operator'&&!!actor.department&&e.department===actor.department;
- const allowedProject=(id:string)=> (project==='all'||project===id)&&(admin||!!id&&known.has(id)&&!buyoutProjectIds.has(id)&&!restricted.has(id)&&!isBuyoutTitle(known.get(id)?.title||''));
+ const allowedProject=(id:string)=> (project==='all'||(project==='none'?'':project)===id)&&(admin||!!id&&known.has(id)&&!buyoutProjectIds.has(id)&&!restricted.has(id)&&!isBuyoutTitle(known.get(id)?.title||''));
  const rows=new Map<string,FunnelRow>();
  const rowFor=(e:Employee|undefined,key:string,name:string)=>{const id=e?'crm:'+e.id:key,departmentId=e?.department|| (e?'none':'unmapped');let row=rows.get(id);if(!row){row={...funnelMetrics(empty()),id,name:e?.name||name,departmentId,departmentName:departmentId==='unmapped'?'Не сопоставлены с CRM':departmentId==='none'?'Без отдела':departments[departmentId]||departmentId};rows.set(id,row);}return row;};
  // Calls have already passed the report access filter; apply the same scope again for this projection.
