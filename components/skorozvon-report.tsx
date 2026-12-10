@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import './skorozvon-report.css';
 import {useDepartments} from './department-directory';
+import {reportCoverageBehind} from '@/lib/skorozvon-report-coverage';
 import {FunnelTable} from './skorozvon-funnel-table';
 import {parseReportStream} from '@/lib/skorozvon-report-stream';
 import type {SkEmployeeReport} from '@/lib/skorozvon-report';
@@ -51,17 +52,18 @@ export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:
   </form>
   {Object.keys(departmentOptions).length>0&&<div className="stats-departments" role="group" aria-label="Отделы Скорозвона"><button className="secondary" type="button" aria-pressed={!department} onClick={()=>setDepartment('')}>{isAdmin?'Все отделы':'Мой отдел'}</button>{Object.entries(departmentOptions).map(([id,name])=><button className="secondary" type="button" key={id} aria-pressed={department===id} onClick={()=>setDepartment(id)}>{name}</button>)}</div>}
   {projectsError&&<p role="alert" className="notice amber">{projectsError} <button type="button" onClick={()=>setProjectsAttempt(n=>n+1)}>Повторить загрузку проектов</button></p>}
-  {busy&&<p className="sk-report-loading" role="status">{data?'Звонки обновляются в фоне. Сохранённые данные уже доступны.':'Подготавливаем отчёт за этот период. При первой загрузке нужно получить данные из Скорозвона; повторное открытие будет быстрее.'}</p>}
+  {busy&&<p className="sk-report-loading" role="status">{data?'Обновляем звонки. Пока показан предыдущий срез: звонки и заказы до одного времени.':'Подготавливаем отчёт за этот период. При первой загрузке нужно получить данные из Скорозвона; повторное открытие будет быстрее.'}</p>}
   {error&&<p role="alert" className="notice amber">{error}</p>}
   {!data&&!busy&&!error&&<p className="muted">Выберите период до 31 дня и нажмите «Показать отчёт».</p>}
   {data&&<>
-   <p className="sk-report-meta" role="status">Данные звонков по {new Date(data.through||data.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} · Заказы проверены {new Date(data.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</p>
+   {reportCoverageBehind(to,data.through||data.updatedAt)&&<p role="alert" className="notice amber sk-report-warning">Данные за выбранный период ещё не обновлены полностью. Все показатели ниже ограничены временем среза; это не итог за весь выбранный период.{!busy?' Нажмите «Показать отчёт», чтобы обновить.':''}</p>}
+   <p className="sk-report-meta" role="status">Звонки и заказы учтены по {new Date(data.through||data.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} · Проверено в CRM {new Date(data.updatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</p>
    {data.funnel&&<FunnelTable department={department} departmentNames={directory} funnel={data.funnel} from={from} to={to} projectName={project==='all'?(isAdmin?'Все проекты':'Все доступные проекты'):data.projects.find(p=>p.id===project)?.title||'Выбранный проект'}/>}
    <details className="sk-report-notes"><summary>Как считаются показатели</summary>
-    <p>Принято — звонки с сотрудником и положительной длительностью за выбранные даты. Среднее время — сумма длительности разговоров, без удержания при наличии этих данных, делённая на число принятых звонков.</p>
+    <p>Состоявшиеся разговоры — входящие и исходящие звонки с сотрудником и положительной длительностью за выбранные даты. Недозвоны и пропущенные не учитываются; повторные разговоры с одним клиентом считаются отдельно. Среднее время — сумма длительности разговоров, без удержания при наличии этих данных, делённая на число состоявшихся разговоров.</p>
     <p>Передано в CRM — реально созданные из Скорозвона заказы по дате создания. Подтверждено — связанные заказы по дате подтверждения в CRM. Заказ относится к автору первоначальной передачи и его текущему отделу. Передачи в ожидании, отклонённые и дубли не учитываются.</p>
-    <p>Конверсия в передачу — передал в CRM ÷ принял звонков × 100%. Конверсия в подтверждение — подтвердилось в CRM ÷ передал в CRM × 100%.</p>
-    <p>Даты — по Москве. Каждый этап считается по своей дате: подтверждения могут относиться к передачам прошлых дней. Проценты — соотношения событий за период, поэтому могут превышать 100%. При нулевом знаменателе показано «—».</p>
+    <p>Конверсия в передачу — передал в CRM ÷ состоявшиеся разговоры × 100%. Конверсия в подтверждение — подтвердилось в CRM ÷ передал в CRM × 100%.</p>
+    <p>Даты — по Москве. Звонки, передачи и подтверждения ограничены одним временем среза, указанным над таблицей. Каждый этап считается по своей дате: подтверждения могут относиться к передачам прошлых дней. Проценты — соотношения событий за период, поэтому могут превышать 100%. При нулевом знаменателе показано «—».</p>
    </details>
   </>}
  </section>;

@@ -47,3 +47,12 @@ names in the snapshot remain unmapped. Existing activity mappings remain a fallb
 for cards without `skLogin`. This does not change employee cards, activity settings,
 order ownership or stored call snapshots; saved reports are projected with current
 employee cards on every read. No fuzzy surname or department-prefix inference.
+
+Все счётчики событий ограничены одним временем среза звонков. При показе
+сохранённого утреннего отчёта дневные передачи/подтверждения больше не добавляются
+в его конверсию. Дата каждого события остаётся независимой; старые передачи могут
+подтверждаться в выбранный период. Верхняя граница включительна до секунды API.
+Если до ожидаемого конца выбранного периода не хватает более пяти минут, UI явно
+показывает предупреждение о неполном срезе. Завершённый исторический день не
+считается устаревшим из-за давности. Колонка «Состоявшиеся разговоры» уточняет, что
+это входящие и исходящие разговоры, а не все попытки дозвона.

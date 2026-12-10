@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {reportCoverageEnd,reportCoverageBehind} from '../lib/skorozvon-report-coverage.ts';
+const start=Date.parse('2026-12-09T21:00:00Z'),end=start+86400000;
+assert.equal(reportCoverageEnd(start,end,Date.parse('2026-12-10T06:34:36.660Z')),Date.parse('2026-12-10T06:34:37Z'));
+assert.equal(reportCoverageEnd(start,end,end-1),end);
+assert.equal(reportCoverageEnd(start,end,end+10000),end);
+assert.equal(reportCoverageEnd(start,end,start-10000),start);
+assert.throws(()=>reportCoverageEnd(start,end,NaN),/среза/);
+assert.equal(reportCoverageBehind('2026-12-10','2026-12-10T06:34:36Z',Date.parse('2026-12-10T17:00:00Z')),true);
+assert.equal(reportCoverageBehind('2026-12-10','2026-12-10T16:59:00Z',Date.parse('2026-12-10T17:00:00Z')),false);
+assert.equal(reportCoverageBehind('2026-12-10','2026-12-10T20:59:59Z',Date.parse('2026-12-20T17:00:00Z')),false,'completed historical period is not stale');
+console.log('Coverage: same-second exclusive boundary, historical completeness, stale current-day report and future-period bounds passed');
