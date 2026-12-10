@@ -1,3 +1,4 @@
+import {cancellationNeedsLogistic} from './order-cancellation.ts';
 import {returnReconciliationView} from './return-reconciliation-batch.ts';
 import {recentPaidOrderNotices} from './paid-order-notice.ts';
 import {maintainReminders} from './reminder-maintenance';
@@ -37,7 +38,7 @@ export function resolveEmployeeReminders(s:State,e:Employee,rows:{data:string;re
   if(r.orderId){const o=orders.get(r.orderId);return !!o&&seesOrder(e,o,s.employees);}
   const c=clients.get(r.clientId);return !!c&&ownsClient(e,c,s.employees);
  }).map(r=>{
-  if(r.kind==='order-cancellation'){const o=orders.get(r.orderId!);return {...r,resolved:o?.cancellationRequest?.status!=='pending'||r.id!==`cancel:${o.cancellationRequest.id}:pending`};}
+  if(r.kind==='order-cancellation'){const o=orders.get(r.orderId!);return {...r,resolved:!o||!cancellationNeedsLogistic(o)||r.id!==`cancel:${o.cancellationRequest?.id}:pending`};}
   if(r.id.startsWith('call:'))return {...r,resolved:!activeCalls.has(r.id)};
   if(r.kind==='courier-door'){const o=orders.get(r.orderId!);return {...r,resolved:!o||r.id!==courierDoorNoticeId(o)};}
   if(r.kind==='courier-warning')return {...r,resolved:courierDeadline(orders.get(r.orderId!)!)!==r.due};

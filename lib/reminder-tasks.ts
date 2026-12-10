@@ -1,7 +1,11 @@
 import {canReviewOrders} from './order-review-access.ts';
+import {cancellationNeedsLogistic} from './order-cancellation.ts';
+import {beforeShipment} from './order-edit-request.ts';
+import {shippedOrder} from './shipment-request.ts';
+import {canReceiveWarehouseReturn} from './warehouse-return.ts';
 import {postalBuyoutPending} from './postal-buyout-report.ts';
 import {packingStage,draftDeadline,confirmationDeadline,scheduledCalls,canReceivePayment,isLogistic,type State,type Employee,type Order} from './crm.ts';
-import {courierDoorRefusal,canHandleCourierDoor,courierDoorNoticeId,courierDoorPhase,courierStage,courierPhase,courierDeadline,courierWarehouseReturn,courierPendingAction} from './courier.ts';
+import {courierDoorRefusal,canHandleCourierDoor,courierDoorNoticeId,courierDoorPhase,courierStage,courierPhase,courierDeadline,courierPendingAction} from './courier.ts';
 import {seesOrder,ownsClient} from './permissions.ts';
 import type {Reminder} from './reminders.ts';
 
@@ -17,11 +21,11 @@ export function employeeTasks(s:State,e:Employee,now=Date.now()):Reminder[]{
   if(!seesOrder(e,o,s.employees)||o.cdekDeleting)continue;
   if(!admin&&canReviewOrders(e)&&o.status==='check'){if(!o.zvd)add(o,'check','Проверьте заказ перед сборкой');continue;}
   if(admin){if(o.status==='check'&&!o.zvd)add(o,'check','Проверьте заказ перед сборкой');continue;}
-  if(o.cancellationRequest?.status==='pending'&&(logistic||admin)){add(o,'cancel-request','СРОЧНО: обработайте запрос на отмену',o.cancellationRequest.at,o.cancellationRequest.at,'order-cancellation',o.cancellationRequest.name+' · '+o.cancellationRequest.reason);continue;}
-  if(o.editRequest?.status==='pending'&&(logistic||admin)){add(o,'edit-request','Клиент просит редактирование заказа',o.editRequest.at,o.editRequest.at,'order-edit',o.editRequest.name+' · '+o.editRequest.reason);continue;}
+  if(logistic&&o.cancellationRequest&&cancellationNeedsLogistic(o)){add(o,'cancel-request','СРОЧНО: обработайте запрос на отмену',o.cancellationRequest.at,o.cancellationRequest.at,'order-cancellation',o.cancellationRequest.name+' · '+o.cancellationRequest.reason);continue;}
+  if(logistic&&o.editRequest?.status==='pending'&&beforeShipment(o)&&o.status!=='rework'){add(o,'edit-request','Клиент просит редактирование заказа',o.editRequest.at,o.editRequest.at,'order-edit',o.editRequest.name+' · '+o.editRequest.reason);continue;}
   if(logistic&&postalBuyoutPending(o)){const r=o.postalBuyoutReport!;add(o,'postal-buyout:'+r.id,'Проверьте выкуп заказа Почты России',undefined,r.at,'task',r.name+' сообщил: клиент выкупил заказ');continue;}
   const shipmentRequest=o.shipmentReturn?.status==='pending'&&(admin||(o.delivery?.startsWith('cdek_')?e.role==='redemption':logistic))?o.shipmentReturn:o.shipmentChange?.status==='pending'&&(admin||logistic)?o.shipmentChange:undefined;
-  if(shipmentRequest){add(o,'shipment-'+shipmentRequest.id,shipmentRequest.kind==='return'?'СРОЧНО: запросить возврат у перевозчика':'Клиент просит изменения у перевозчика',shipmentRequest.at,shipmentRequest.at,'task',shipmentRequest.name+' · '+shipmentRequest.reason);continue;}
+  if(shipmentRequest&&shippedOrder(o)){add(o,'shipment-'+shipmentRequest.id,shipmentRequest.kind==='return'?'СРОЧНО: запросить возврат у перевозчика':'Клиент просит изменения у перевозчика',shipmentRequest.at,shipmentRequest.at,'task',shipmentRequest.name+' · '+shipmentRequest.reason);continue;}
   const door=courierDoorRefusal(o),phase=courierPhase(o),stage=courierStage(o);
   if(door){
    if(canHandleCourierDoor(o,e,s.employees)){
@@ -56,7 +60,8 @@ export function employeeTasks(s:State,e:Employee,now=Date.now()):Reminder[]{
   if(logistic){
    if(phase==='recall_returned'){add(o,'receive-recall','Подтвердите приём посылки на пересборку',undefined,o.courier?.recall?.returnedAt);continue;}
    if(canReceivePayment(o,e.role)){add(o,'receive-money','Примите деньги по заказу',undefined,o.redeemedAt);continue;}
-   if(courierWarehouseReturn(o)&&!o.warehouseReturnedAt){add(o,'receive-return','Примите возвращённую посылку на склад',undefined,o.returnedAt||o.cancelledAt,'task',o.reason);continue;}
+   // CDEK returns have a separate reconciliation task once receipt is confirmed by the carrier.
+   if(!o.delivery?.startsWith('cdek_')&&canReceiveWarehouseReturn(o,e.role)){add(o,'receive-return','Примите возвращённую посылку на склад',undefined,o.returnedAt||o.cancelledAt,'task',o.reason);continue;}
    if(o.courier)continue;
    if(['confirm','extra'].includes(o.status)){add(o,o.status,o.status==='extra'?'Повторно подтвердите заказ':'Подтвердите заказ',confirmationDeadline(o),o.confirmationStartedAt);continue;}
    if(o.cdekExported&&!o.cdekWaybillReceived&&packingStage(o)!=='dispatched'&&['packing','phone','shipping','pickup'].includes(o.status)){add(o,'cdek-waybill','Получите накладную СДЭК');continue;}

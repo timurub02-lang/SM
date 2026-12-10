@@ -82,3 +82,27 @@ for(const order of [urgent,repack,atWarehouse,{...base,cancellationRequest:{stat
 
 assert.equal(tasks(admin,{...base,status:'check',zvd:true}).length,0,'ZVD is an admin decision, not a pending review');
 assert.equal(tasks(admin,{...base,status:'check',zvd:false}).length,1,'Removing ZVD restores the review task');
+
+const pendingCancel={id:'cancel',status:'pending',at},pendingEdit={id:'edit',status:'pending',from:'packing',at};
+const pendingChange={id:'change',kind:'change',status:'pending',at};
+for(const e of [logistic,chief]){
+ for(const status of ['redeemed','refused','returned']){
+  const closed={...base,status,shippedAt:at,warehouseReturnedAt:at};
+  for(const req of [{cancellationRequest:pendingCancel},{editRequest:pendingEdit},{shipmentChange:pendingChange}]){
+   assert.deepEqual(tasks(e,{...closed,...req}),[]);
+  }
+ }
+ const rework={...base,cancellationRequest:pendingCancel,editRequest:pendingEdit};
+ assert.deepEqual(tasks(e,rework),[]);
+ assert.match(tasks(operator,rework)[0].id,/:rework$/);
+ assert.match(tasks(e,{...base,status:'confirm'})[0].id,/:confirm$/);
+ assert.match(tasks(e,{...base,status:'packing',cancellationRequest:pendingCancel})[0].id,/:cancel-request$/);
+ assert.match(tasks(e,{...base,status:'packing',editRequest:pendingEdit})[0].id,/:edit-request$/);
+ assert.match(tasks(e,{...base,status:'shipping',shipmentChange:pendingChange})[0].id,/:shipment-change$/);
+ assert.deepEqual(tasks(e,{...base,status:'shipping',shipmentChange:{...pendingChange,status:'done'}}),[]);
+ for(const cdekReturnReceipt of [undefined,{deliveredAt:at},{deliveredAt:at,check:{state:'confirmed'}}]){
+  assert.deepEqual(tasks(e,{...base,status:'returned',cdekReturnReceipt}),[],'CDEK receipts go through the reconciliation list');
+ }
+ assert.match(tasks(e,{...base,status:'returned',delivery:'russian_post'})[0].id,/:receive-return$/);
+ assert.deepEqual(tasks(e,{...base,status:'returned',delivery:'russian_post',warehouseReturnedAt:at}),[]);
+}

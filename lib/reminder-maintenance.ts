@@ -1,3 +1,4 @@
+import {cancellationNeedsLogistic} from './order-cancellation.ts';
 import {internalElapsed,internalWarningAt} from './internal-timers.ts';
 import type {ActivityDb} from './activity-store.ts';
 import type {Reminder} from './reminders.ts';
@@ -14,7 +15,7 @@ export function orderDecisionReminder(c:Client,staff:Employee[]):Reminder|null{
 function activeReminder(r:Reminder,s:State,e:Employee){
  if(r.kind==='cash-change')return !r.acknowledgedAt;
  const o=s.orders.find(o=>o.id===r.orderId);
- if(r.kind==='order-cancellation')return !!o&&o.cancellationRequest?.status==='pending'&&r.id===`cancel:${o.cancellationRequest.id}:pending`;
+ if(r.kind==='order-cancellation')return !!o&&cancellationNeedsLogistic(o)&&r.id===`cancel:${o.cancellationRequest?.id}:pending`;
  if(r.kind==='courier-door')return !!o&&r.id===courierDoorNoticeId(o);
  if(e.role==='courier')return courierReminderNeedsAction(r,o);
  if(r.kind==='call')return scheduledCalls(o?[o]:[],e,s.employees).some(o=>o.due===r.due);
@@ -63,7 +64,7 @@ export async function maintainReminders(d:ActivityDb,s:State,employeeId?:string,
   }
   const requests:Reminder[]=s.clients.filter(c=>c.orderRequest?.status==='pending'&&(e.role==='admin'||e.role==='department_head'&&!!e.department&&c.orderRequest.department===e.department)).map(c=>({id:'request:'+c.orderRequest!.id,requestId:c.orderRequest!.id,clientId:c.id,title:'Запрос на повторный заказ',text:c.name+' · '+(s.employees.find(x=>x.id===c.orderRequest!.manager)?.login||''),at:c.orderRequest!.at}));
   const decisions=s.clients.filter(c=>c.orderRequest?.actorId===e.id).map(c=>orderDecisionReminder(c,s.employees)).filter((r):r is Reminder=>!!r);
-  const cancellationNotices:Reminder[]=s.orders.filter(o=>o.cancellationRequest&&seesOrder(e,o,s.employees)&&(['admin','logistic','chief_logistic'].includes(e.role)||e.id===o.cancellationRequest.by||e.id===o.manager)).map(o=>{const r=o.cancellationRequest!;return {kind:'order-cancellation',id:`cancel:${r.id}:${r.status}`,orderId:o.id,clientId:o.clientId,title:r.status==='pending'?'СРОЧНО: клиент просит отменить заказ':r.status==='cancelled'?'Заказ отменён по просьбе клиента':'Запрос на отмену отклонён',text:r.name+' · '+r.reason+(r.decisionReason?' · '+r.decisionReason:''),at:r.decidedAt||r.at};});
+  const cancellationNotices:Reminder[]=s.orders.filter(o=>o.cancellationRequest&&(o.cancellationRequest.status!=='pending'||cancellationNeedsLogistic(o))&&seesOrder(e,o,s.employees)&&(['admin','logistic','chief_logistic'].includes(e.role)||e.id===o.cancellationRequest.by||e.id===o.manager)).map(o=>{const r=o.cancellationRequest!;return {kind:'order-cancellation',id:`cancel:${r.id}:${r.status}`,orderId:o.id,clientId:o.clientId,title:r.status==='pending'?'СРОЧНО: клиент просит отменить заказ':r.status==='cancelled'?'Заказ отменён по просьбе клиента':'Запрос на отмену отклонён',text:r.name+' · '+r.reason+(r.decisionReason?' · '+r.decisionReason:''),at:r.decidedAt||r.at};});
 
   const generated=[...cancellationNotices,...calls,...drafts,...requests,...decisions,...courierNotices];
   const prior=new Map(existing.map(r=>[r.id,r]));

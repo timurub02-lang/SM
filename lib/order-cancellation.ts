@@ -1,5 +1,8 @@
 import type {Order,Employee,Event} from './crm.ts';
 export type OrderCancellation={id:string;at:string;by:string;name:string;reason:string;incomingId:string;status:'pending'|'cancelled'|'rejected';decidedAt?:string;decidedBy?:string;decidedName?:string;decisionReason?:string};
+export function cancellationNeedsLogistic(o:Order){
+ return o.cancellationRequest?.status==='pending'&&!['rework','refused','redeemed','returned'].includes(o.status);
+}
 export function cancellationBlockReason(o:Order){
  if(['refused','redeemed','returned'].includes(o.status))return 'Заказ уже закрыт';
  if(o.courier||o.shippedAt||['shipping','pickup'].includes(o.status)||o.cdekExported||o.cdekTransferredAt||o.cdekDeleting)return 'Заказ уже передан в доставку или выгружается в СДЭК. Отмена недоступна — требуется обработка возврата.';
