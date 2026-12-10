@@ -992,8 +992,13 @@ async function handlePOST(request:Request){
   }
   const results=await d.batch(statements);if(!results[0].meta.changes)throw Error("Карточка сотрудника уже изменена");
   message="Сотрудник сохранён";
+ }else if(p.action==="setCMCallsMenuVisibility"){
+  if(employee?.role!=="admin")throw Error("Настройка доступна администратору");
+  const visible=z.boolean().parse(p.visible);
+  await d.prepare(`INSERT INTO settings(id,data) VALUES('main',json_object('retentionDays',30,'cmcallsMenuVisible',json(?)))
+   ON CONFLICT(id) DO UPDATE SET data=json_set(settings.data,'$.cmcallsMenuVisible',json(?))`).bind(json(visible),json(visible)).run();
  }else if(p.action==="settings"){
-  const retentionDays=z.number().int().min(1).max(365).parse(p.retentionDays);await d.prepare("UPDATE settings SET data=? WHERE id='main'").bind(json({retentionDays})).run();message="Срок применяется к новым закреплениям и заказам";
+  const retentionDays=z.number().int().min(1).max(365).parse(p.retentionDays);await d.prepare("UPDATE settings SET data=json_set(data,'$.retentionDays',?) WHERE id='main'").bind(retentionDays).run();message="Срок применяется к новым закреплениям и заказам";
  }else if(p.action==="releaseExpired"){
   message="Правило К проверено автоматически";
  }else if(p.action==="normalizeImportedAddresses"){

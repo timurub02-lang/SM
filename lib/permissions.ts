@@ -64,7 +64,7 @@ export function authorizeCrm(e:Employee,p:any,s:State){
  const client=s.clients.find(c=>c.id===(p.clientId||p.id));
  const order=s.orders.find(o=>o.id===p.id);
  if(order&&releasedOrderReadOnly(e.role,order,s.clients.find(c=>c.id===order.clientId)))return allow(false);
- if(['settings','import','normalizeImportedAddresses','releaseExpired'].includes(p.action))return allow(false);
+ if(['settings','setCMCallsMenuVisibility','import','normalizeImportedAddresses','releaseExpired'].includes(p.action))return allow(false);
  if(p.action==='deleteEmployee')return allow(e.role==='department_head'&&!!e.department);
  if(p.action==='saveEmployee')return allow(canCreateRedemptionStaff(e)&&!p.id||e.role==='chief_logistic'||e.role==='department_head'&&!!e.department);
  if(p.action==='createClient')return allow(e.role==='department_head');
