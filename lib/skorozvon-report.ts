@@ -1,3 +1,4 @@
+import {reportEmployeeMapping,type ReportEmployeeMapping} from './skorozvon-report-mapping.ts';
 import type {Employee} from './crm.ts';
 import type {SkProject} from './skorozvon.ts';
 export type SkReportCall={id:unknown;user_id?:unknown;user?:{id?:unknown;name?:string};started_at?:string;connected_at?:string|null;ended_at?:string|null;call_type?:string;talkSeconds?:number;conversationSeconds?:number;call_project_id?:unknown;call_project_title?:string;scenario_id?:unknown;result_id?:unknown};
@@ -13,10 +14,9 @@ export function reportRange(from:string,to:string){
  return {start,end};
 }
 const time=(v:string|undefined|null)=>v?Date.parse(/Z$|[+-]\d\d:\d\d$/.test(v)?v:v.replace(' ','T')+'Z'):NaN;
-export function reportCalls(calls:SkReportCall[],actor:Employee,staff:Employee[],mapping:Record<string,number>,projects:SkProject[],restricted:Set<string>,project:string,start:number,end:number){
+export function reportCalls(calls:SkReportCall[],actor:Employee,staff:Employee[],mapping:ReportEmployeeMapping,projects:SkProject[],restricted:Set<string>,project:string,start:number,end:number){
  if(!['admin','department_head'].includes(actor.role))throw Error('Недостаточно прав');
- const admin=actor.role==='admin',known=new Map(projects.map(p=>[p.id,p])),reverse=new Map<string,Employee>();
- for(const [id,sk] of Object.entries(mapping)){const e=staff.find(e=>e.id===id);if(!e)continue;const key=skId(sk);if(!key||reverse.has(key))throw Error('Проверьте сопоставление сотрудников Скорозвона');reverse.set(key,e);}
+ const admin=actor.role==='admin',known=new Map(projects.map(p=>[p.id,p])),reverse=reportEmployeeMapping(calls,staff,mapping);
  const blocked=(id:string,title='')=>buyoutProjectIds.has(id)||restricted.has(id)||isBuyoutTitle(title)||isBuyoutTitle(known.get(id)?.title||'');
  if(project!=='all'&&(!known.has(project)||!admin&&blocked(project)))throw Error('Проект недоступен');
  const seen=new Set<string>();
@@ -31,9 +31,9 @@ export function reportCalls(calls:SkReportCall[],actor:Employee,staff:Employee[]
   return !!uid&&started>=start&&started<end&&answered&&!['missed','Пропущенный'].includes(c.call_type||'');
  });
 }
-export function aggregateReport(calls:SkReportCall[],names:Map<string,string>,staff:Employee[],mapping:Record<string,number>){
+export function aggregateReport(calls:SkReportCall[],names:Map<string,string>,staff:Employee[],mapping:ReportEmployeeMapping){
  const columns=new Map<string,string>(),rows=new Map<string,SkEmployeeReport['rows'][number]>();
- const employees=new Map(Object.entries(mapping).map(([id,sk])=>[String(sk),staff.find(e=>e.id===id)]));
+ const employees=reportEmployeeMapping(calls,staff,mapping);
  for(const call of calls){const uid=skId(call.user_id??call.user?.id),result=skId(call.result_id),key=result?`${skId(call.scenario_id)}:${result}`:'none';
  columns.set(key,result?names.get(key)||`Результат ${result}`:'Без результата');
  const row=rows.get(uid)||{id:uid,name:employees.get(uid)?.name||call.user?.name||`Сотрудник СК ${uid}`,accepted:0,results:{}};
