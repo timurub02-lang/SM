@@ -26,6 +26,18 @@ try{
  server.stdout.on('data',x=>logs+=x);server.stderr.on('data',x=>logs+=x);
  for(let i=0;i<100;i++){try{if((await fetch(base+'/login')).status===200)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  const cookies={};for(const id of ['admin','head','operator','buyer']){const r=await call('/api/auth/login',null,{login:id,password:'synthetic-statistics-2026'});assert.equal(r.status,200,r.text);cookies[id]=r.headers.get('set-cookie').split(';')[0];}
+ db.exec(`CREATE TABLE IF NOT EXISTS redemption_history(id INTEGER PRIMARY KEY,order_id TEXT,at TEXT,data TEXT);
+ CREATE TABLE IF NOT EXISTS redemption_entries(order_id TEXT PRIMARY KEY,data TEXT);
+ CREATE TABLE IF NOT EXISTS redemption_archives(day TEXT PRIMARY KEY,at TEXT,data TEXT);
+ CREATE TABLE IF NOT EXISTS phone_calls(id TEXT PRIMARY KEY,order_id TEXT,client_id TEXT,started_at TEXT,actor_id TEXT);
+ CREATE TABLE IF NOT EXISTS incoming_calls(id TEXT PRIMARY KEY,order_id TEXT,closed_at TEXT,closed_by TEXT);
+ CREATE TABLE IF NOT EXISTS cmcalls_work(id TEXT PRIMARY KEY,order_id TEXT,finished_at TEXT,employee_id TEXT);`);
+ db.prepare('INSERT INTO redemption_history(order_id,at,data) VALUES(?,?,?)').run(order.id,'2026-11-13T08:00:00Z',JSON.stringify({manager:'other',clientId:order.clientId,operatorReturn:{at:'2026-11-11T08:00:00Z',resolvedAt:'2026-11-13T08:00:00Z',deadline:'2026-11-13T08:00:00Z',outcome:'Оператор не проработал заказ'}}));
+ const handoffPath='/api/redemption/statistics?from=2026-11-01&to=2026-12-10';
+ assert.equal((await call(handoffPath)).status,401);
+ const handoffAdmin=await call(handoffPath,cookies.admin);assert.equal(handoffAdmin.status,200,handoffAdmin.text);const handoffData=JSON.parse(handoffAdmin.text);assert.equal(handoffData.rows[0].unworked,1);assert.equal(handoffData.details[0].orderId,order.id);
+ for(const id of ['head','operator','buyer'])assert.equal((await call(handoffPath+'&actorId=admin',cookies[id])).status,403);
+ assert.equal((await call('/api/redemption/statistics?from=bad&to=2026-12-10',cookies.admin)).status,400);
  const basePath='/api/operator-statistics?section=base';
  assert.equal((await call(basePath)).status,401);
  assert.equal((await call(basePath,cookies.head)).status,403);
