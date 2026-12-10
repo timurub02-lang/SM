@@ -8,8 +8,8 @@ const built=await build({entryPoints:['components/return-reconciliation.tsx'],bu
  api.onLoad({filter:/.*/,namespace:'mock-dialog'},()=>({contents:'export const Dialog=({open,children})=>open?children:null;export const DialogContent=({children})=>children;export const DialogTitle=DialogContent,DialogDescription=DialogContent,DialogHeader=DialogContent;'}));
  api.onResolve({filter:/^react$/},args=>args.importer.endsWith('/components/return-reconciliation.tsx')?{path:'hooks',namespace:'fixture'}:undefined);api.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const useState=()=>[globalThis.__returnAlert.values[globalThis.__returnAlert.index++],()=>{}];export const useEffect=()=>{};export const useCallback=f=>f;'}));}}]});
 const module={exports:{}};new Function('require','module','exports',built.outputFiles[0].text)(createRequire(import.meta.url),module,module.exports);
-function render(rows,error='',role='logistic',orderSort='none',open=false){
- globalThis.__returnAlert={index:0,values:[open,[],'',false,error,{revision:'',rows},orderSort]};
+function render(rows,error='',role='logistic',orderSort='none',open=false,tab='receive'){
+ globalThis.__returnAlert={index:0,values:[open,[],'',false,error,{revision:'',rows},orderSort,tab]};
  return renderToStaticMarkup(createElement(module.exports.ReturnReconciliation,{employee:{id:'viewer',role},busy:false,mutate:async()=>true,openOrder:()=>{}}));
 }
 try{
@@ -30,5 +30,9 @@ try{
   assert.match(table,new RegExp('aria-sort="'+direction+'"'));
   assert.deepEqual([...table.matchAll(/aria-label="Выбрать ((?:LV|CC|SK)-\d+)"/g)].map(match=>match[1]),expected);
  }
+ const split=[rows[0],{...rows[1],check:{state:'discrepancy',note:'Нет в мешке'}}];
+ const review=render(split,'','logistic','none',true,'review');
+ assert.match(review,/До выяснения · 1/);assert.match(review,/Нет в мешке/);assert.doesNotMatch(review,/LV-9/);
+ assert.doesNotMatch(render(split,'','logistic','none',true,'receive'),/CC-100/);
  console.log('Return alert UI: empty list hidden, offline empty list is neutral with retry, known pending returns remain visible, confirmed and unauthorized hidden');
 }finally{delete globalThis.__returnAlert;}

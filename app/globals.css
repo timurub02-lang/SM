@@ -737,3 +737,5 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .sk-report-notes{max-width:80ch;font-size:.875rem;line-height:1.55}
 .sk-report-notes summary{cursor:pointer;font-weight:600}
 .sk-report-notes p{margin-top:12px}
+
+.return-reconciliation-tabs{display:flex;flex-wrap:wrap;gap:4px;justify-self:start;padding:4px;border-radius:12px;background:#e8edf5}.return-reconciliation-tabs button{padding:7px 13px;border-radius:9px;color:#4b5a71;cursor:pointer}.return-reconciliation-tabs button[aria-pressed=true]{background:#fff;color:#203759;box-shadow:0 1px 4px #23395424;font-weight:600}

@@ -18,6 +18,6 @@ export async function returnReconciliationView(d:Db){
  const batch=await readReturnReconciliationBatch(d);
  const orders=(await d.prepare("SELECT id,data,version FROM orders WHERE json_type(data,'$.cdekReturnReceipt')='object' OR id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(batch.rows.map(r=>r.id))).all()).results as {id:string;data:string;version:number}[];
  const existing=new Set(orders.map(o=>o.id)),automatic=new Set<string>(),receipts:ReturnReconciliationRow[]=[];
- for(const r of orders){const o=JSON.parse(r.data);if(!o.cdekReturnReceipt)continue;automatic.add(r.id);if(o.cdekReturnReceipt.check?.state!=='confirmed')receipts.push({id:r.id,number:o.cdekReturn?.number||'',deliveredAt:o.cdekReturnReceipt.deliveredAt,stockHandled:true,hasOrder:true,orderVersion:r.version,check:o.cdekReturnReceipt.check});}
+ for(const r of orders){const o=JSON.parse(r.data);if(!o.cdekReturnReceipt)continue;automatic.add(r.id);if(o.cdekReturnReceipt.check?.state!=='confirmed')receipts.push({id:r.id,number:o.cdekReturn?.number||'',deliveredAt:o.cdekReturnReceipt.deliveredAt,stockHandled:!!o.warehouseReturnedAt,hasOrder:true,orderVersion:r.version,check:o.cdekReturnReceipt.check});}
  return {...batch,rows:[...batch.rows.filter(r=>!automatic.has(r.id)).map(r=>({...r,hasOrder:existing.has(r.id)})),...receipts]};
 }
