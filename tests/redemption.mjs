@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {openDatabase} from '../server/sqlite.ts';
-import {redemptionEditHours,redemptionDateLimit,redemptionHeadScope,redemptionNdCount,compareRedemptionRows,redemptionDayAuthor,operatorReturnScheduled,awaitingOperator,initRedemption,syncRedemption,editRedemption,redemptionRows,archiveRedemption,inWorkday,allowedResults,refusalRetryDate,awaitingReturn,canSeeRedemption,dayOf,closedTime} from '../lib/redemption.ts';
+import {redemptionEditHours,redemptionDateLimit,redemptionHeadScope,setRedemptionHeadVisibility,storedRedemptionHeadScope,redemptionNdCount,compareRedemptionRows,redemptionDayAuthor,operatorReturnScheduled,awaitingOperator,initRedemption,syncRedemption,editRedemption,redemptionRows,archiveRedemption,inWorkday,allowedResults,refusalRetryDate,awaitingReturn,canSeeRedemption,dayOf,closedTime} from '../lib/redemption.ts';
 assert.equal(redemptionDayAuthor({author:'Иван',lastDay:'2026-10-18'},'2026-10-19'),'');
 assert.equal(redemptionDayAuthor({author:'Мария',lastDay:'2026-10-19'},'2026-10-19'),'Мария');
 assert.equal(redemptionDayAuthor({author:'API',lastDay:'2026-10-19'},'2026-10-19'),'API');
@@ -15,6 +15,19 @@ try{
   ['2026-11-19T23:59:59.999+03:00',false,'2026-11-20T00:00:00+03:00'],
   ['2026-11-20T00:00:00+03:00',true,'2026-11-20T11:01:00+03:00'],
  ])assert.deepEqual(redemptionHeadScope(new Date(time)),{headsAll:all,until:Date.parse(next)});
+ const afternoon=new Date('2026-11-19T11:01:00+03:00'),switchDay=dayOf(afternoon);
+ const switchScope=(time=afternoon)=>storedRedemptionHeadScope(d,time);
+ const toggle=(actor,value,time=afternoon,day=switchDay)=>setRedemptionHeadVisibility(d,actor,day,value,time);
+ assert.equal((await switchScope()).headsAll,false);
+ for(const denied of [op,head,buyer,{...head,id:'E-821b6e35-c08'}])await assert.rejects(toggle(denied,true),/Недостаточно прав/);
+ const alex={...buyer,id:'E-821b6e35-c08'};
+ await assert.rejects(toggle(alex,true,new Date('2026-11-19T10:59:59+03:00')),/с 11:00/);
+ await toggle(alex,true,new Date('2026-11-19T11:00:00+03:00'));
+ assert.equal((await switchScope()).headsAll,true);
+ assert.equal((await switchScope(new Date('2026-11-20T12:00:00+03:00'))).headsAll,false);
+ await assert.rejects(toggle(admin,true,afternoon,'2026-11-18'),/Обновите/);
+ await toggle(admin,false);
+ assert.equal((await switchScope()).headsAll,false);
  await d.prepare('INSERT INTO settings VALUES(?,?)').bind('redemption-config',JSON.stringify({statuses:['ACCEPTED_AT_DELIVERY_WAREHOUSE']})).run();
  await d.prepare('INSERT INTO clients VALUES(?,?)').bind('c',JSON.stringify({id:'c',name:'Тест',phone:'+70000000001'})).run();
  await d.prepare('INSERT INTO employees VALUES(?,?)').bind(op.id,JSON.stringify(op)).run();

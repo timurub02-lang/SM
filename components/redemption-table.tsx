@@ -133,6 +133,12 @@ export function RedemptionTable({employee,settings,setSettings,operatorQueue=fal
      }}/>
      <button className="secondary" onClick={()=>{void load();if(numberSearch)setArchiveRefresh(v=>v+1);}}>Обновить</button>
      {!historyTab&&<button className="secondary" disabled={!search.trim()} onClick={()=>void history(search.trim())}>История по номеру заказа</button>}
+     {tab==='work'&&data.headSwitch&&<button type="button" role="switch" aria-checked={data.headSwitch.enabled}
+      className="secondary redemption-head-switch" disabled={busy||nightLocked}
+      title="Показать руководителям заказы всех отделов до конца дня по Москве"
+      onClick={()=>void save({operation:'heads',day:data.day,value:!data.headSwitch.enabled})}>
+      <span aria-hidden="true" className="redemption-head-switch-track"/>Все отделы для РК
+     </button>}
      {historyTab&&!query&&<label>Показать <select value={archive} onChange={e=>{
       setArchive(e.target.value);setTab(e.target.value?'archive':'all');
      }}><option value="">Сейчас</option>{data.archives.map((a:any)=><option key={a.day} value={a.day}>Таблица за {dateLabel(a.day)}</option>)}</select></label>}

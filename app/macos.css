@@ -1066,3 +1066,4 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
   .employee-profile-dialog .employee-enter-button { grid-column: 1; grid-row: 3; justify-self: start; white-space: normal; }
   .leader-premium-table :is(th, td):last-child { width: 7.5rem; }
 }
+.redemption-controls .redemption-toolbar:has(.redemption-head-switch)>input{flex:1 1 12rem;min-width:min(100%,12rem)}

@@ -739,3 +739,8 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .sk-report-notes p{margin-top:12px}
 
 .return-reconciliation-tabs{display:flex;flex-wrap:wrap;gap:4px;justify-self:start;padding:4px;border-radius:12px;background:#e8edf5}.return-reconciliation-tabs button{padding:7px 13px;border-radius:9px;color:#4b5a71;cursor:pointer}.return-reconciliation-tabs button[aria-pressed=true]{background:#fff;color:#203759;box-shadow:0 1px 4px #23395424;font-weight:600}
+
+.redemption-toolbar .redemption-head-switch{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.redemption-head-switch-track{display:inline-flex;align-items:center;width:26px;height:16px;padding:2px;border-radius:12px;background:#758297}
+.redemption-head-switch-track::before{content:"";width:12px;height:12px;border-radius:50%;background:white}
+.redemption-head-switch[aria-checked=true] .redemption-head-switch-track{background:#147d73;justify-content:flex-end}
