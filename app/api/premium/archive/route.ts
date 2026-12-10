@@ -1,3 +1,4 @@
+import {readFinanceReader} from '@/lib/mnv-finance';
 import {authenticated} from '@/lib/api-auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
@@ -9,8 +10,7 @@ export const dynamic='force-dynamic';
 export const GET=authenticated(async(req:Request)=>{
  if(!await getChatGPTUser())return Response.json({error:'Требуется вход'},{status:401});
  const department=new URL(req.url).searchParams.get('department');
- const d=db(),actorRow=await d.prepare('SELECT data FROM employees WHERE id=?').bind(new URL(req.url).searchParams.get('actorId')||'').first<{data:string}>();
- const actor=actorRow?JSON.parse(actorRow.data) as Employee:null;
+ const d=db(),actor=await readFinanceReader(d,new URL(req.url).searchParams.get('actorId')||'');
  if(!actor||!['admin','department_head','operator'].includes(actor.role))return Response.json({error:'Архив недоступен'},{status:403});
  const stored=await d.prepare('SELECT data FROM settings WHERE id=?').bind(ledgerKey).first<{data:string}>();
  const ledger=stored?JSON.parse(stored.data) as PremiumLedger:null;

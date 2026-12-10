@@ -1,13 +1,16 @@
+import {hasMnvFinanceAccess,financeReader} from '@/lib/mnv-finance';
+import {financeOrderRows} from '@/lib/finance-order-rows';
+import {readWorkspaceState} from '@/lib/crm-workspace-read';
 import {payrollSigners} from '@/lib/premium-ledger';
 import {readPreparedFinancialPeriod} from '@/lib/crm-financial-projection';
 import {readPremiumState} from '@/lib/premium-store';
-import {departmentSigned,ledgerRows,periodOrders,payrollVisible,ledgerKey,type PremiumLedger} from '@/lib/premium-ledger';
+import {rowFromCalculation,departmentSigned,ledgerRows,periodOrders,payrollVisible,ledgerKey,type PremiumLedger} from '@/lib/premium-ledger';
 import {authenticated} from '@/lib/api-auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
 import {type Employee} from '@/lib/crm';
 import {premiumPeriods} from '@/lib/premium-periods';
-import {premiumStaff,premiumAdjustmentSchema,defaultPremiumRounding} from '@/lib/premium-calculation';
+import {premiumCalculation,premiumStaff,premiumAdjustmentSchema,defaultPremiumRounding} from '@/lib/premium-calculation';
 import {z} from 'zod';
 export const dynamic='force-dynamic';
 async function handle(req:Request){
@@ -15,14 +18,25 @@ async function handle(req:Request){
  try{
   const q=new URL(req.url).searchParams,d=db();
   const employees=(await d.prepare('SELECT data,version FROM employees').all<{data:string;version:number}>()).results.map(r=>({...JSON.parse(r.data),version:r.version}) as Employee);
-  const actor=employees.find(e=>e.id===q.get('actorId'));
-  if(!actor||!['admin','operator','department_head'].includes(actor.role))return Response.json({error:'Расчёт недоступен'},{status:403});
+  const requester=employees.find(e=>e.id===q.get('actorId'));
+  const delegated=hasMnvFinanceAccess(requester);
+  const actor=financeReader(requester,employees);
+  if(!requester||!actor||!['admin','operator','department_head'].includes(actor.role))return Response.json({error:'Расчёт недоступен'},{status:403});
+  if(q.get('scope')==='orders' && req.method==='GET' && hasMnvFinanceAccess(requester)){
+   const state=await readWorkspaceState(d,actor,true,true);
+   return Response.json({rows:financeOrderRows(state.orders,actor,state.employees,state.clients).filter(row=>row.department==='MNV_')},{headers:{'Cache-Control':'no-store'}});
+  }
+  const editableVersions:Record<string,number>={};
+  if(delegated)for(const person of employees){
+   if(person.role==='operator' && person.department==='MNV_' && person.version!==undefined)editableVersions[person.id]=person.version;
+  }
+  const editorInfo=delegated?{editableVersions}:{};
   const period=q.get('period')||'';
   if(!premiumPeriods.some(p=>p.id===period))throw Error('Выберите расчётный период');
   if(req.method==='GET'&&process.env.CRM_SUMMARIES_WORKER==='1'){
    const {response,readModel}=await readPreparedFinancialPeriod(d,actor,period);
    if(!response)return Response.json({error:readModel.message||'Финансовая сводка ещё не подготовлена',readModel},{status:503,headers:{'Cache-Control':'no-store','Retry-After':'2'}});
-   return Response.json({...response,readModel},{headers:{'Cache-Control':'no-store'}});
+   return Response.json({...response,...editorInfo,readModel},{headers:{'Cache-Control':'no-store'}});
   }
   const prefix='premium-draft:'+period+':';
   const stored=await d.prepare('SELECT data FROM settings WHERE id=?').bind(ledgerKey).first<{data:string}>();
@@ -33,8 +47,9 @@ async function handle(req:Request){
    if(actor.role==='operator')return Response.json({error:'Недостаточно прав'},{status:403});
    const body=z.object({employeeId:z.string(),employeeVersion:z.number().int(),rate:z.number().finite().min(0).max(100).optional(),revision:z.string(),adjustment:premiumAdjustmentSchema}).parse(await req.json());
    const target=employees.find(e=>e.id===body.employeeId);
-   if(!target||!premiumStaff(actor,target)||target.role==='department_head'&&!target.leaderPremium)return Response.json({error:'Сотрудник недоступен'},{status:403});
+   if(!target||(delegated&&!(target.id in editableVersions))||!premiumStaff(actor,target)||target.role==='department_head'&&!target.leaderPremium)return Response.json({error:'Сотрудник недоступен'},{status:403});
    const department=entry?.rows?.find(r=>r.employeeId===target.id)?.department??target.department??'';
+   if(delegated&&(department!=='MNV_'||entry&&entry.status!=='open'))return Response.json({error:'Редактирование доступно только в открытом расчёте МNV'},{status:403});
    if(entry&&departmentSigned(entry,department))return Response.json({error:'Сначала снимите подпись этого отдела'},{status:409});
    if(target.version!==body.employeeVersion)return Response.json({error:'Карточка сотрудника изменилась. Обновите данные.'},{status:409});
    if(body.rate!==undefined&&target.role!=='operator')throw Error('Процент задаётся только оператору');
@@ -42,13 +57,14 @@ async function handle(req:Request){
    const previous=old?JSON.parse(old.data):null;
    if((previous?.revision||'')!==body.revision)return Response.json({error:'Расчёт уже изменён. Обновите данные.'},{status:409});
    if(actor.role!=='admin'&&body.adjustment.official!==(previous?.official??entry?.rows?.find(r=>r.employeeId===target.id)?.input.official??0))return Response.json({error:'Официальную часть изменяет администратор'},{status:403});
-   const data=JSON.stringify({...body.adjustment,revision:crypto.randomUUID(),updatedAt:new Date().toISOString(),updatedBy:actor.id});
+   const data=JSON.stringify({...body.adjustment,revision:crypto.randomUUID(),updatedAt:new Date().toISOString(),updatedBy:requester.id});
    const guard='EXISTS(SELECT 1 FROM employees WHERE id=? AND version=?) AND '+(stored?'EXISTS(SELECT 1 FROM settings WHERE id=\'premium-ledger\' AND data=?)':'NOT EXISTS(SELECT 1 FROM settings WHERE id=\'premium-ledger\')');
    const guardValues=stored?[target.id,body.employeeVersion,stored.data]:[target.id,body.employeeVersion];
    const save=old?d.prepare('UPDATE settings SET data=? WHERE id=? AND data=? AND '+guard).bind(data,id,old.data,...guardValues):d.prepare('INSERT OR IGNORE INTO settings(id,data) SELECT ?,? WHERE '+guard).bind(id,data,...guardValues);
    const statements=[save];
    if(target.role==='operator'&&(body.rate!==undefined&&body.rate!==target.bonus||body.adjustment.sz!==target.sz))statements.push(d.prepare("UPDATE employees SET data=json_set(data,'$.bonus',?,'$.sz',json(?)),version=version+1 WHERE id=? AND version=? AND EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?)").bind(body.rate??target.bonus,JSON.stringify(body.adjustment.sz),target.id,body.employeeVersion,id,data));
    const results=await d.batch(statements);
+   if(delegated && results[1]?.meta.changes)editableVersions[target.id]=target.version+1;
    if(!results[0].meta.changes)return Response.json({error:'Расчёт уже изменён. Обновите данные.'},{status:409});
   }
   const allowed=new Set(employees.filter(e=>premiumStaff(actor,e)).map(e=>e.id));
@@ -60,7 +76,7 @@ async function handle(req:Request){
   const lifecycle=p?{status:p.status,revision:fresh.ledger!.revision,activePeriod:fresh.ledger!.activePeriod,source:p.source,signers:requiredSigners.filter(e=>actor.role==='admin'||e.department===actor.department),signedIds:Object.keys(p.signatures),administrativeIds:Object.entries(p.signatures).filter(([id,signature])=>signature.by!==id).map(([id])=>id),allSigned:!!p.signers?.length&&p.signers.every(e=>!!p.signatures[e.id]),frozenAt:p.frozenAt,paidAt:p.paidAt}:null;
   const periodCounts=Object.fromEntries(Object.keys(fresh.ledger?.periods||{}).map(id=>[id,periodOrders(fresh.ledger!,id,fresh.orders,fresh.employees).filter(r=>!r.historyOnly&&payrollVisible(actor,r)).length]));
   const departmentCounts:Record<string,number>={};for(const r of fresh.ledger?periodOrders(fresh.ledger,period,fresh.orders,fresh.employees):[]){if(!r.historyOnly&&payrollVisible(actor,r))departmentCounts[r.department]=(departmentCounts[r.department]||0)+1;}
-  return Response.json({rounding:fresh.ledger?.rounding??defaultPremiumRounding,adjustments,payroll,lifecycle,periodCounts,departmentCounts,activePeriod:fresh.ledger?.activePeriod,periods:Object.keys(fresh.ledger?.periods||{}),missingOrders:(p?.orders||[]).filter(r=>!r.id&&payrollVisible(actor,r))},{headers:{'Cache-Control':'no-store'}});
+  return Response.json({...editorInfo,rounding:fresh.ledger?.rounding??defaultPremiumRounding,adjustments,payroll,...(hasMnvFinanceAccess(requester)&&!payroll?{calculatedPayroll:premiumCalculation(fresh.orders,actor,fresh.employees,period,fresh.adjustments,fresh.ledger?.rounding).rows.map(rowFromCalculation)}:{}),lifecycle,periodCounts,departmentCounts,activePeriod:fresh.ledger?.activePeriod,periods:Object.keys(fresh.ledger?.periods||{}),missingOrders:(p?.orders||[]).filter(r=>!r.id&&payrollVisible(actor,r))},{headers:{'Cache-Control':'no-store'}});
  }catch(e){return Response.json({error:e instanceof z.ZodError?'Проверьте суммы расчёта':e instanceof Error?e.message:'Ошибка расчёта'},{status:400});}
 }
 export const GET=authenticated(handle);
