@@ -24,4 +24,7 @@ try{
  assert.deepEqual(await archiveOrderDays(db,admin,'lv-123456'),days);
  assert.deepEqual(await archiveOrderDays(db,own,'3456'),[]);
  await assert.rejects(archiveOrderDays(db,admin,'%'));
+ const handoff={...row,author:'Previous',operatorReturn:{author:'Мария',authorId:'op'}};
+ await db.prepare('INSERT INTO redemption_archives VALUES(?,?)').bind('2026-11-22',JSON.stringify([handoff])).run();
+ assert.equal((await archiveOrderDays(db,admin,'LV-123456'))[0].author,'Ирина');
 }finally{db.close();}

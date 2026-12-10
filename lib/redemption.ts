@@ -36,7 +36,11 @@ export async function setRedemptionHeadVisibility(d:Db,employee:Employee,day:str
 }
 export function refusalRetryDate(day:string){let date=day;for(let count=0;count<2;){date=dayPlus(date,1);const weekday=new Date(date+'T12:00:00Z').getUTCDay();if(weekday!==0&&weekday!==6)count++;}return date;}
 export function redemptionDayAuthor(row:{author?:string;lastDay?:string},day:string){return row.lastDay===day?row.author||'':'';}
-export function redemptionRowAuthor(row:{author?:string;lastDay?:string},tab:string,day:string){return tab==='work'?redemptionDayAuthor(row,day):row.author||'';}
+type RedemptionAuthorRow={author?:string;lastDay?:string;operatorReturn?:{author?:string;resolvedAt?:string}};
+export function redemptionRowAuthor(row:RedemptionAuthorRow,tab:string,day:string){
+ if(awaitingOperator(row)&&row.operatorReturn?.author?.trim())return row.operatorReturn.author;
+ return tab==='work'?redemptionDayAuthor(row,day):row.author||'';
+}
 export function redemptionNdCount(row:any,day:string){const entry=row.days?.[day];return entry?.ndCount||(entry?.action==='nd'||row.lastDay===day&&row.action==='nd'?1:0);}
 function compareRedemptionPriority(a:any,b:any,tab:string,day:string){return Number(tab==='returns'&&a.result==='returned')-Number(tab==='returns'&&b.result==='returned')||Number(tab==='confirm'&&dateConfirmedToday(a,day))-Number(tab==='confirm'&&dateConfirmedToday(b,day))||Number(awaitingOperator(a))-Number(awaitingOperator(b))||Number(['delivered','to_return','returned'].includes(a.result))-Number(['delivered','to_return','returned'].includes(b.result));}
 export function compareRedemptionRows(a:any,b:any,tab:string,day:string){return compareRedemptionPriority(a,b,tab,day)||(tab==='work'?(a.result==='none'?redemptionNdCount(a,day):0)-(b.result==='none'?redemptionNdCount(b,day):0):0);}
