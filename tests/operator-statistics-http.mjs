@@ -36,7 +36,12 @@ try{
  const handoffPath='/api/redemption/statistics?from=2026-11-01&to=2026-12-10';
  assert.equal((await call(handoffPath)).status,401);
  const handoffAdmin=await call(handoffPath,cookies.admin);assert.equal(handoffAdmin.status,200,handoffAdmin.text);const handoffData=JSON.parse(handoffAdmin.text);assert.equal(handoffData.rows[0].unworked,1);assert.equal(handoffData.details[0].orderId,order.id);
- for(const id of ['head','operator','buyer'])assert.equal((await call(handoffPath+'&actorId=admin',cookies[id])).status,403);
+ assert.equal((await call(handoffPath+'&actorId=admin',cookies.operator)).status,403);
+ assert.equal((await call(handoffPath+'&actorId=admin',cookies.head)).status,403);
+ const headHandoff=await call(handoffPath,cookies.head);assert.equal(headHandoff.status,200);assert.deepEqual(JSON.parse(headHandoff.text),{rows:[],details:[]});
+ const buyerHandoff=await call(handoffPath,cookies.buyer);assert.equal(buyerHandoff.status,200);assert.deepEqual(JSON.parse(buyerHandoff.text),handoffData);
+ db.prepare('INSERT INTO redemption_history(order_id,at,data) VALUES(?,?,?)').run('OWN-HANDOFF','2026-11-13T08:00:00Z',JSON.stringify({manager:'operator',operatorReturn:{at:'2026-11-11T08:00:00Z',resolvedAt:'2026-11-13T08:00:00Z',outcome:'Оператор не проработал заказ'}}));
+ const ownHandoff=JSON.parse((await call(handoffPath,cookies.head)).text);assert.deepEqual(ownHandoff.rows.map(r=>r.id),['operator']);assert.deepEqual(ownHandoff.details.map(s=>s.orderId),['OWN-HANDOFF']);
  assert.equal((await call('/api/redemption/statistics?from=bad&to=2026-12-10',cookies.admin)).status,400);
  const basePath='/api/operator-statistics?section=base';
  assert.equal((await call(basePath)).status,401);
