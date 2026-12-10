@@ -102,6 +102,20 @@ try{
  await act('second','reconcileWarehouseReturn',{state:'confirmed',note:'Нашли'});assert.equal(order().cdekReturnReceipt.check.by,'second');
  before=order();await act('admin','reconcileWarehouseReturn',{state:'confirmed'},400);assert.deepEqual(order(),before);
  assert.deepEqual(db.prepare('SELECT * FROM stock_movements ORDER BY id').all(),stockBefore);
+ // A new physical receipt releases native reservations or credits imported goods exactly once.
+ for(const imported of [false,true]){
+  const pending={...receipt,warehouseReturnedAt:undefined,cdekReturn:{number:'222',verifiedAt:now},...(imported?{legacyLv:{trial:false}}:{})};
+  db.prepare("UPDATE orders SET data=? WHERE id='post'").run(JSON.stringify(pending));
+  const available=()=>db.prepare("SELECT available FROM product_stock WHERE id='p'").get().available;
+  const baseline=available();
+  await act('log','reconcileWarehouseReturn',{state:'discrepancy',note:'Посылки нет'});assert.equal(available(),baseline);
+  const list=(await call('log','/api/warehouse?returnReconciliation=1&actorId=log')).data;
+  assert.ok(list.rows.some(r=>r.id==='post'&&!r.stockHandled&&r.check.state==='discrepancy'));
+  await act('second','reconcileWarehouseReturn',{state:'confirmed'});assert.ok(order().warehouseReturnedAt);
+  assert.equal(available(),baseline+1);
+  await act('log','reconcileWarehouseReturn',{state:'confirmed'},400);assert.equal(available(),baseline+1);
+ }
+ const stockAfterReceipt=db.prepare('SELECT * FROM stock_movements ORDER BY id').all();
  const batchKey='warehouse-return-reconciliation-20261118',revision=crypto.randomUUID();
  db.prepare('INSERT INTO settings VALUES(?,?)').run(batchKey,JSON.stringify({revision,rows:[{id:'LV-test',number:'123',deliveredAt:now,stockHandled:true}]}));
  await call('op','/api/warehouse?returnReconciliation=1&actorId=admin',undefined,403);
@@ -112,7 +126,7 @@ try{
  const changed=(await call('log','/api/warehouse',payload)).data;assert.equal(changed.rows[0].check.by,'log');
  await call('second','/api/warehouse',{...payload,actorId:'second',state:'confirmed'},400);
  await call('second','/api/warehouse',{...payload,actorId:'second',revision:changed.revision,state:'confirmed',note:''});
- assert.deepEqual(db.prepare('SELECT * FROM stock_movements ORDER BY id').all(),stockBefore);
+ assert.deepEqual(db.prepare('SELECT * FROM stock_movements ORDER BY id').all(),stockAfterReceipt);
  assert.equal(db.prepare("SELECT count(*) n FROM orders WHERE id='LV-test'").get().n,0);
  console.log('Unified order save HTTP: operator PVZ/data/note, admin name and client version, logistic post/cost/tracking and Moscow fields, shipped comments, atomic failure and permission guards passed');
 }catch(error){console.error(logs);throw error;}finally{if(server&&server.exitCode===null){const exit=once(server,'exit');server.kill('SIGTERM');await exit;}db.close();rmSync(dir,{recursive:true,force:true});}

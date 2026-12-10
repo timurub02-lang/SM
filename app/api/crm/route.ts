@@ -672,26 +672,30 @@ async function handlePOST(request:Request){
   }else if(p.action==="saveManualDeliveryCost"){
    if(!canManageDelivery(employee.role,o.status)||!["moscow_courier","russian_post"].includes(o.delivery||""))throw Error("Стоимость доступна логисту для курьера Москвы и Почты России до отправки");
    next.manualDeliveryCost=z.number().finite().min(0).max(1000000).parse(p.amount);text="Сохранена стоимость доставки: "+next.manualDeliveryCost+" ₽";
-  }else if(p.action==="reconcileWarehouseReturn"){
-   if(!['admin','logistic','chief_logistic'].includes(employee.role)||!o.warehouseReturnedAt||!o.cdekReturnReceipt)throw Error('Нет автоматического возврата для сверки');
-   const state=z.enum(['confirmed','discrepancy']).parse(p.state),note=z.string().trim().max(3000).parse(p.note||'');
+  }else if(p.action==="reconcileWarehouseReturn"||p.action==="returnToWarehouse"){
+   if(!['admin','logistic','chief_logistic'].includes(employee.role))throw Error('Возврат на склад подтверждают администратор и логист');
+   const reconcile=p.action==='reconcileWarehouseReturn';
+   const state=reconcile?z.enum(['confirmed','discrepancy']).parse(p.state):'confirmed';
+   const note=reconcile?z.string().trim().max(3000).parse(p.note||''):'';
+   if(reconcile&&!o.cdekReturnReceipt)throw Error('Нет возврата СДЭК для сверки');
    if(state==='discrepancy'&&!note)throw Error('Опишите расхождение');
-   if(o.cdekReturnReceipt.check?.state==='confirmed')throw Error('Возврат уже сверен');
-   next.cdekReturnReceipt={...o.cdekReturnReceipt,check:{state,at:now,by:employee.id,name:employee.name,note}};
-   text=(state==='confirmed'?'Возврат на склад сверен логистом':'Расхождение при сверке возврата')+(note?' · '+note:'');
-  }else if(p.action==="returnToWarehouse"){
-   if(!["admin","logistic","chief_logistic"].includes(employee.role))throw Error("Возврат на склад подтверждают администратор и логист");
-   if(!courierWarehouseReturn(o))throw Error("Заказ должен ожидать физического возврата на склад");
-   if(o.warehouseReturnedAt)throw Error("Товар уже возвращён на склад");
-   if(!canReceiveWarehouseReturn(o,employee.role))throw Error('Приём этого заказа на склад недоступен');
-   if(o.legacyLv&&p.confirmed!==true)throw Error('Подтвердите фактическое получение посылки');
-   if(o.legacyLv){
-    const rows=(await d.prepare('SELECT p.id,p.data,s.blocked FROM products p LEFT JOIN product_stock s ON s.id=p.id').all<{id:string;data:string;blocked:number}>()).results;
-    const items=legacyReturnItems(o,rows.map(row=>({id:row.id,name:JSON.parse(row.data).name,deleted:!!JSON.parse(row.data).deletedAt,blocked:!!row.blocked})));
-    stockReturn=items.map(item=>d.prepare("INSERT INTO stock_movements(id,product_id,quantity,reason,actor_id,at) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND json_extract(data,'$._mutation')=?)").bind('legacy-return:'+o.id+':'+item.productId,item.productId,item.quantity,'Физический возврат заказа '+o.id,employee.id,now,o.id,next._mutation));
+   if(o.cdekReturnReceipt?.check?.state==='confirmed')throw Error('Возврат уже сверен');
+   if(o.cdekReturnReceipt)next.cdekReturnReceipt={...o.cdekReturnReceipt,check:{state,at:now,by:employee.id,name:employee.name,note}};
+   text=state==='confirmed'?'Получение возврата подтверждено':'Возврат до выяснения';
+   if(state==='confirmed'&&(!reconcile||!o.warehouseReturnedAt)){
+    if(o.warehouseReturnedAt)throw Error("Товар уже возвращён на склад");
+    if(!courierWarehouseReturn(o))throw Error("Заказ должен ожидать физического возврата на склад");
+    if(!canReceiveWarehouseReturn(o,employee.role))throw Error('Приём этого заказа на склад недоступен');
+    if(!reconcile&&o.legacyLv&&p.confirmed!==true)throw Error('Подтвердите фактическое получение посылки');
+    if(o.legacyLv){
+     const rows=(await d.prepare('SELECT p.id,p.data,s.blocked FROM products p LEFT JOIN product_stock s ON s.id=p.id').all<{id:string;data:string;blocked:number}>()).results;
+     const items=legacyReturnItems(o,rows.map(row=>({id:row.id,name:JSON.parse(row.data).name,deleted:!!JSON.parse(row.data).deletedAt,blocked:!!row.blocked})));
+     stockReturn=items.map(item=>d.prepare("INSERT INTO stock_movements(id,product_id,quantity,reason,actor_id,at) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND json_extract(data,'$._mutation')=?)").bind('legacy-return:'+o.id+':'+item.productId,item.productId,item.quantity,'Физический возврат заказа '+o.id,employee.id,now,o.id,next._mutation));
+    }
+    if(o.delivery==='moscow_courier'&&o.status==='refused'){next.status='returned';next.returnedAt=now;}
+    next.warehouseReturnedAt=now;text=o.legacyLv?'Возврат на склад · посылка принята':'Возврат на склад · товар принят, резерв освобождён';
    }
-   if(o.delivery==='moscow_courier'&&o.status==='refused'){next.status='returned';next.returnedAt=now;}
-   next.warehouseReturnedAt=now;text=o.legacyLv?'Возврат на склад · посылка принята':'Возврат на склад · товар принят, резерв освобождён';
+   if(note)text+=' · '+note;
   }else if(p.action==="markPackingWaybill"){
    if(courierRecalledAtWarehouse(o)&&o.status==='rework')throw Error('Заказ в работе у оператора. Дождитесь возврата на сборку');
    if(!employee||!["admin","logistic","chief_logistic"].includes(employee.role))throw Error("Нет доступа к накладным");
