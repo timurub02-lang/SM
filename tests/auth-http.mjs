@@ -956,7 +956,7 @@ try{
  await policyAction(policyOperator.cookie,{action:'transition',id:scheduled.id,to:'check'},400);
  scheduled=await policyAction(editor.cookie,{action:'updateOrder',id:scheduled.id,addressConfirmed:true,comment:'Clarified'});
  assert.equal(scheduled.confirmationRequest.handledAt,undefined);assert.equal(scheduled.noAnswerDeadline,scheduledDeadline);
- scheduled=await policyAction(editor.cookie,{action:'contact',id:scheduled.id,contact:'missed',reason:'No answer'});
+ scheduled=await policyAction(editor.cookie,{action:'contact',id:scheduled.id,contact:'missed',reason:'No answer',due:new Date(Date.now()+600000).toISOString()});
  assert.ok(scheduled.confirmationRequest.handledAt);assert.equal(scheduled.confirmationRequest.at,requestedAt);assert.equal(scheduled.noAnswerDeadline,scheduledDeadline);
  await policyAction(editor.cookie,{action:'transition',id:scheduled.id,to:'rework',returnKind:'refusal',reason:'Correct order'});
  await policyAction(policyOperator.cookie,{...handoff,confirmationAt:requestedAt,finalHandoffConfirmed:true},400);
@@ -1342,7 +1342,10 @@ try{
  assert.throws(()=>db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify(legacyOrder),legacyOrder.id),/Выберите товар/);
  const legacySnapshot=await call('/api/crm',{cookie:legacyLog.cookie});
  const legacyVersion=legacySnapshot.data.orders.find(o=>o.id===legacyOrder.id).version;
- const legacyContact=await call('/api/crm',{cookie:legacyLog.cookie,body:{action:'contact',id:legacyOrder.id,version:legacyVersion,contact:'missed',reason:'Автоответчик',due:''}});
+ const missed={action:'contact',id:legacyOrder.id,version:legacyVersion,contact:'missed',reason:'Автоответчик'};
+ const missingTime=await call('/api/crm',{cookie:legacyLog.cookie,body:{...missed,due:''}});
+ assert.equal(missingTime.status,400);assert.match(missingTime.data.error,/Выберите время следующего звонка/);
+ const legacyContact=await call('/api/crm',{cookie:legacyLog.cookie,body:{...missed,due:new Date(Date.now()+600000).toISOString()}});
  assert.equal(legacyContact.status,200,legacyContact.text);
  const legacySaved=JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get(legacyOrder.id).data);
  assert.equal(legacySaved.contact,'missed');assert.equal(legacySaved.reason,'Автоответчик');assert.deepEqual(legacySaved.items,legacyOrder.items);

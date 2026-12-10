@@ -63,7 +63,10 @@ export function employeeTasks(s:State,e:Employee,now=Date.now()):Reminder[]{
    // CDEK returns have a separate reconciliation task once receipt is confirmed by the carrier.
    if(!o.delivery?.startsWith('cdek_')&&canReceiveWarehouseReturn(o,e.role)){add(o,'receive-return','Примите возвращённую посылку на склад',undefined,o.returnedAt||o.cancelledAt,'task',o.reason);continue;}
    if(o.courier)continue;
-   if(['confirm','extra'].includes(o.status)){add(o,o.status,o.status==='extra'?'Повторно подтвердите заказ':'Подтвердите заказ',confirmationDeadline(o),o.confirmationStartedAt);continue;}
+   if(['confirm','extra'].includes(o.status)){
+    // Older missed attempts could be saved without a retry time.
+    if(o.contact==='missed'&&!o.due)continue;
+    add(o,o.status,o.status==='extra'?'Повторно подтвердите заказ':'Подтвердите заказ',confirmationDeadline(o),o.confirmationStartedAt);continue;}
    if(o.cdekExported&&!o.cdekWaybillReceived&&packingStage(o)!=='dispatched'&&['packing','phone','shipping','pickup'].includes(o.status)){add(o,'cdek-waybill','Получите накладную СДЭК');continue;}
    if(!o.cdekExported&&['packing','phone'].includes(o.status))add(o,o.packingWaybillAt?'dispatch':'assembly',o.packingWaybillAt?'Передайте собранный заказ в доставку':'Подготовьте заказ к сборке');
   }else if(e.role==='redemption'&&o.status==='pickup'&&!o.courier)add(o,'redemption','Свяжитесь с клиентом для выкупа');
