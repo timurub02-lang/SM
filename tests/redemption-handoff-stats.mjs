@@ -16,3 +16,10 @@ const acted=handoffReport(staff,[resultAction],[],[],'2026-12-01','2026-12-10','
 const testOnly={order_id:'test',data:JSON.stringify({testOnly:true,manager:'op',operatorReturn:{at}})};assert.equal(handoffReport(staff,[testOnly],[],[],'2026-12-01','2026-12-10').rows.length,0);
 assert.equal(handoffReport(staff,[sample('late',{deadline:'2026-12-02T00:00:00Z'})],[],[act('late','op')],'2026-12-01','2026-12-10').rows[0].worked,0);
 console.log('Archive/history deduplication, RK result actions, actual outcome labels, test exclusion and deadline cutoff passed');
+
+const pending=['pending-op','pending-head','pending-idle','pending-client'].map(id=>({order_id:id,current:true,data:JSON.stringify({manager:'op',clientId:'c'+id,operatorReturn:{at}})}));
+const pendingReport=handoffReport(staff,pending,[],[act('pending-op','op'),act('pending-head','head'),{...act('','op'),clientId:'cpending-client'}],'2026-12-01','2026-12-10','2026-12-02T10:00:00Z');
+assert.equal(pendingReport.rows[0].open,2);assert.equal(pendingReport.rows[0].untouched,2);assert.equal(pendingReport.rows[0].worked,2);assert.equal(pendingReport.rows[0].timedOut,0);
+assert.equal(pendingReport.rows[0].open+pendingReport.rows[0].untouched,pendingReport.rows[0].transferred);
+assert.equal(report.rows[0].open,0);assert.equal(report.rows[0].untouched,0);
+console.log('Open transfers split: OP/RK activity vs no recorded order activity; client-only call remains separate');
