@@ -1070,3 +1070,19 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 
 .top-right .secondary.returns-awaiting-receipt { background: #b4232f; border-color: #b4232f; color: #fff; }
 .top-right .secondary.returns-awaiting-receipt:hover { background: #941b26; }
+
+/* Share the status row with workflow actions, keeping the workspace below free. */
+.order-detail-dialog .order-header-status-row{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;margin-top:10px;min-width:0}
+.order-detail-dialog .order-header-status-row>.order-current-status{margin:0;flex-shrink:0}
+.order-detail-dialog .order-header-workflow-host{flex:1 1 540px;min-width:0}
+.order-detail-dialog .order-header-workflow-host>.order-top-actions{padding:0;border:0;background:transparent;gap:8px}
+.order-detail-dialog .order-header-client-link{font:inherit;color:var(--primary,#2675e8);display:inline-flex;align-items:center;gap:8px;padding:0;text-align:left;white-space:normal;max-width:100%}
+.order-header-client-link>svg{flex-shrink:0}
+.order-detail-dialog .order-header-workflow-host button{white-space:normal;max-width:100%}
+.order-detail-dialog .order-header-workflow-host .order-quick-bar>small{flex-basis:100%}
+@media(max-width:1100px){.order-detail-dialog .order-header-status-row{grid-row:4}}
+@media(max-width:600px){
+ .order-detail-dialog .order-header-workflow-host{flex-basis:100%}
+ .order-detail-dialog>[data-slot=dialog-header]{max-height:48dvh;overflow-y:auto;flex-shrink:0}
+ .order-detail-dialog .order-header-workflow-host button{font-size:12px;padding:9px 10px}
+}
