@@ -1406,5 +1406,48 @@ try{
  const callbackRead=await call('/api/crm',{cookie:scoped.cookie});
  assert.equal(callbackRead.data.reminders.find(r=>r.id===callbackId).resolved,true,'Resolved callback remains consistent after a compact save');
  console.log('Compact admin order save, history, payload size and version guard passed');
+ {
+  const viewer=await fixture('E-45fa4ec3-eac','','purchasing');
+  const head=await fixture('E-e6ff2801-067','MNV_','department_head');
+  const buyer=await fixture('ordinary-purchasing','','purchasing');
+  const operator=await fixture('delegated-op','MNV_');
+  for(const employee of [operator.e,buyer.e]){
+   records(employee.id);
+   db.prepare("UPDATE orders SET data=json_set(data,'$.importedPayment',json(?)) WHERE id=?").run(JSON.stringify({periodId:'2026-10-2',amount:125,source:'fixture'}),employee.id+'-o-redeemed');
+  }
+  for(const path of [premiumPath,'/api/premium/archive','/api/premium/statistics?month=2026-10']){
+   const actual=await call(path,{cookie:viewer.cookie}),expected=await call(path,{cookie:head.cookie});
+   assert.equal(actual.status,200,actual.text);
+   assert.equal(expected.status,200,expected.text);
+   const {calculatedPayroll,editableVersions,...report}=actual.data;
+   if(path===premiumPath)assert.deepEqual(editableVersions,{[operator.e.id]:1});
+   assert.deepEqual(report,expected.data);
+   if(calculatedPayroll)assert.ok(calculatedPayroll.every(row=>row.department==='MNV_'));
+   assert.equal((await call(path,{cookie:buyer.cookie})).status,403);
+  }
+  const orderReport=await call('/api/premium?scope=orders',{cookie:viewer.cookie});
+  assert.equal(orderReport.status,200,orderReport.text);
+  assert.deepEqual(orderReport.data.rows.map(row=>row.id),[operator.e.id+'-o-redeemed']);
+  assert.equal((await call(premiumPath+'&actorId='+head.e.id,{cookie:viewer.cookie})).status,403);
+  const edit={...premiumBody,employeeId:operator.e.id,adjustment:{...adjustments,official:0}};
+  for(const id of [head.e.id,buyer.e.id,'two']){
+   assert.equal((await call(premiumPath,{cookie:viewer.cookie,body:{...edit,employeeId:id}})).status,403);
+  }
+  assert.equal((await call(premiumPath,{cookie:viewer.cookie,body:{...edit,adjustment:adjustments}})).status,403);
+  const edited=await call(premiumPath,{cookie:viewer.cookie,body:edit});
+  assert.equal(edited.status,200,edited.text);
+  assert.equal(edited.data.editableVersions[operator.e.id],2);
+  const changed=(await call(premiumPath,{cookie:head.cookie})).data.adjustments[operator.e.id];
+  assert.equal(changed.salary,edit.adjustment.salary);
+  assert.equal(changed.updatedBy,viewer.e.id);
+  assert.equal((await call(premiumPath,{cookie:viewer.cookie,body:edit})).status,409);
+  assert.equal((await call('/api/premium/lifecycle',{cookie:viewer.cookie,body:{}})).status,403);
+  const deposit=await cash(viewer.cookie,{...add,operation:{...add.operation,id:crypto.randomUUID(),amount:123}});
+  assert.equal(deposit.status,200,deposit.text);
+  assert.equal((await cash(viewer.cookie)).data.balance,12300);
+  assert.equal((await cash(head.cookie)).data.balance,0);
+  assert.equal((await call('/api/cash?employeeId='+head.e.id,{cookie:viewer.cookie})).status,403);
+  console.log('Delegated MNV finance: scoped reports and orders, independent cash and scoped payroll edits passed.');
+ }
  console.log('HTTP auth passed: login, refresh, scopes, actor spoofing, CSRF, account creation/reset/disable, session revocation, logout and rate limiting.');
 }catch(e){console.error(logs);throw e;}finally{if(server){server.kill();await once(server,'exit');}db.close();rmSync(dir,{recursive:true,force:true});}
