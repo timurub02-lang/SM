@@ -1428,6 +1428,17 @@ try{
    if(calculatedPayroll)assert.ok(calculatedPayroll.every(row=>row.department==='MNV_'));
    assert.equal((await call(path,{cookie:buyer.cookie})).status,403);
   }
+  for(const section of ['created','buyouts','shipped','confirmation']){
+   const path='/api/operator-statistics?section='+section;
+   const scoped=await call(path+'&scope=own',{cookie:viewer.cookie});
+   const expected=await call(path+'&department=MNV_&scope=all',{cookie:head.cookie});
+   assert.equal(scoped.status,200,scoped.text);assert.equal(expected.status,200,expected.text);
+   assert.deepEqual(scoped.data.rows,expected.data.rows);
+   if(section==='created')assert.ok(scoped.data.rows.some(r=>r.id===operator.e.id));
+   assert.equal((await call(path+'&department=SKP_',{cookie:viewer.cookie})).status,403);
+   assert.equal((await call(path,{cookie:buyer.cookie})).status,403);
+  }
+  assert.equal((await call('/api/operator-statistics?section=base',{cookie:viewer.cookie})).status,403);
   const orderReport=await call('/api/premium?scope=orders',{cookie:viewer.cookie});
   assert.equal(orderReport.status,200,orderReport.text);
   assert.deepEqual(orderReport.data.rows.map(row=>row.id),[operator.e.id+'-o-redeemed']);

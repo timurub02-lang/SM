@@ -1,4 +1,5 @@
 "use client";
+import {managesMnvTeam} from '../lib/mnv-team';
 import {useDepartments} from './department-directory';
 import {useEffect,useState} from 'react';
 import {Tabs,TabsList,TabsTrigger} from './ui/tabs';
@@ -13,6 +14,7 @@ import {money,statuses,type Order,type State,type Employee} from '../lib/crm';
 export function OperatorStats({state,actor,onOpenOrder,detailOpen,mobile=false}:{mobile?:boolean;state:State;actor:Employee;onOpenOrder:(id:string)=>void;detailOpen:boolean}){
  const departments=useDepartments();
 
+ const mnvOnly=managesMnvTeam(actor);
  const shippedOnly=actor.role==='redemption';
  const [section,setSection]=useState(shippedOnly?'shipped':'created');
  const [byDay,setByDay]=useState(false);
@@ -24,14 +26,14 @@ export function OperatorStats({state,actor,onOpenOrder,detailOpen,mobile=false}:
  const previousPeriod=shiftStatsPeriod(from,to,-1),nextPeriod=shiftStatsPeriod(from,to,1);
  function changePeriod(period:ReturnType<typeof shiftStatsPeriod>){if(period){setFrom(period.from);setTo(period.to);}}
  const visible=open&&!detailOpen;
- const summaryMode=shippedOnly||actor.role==='department_head'&&showAll;
+ const summaryMode=mnvOnly||shippedOnly||actor.role==='department_head'&&showAll;
  useEffect(()=>{
   if(!visible||!summaryMode||(section==='shipped'||section==='confirmation'))return;
   const controller=new AbortController();setSummaryLoading(true);setSummaryError('');setSummary([]);
   fetch(`/api/operator-statistics?section=${section}&actorId=${encodeURIComponent(actor.id)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&groupBy=${daily?'day':'operator'}&department=${encodeURIComponent(department)}`,{signal:controller.signal}).then(async response=>{const data=await response.json() as {rows:ReturnType<typeof operatorStatsSummary>;error?:string};if(!response.ok)throw Error(data.error||'Не удалось загрузить статистику');return data.rows;}).then(rows=>{if(!controller.signal.aborted)setSummary(rows);}).catch(error=>{if(!controller.signal.aborted)setSummaryError(error.message);}).finally(()=>{if(!controller.signal.aborted)setSummaryLoading(false);});
   return ()=>controller.abort();
  },[visible,summaryMode,from,to,actor.id,daily,department,section]);
- if(!['admin','department_head','operator','redemption'].includes(actor.role))return null;
+ if(!mnvOnly&&!['admin','department_head','operator','redemption'].includes(actor.role))return null;
  const sourceRows=!visible?[]:summaryMode?summary.map(row=>({...row,orderLists:{redeemed:[],created:[],inWork:[],cancelled:[],confirmed:[],awaitingShipment:[],sent:[]}})):operatorStats(state,actor,from,to);
  const filtered=sourceRows.filter(r=>!department||summaryMode&&daily||r.department===department);
  const grouped=daily&&!summaryMode?buyoutStatsByDay(filtered):filtered;
@@ -62,10 +64,11 @@ export function OperatorStats({state,actor,onOpenOrder,detailOpen,mobile=false}:
      <div className="stats-date-arrows" role="group" aria-label="Сдвинуть период на день"><button type="button" className="secondary" title="На день назад" aria-label="На день назад" disabled={!previousPeriod} onClick={()=>changePeriod(previousPeriod)}><ChevronLeft size={16} aria-hidden="true"/></button><button type="button" className="secondary" title="На день вперёд" aria-label="На день вперёд" disabled={!nextPeriod} onClick={()=>changePeriod(nextPeriod)}><ChevronRight size={16} aria-hidden="true"/></button></div>
      <button className="secondary" onClick={()=>{const today=new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"});setFrom(today.slice(0,7)+"-01");setTo(today);}}>За месяц</button>
      {(section==='buyouts'||section==='shipped')&&<button className="secondary" aria-pressed={byDay} onClick={()=>{setByDay(!byDay);setSort({key:!byDay?'login':'buyoutCount',ascending:false});}}>По дням</button>}
-     {(actor.role==='admin'||summaryMode)&&<div className="stats-departments" role="group" aria-label="Отделы"><button className="secondary" aria-pressed={!department} onClick={()=>setDepartment('')}>Все отделы</button>{Object.entries(departments).map(([id,name])=><button className="secondary" key={id} aria-pressed={department===id} onClick={()=>setDepartment(id)}>{name}</button>)}</div>}
+     {!mnvOnly&&(actor.role==='admin'||summaryMode)&&<div className="stats-departments" role="group" aria-label="Отделы"><button className="secondary" aria-pressed={!department} onClick={()=>setDepartment('')}>Все отделы</button>{Object.entries(departments).map(([id,name])=><button className="secondary" key={id} aria-pressed={department===id} onClick={()=>setDepartment(id)}>{name}</button>)}</div>}
      {actor.role==='department_head'&&<label className="stats-all-switch"><Switch aria-label="Показать все отделы" checked={showAll} onCheckedChange={checked=>{setShowAll(checked);setDepartment('');}}/>Показать все отделы</label>}
     </div>
-    {summaryMode&&<p className="muted">Общая сводка: только показатели, без доступа к заказам.</p>}
+    {mnvOnly&&<p className="muted">Отдел MNV</p>}
+    {summaryMode&&!mnvOnly&&<p className="muted">Общая сводка: только показатели, без доступа к заказам.</p>}
     {section==='confirmation'?(invalid?<p role="alert">Начало периода не может быть позже конца.</p>:<ConfirmationStats state={state} actor={actor} from={from} to={to} department={department} summaryMode={summaryMode} metric={metric}/>):section==='shipped'?(invalid?<p role="alert">Начало периода не может быть позже конца.</p>:<ShipmentStats state={state} actor={actor} from={from} to={to} department={department} byDay={byDay} summaryMode={summaryMode} metric={metric}/>):<>
     {summaryMode&&summaryLoading?<p role="status">Загрузка статистики отделов…</p>:summaryMode&&summaryError?<p role="alert">{summaryError}</p>:invalid?<p role="alert">Начало периода не может быть позже конца.</p>:<div className="stats-results"><div className="stats-table-wrap"><table className="stats-table">{colgroup}{headers}
      {section==='buyouts'?<><tbody>{rows.map(r=><tr key={r.id}><td>{daily?r.login.split('-').reverse().join('.'):r.login}</td>{buyoutCells.map(([key,label,deliveries])=><td key={key}>{metric(key==='buyoutAmount'?money(r[key]):r[key],r.orderLists.redeemed.filter(o=>!deliveries||deliveries.includes(o.delivery||'')),label)}</td>)}</tr>)}</tbody><tfoot><tr><th>Итого</th>{buyoutCells.map(([key,label,deliveries])=><td key={key}>{metric(key==='buyoutAmount'?money(rows.reduce((n,r)=>n+Math.round(r[key]*100),0)/100):rows.reduce((n,r)=>n+r[key],0),rows.flatMap(r=>r.orderLists.redeemed).filter(o=>!deliveries||deliveries.includes(o.delivery||'')),label+' — итого')}</td>)}</tr></tfoot></>:<><tbody>{rows.map(r=><tr key={r.id}>

@@ -129,6 +129,7 @@ export function mayCallEndpoint(e:Employee,url:URL,method:string,p:any){
  if(path==='/api/cmcalls-activity')return canViewCMCalls(e)&&method==='GET';
  if(path==='/api/cmcalls')return method==='GET'?canViewCMCalls(e):e.role==='admin'&&method==='POST';
  if(managesMnvTeam(e)){
+  if(path==='/api/operator-statistics')return method==='GET';
   if(path==='/api/crm'&&method==='POST'&&['saveEmployee','deleteEmployee'].includes(p?.action))return true;
   if(['/api/timesheet','/api/crmcalls-employee'].includes(path)&&['GET','POST'].includes(method))return true;
  }

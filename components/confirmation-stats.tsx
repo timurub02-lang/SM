@@ -6,7 +6,7 @@ type Row=ReturnType<typeof confirmationStats>[number];
 type Key='label'|'confirmed'|'cancelled'|'sent'|'paid'|'returned'|'waiting';
 export function ConfirmationStats({state,actor,from,to,department,summaryMode,metric}:{state:State;actor:Employee;from:string;to:string;department:string;summaryMode:boolean;metric:(value:string|number,orders:Order[],label:string)=>ReactNode}){
  const [remote,setRemote]=useState<(Row & {orderIds?:string[]})[]>([]),[loading,setLoading]=useState(false),[error,setError]=useState('');
- const useRemote=actor.role==='admin'||actor.role==='department_head';
+ const useRemote=summaryMode||actor.role==='admin'||actor.role==='department_head';
  const [sort,setSort]=useState<{key:Key;ascending:boolean}>({key:'confirmed',ascending:false});
  useEffect(()=>{
   if(!useRemote)return;
