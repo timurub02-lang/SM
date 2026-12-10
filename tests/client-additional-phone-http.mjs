@@ -12,7 +12,7 @@ let server,logs='';
 try{
  db.exec(readFileSync('drizzle/0000_cynical_monster_badoon.sql','utf8'));for(const sql of authSchema)db.exec(sql);
  const password='SyntheticMergePassword123',hash=await hashPassword(password);
- for(const [id,role] of [['admin','admin'],['head','department_head'],['E-51a2a15a-0a6','operator'],['two','operator'],['chief','chief_logistic']]){
+ for(const [id,role] of [['admin','admin'],['head','department_head'],['E-51a2a15a-0a6','operator'],['two','operator'],['chief','chief_logistic'],['logistic','logistic'],['redemption','redemption']]){
   db.prepare('INSERT INTO employees(id,data) VALUES(?,?)').run(id,JSON.stringify({id,role,name:id,login:id,department:'1',salary:0,bonus:0,version:1}));db.prepare('INSERT INTO auth_accounts VALUES(?,?,1)').run(id,hash);
  }
  server=spawn(process.execPath,[resolve('.next/standalone/server.js')],{env:{...process.env,CRM_RUNTIME:'miran',CRM_ORIGIN:origin,CRM_DATABASE_PATH:file,HOSTNAME:'127.0.0.1',PORT:port},stdio:['ignore','pipe','pipe']});server.stdout.on('data',x=>logs+=x);server.stderr.on('data',x=>logs+=x);
@@ -45,5 +45,21 @@ try{
  const black=await call(cookie,update('ЧС','  Просит не звонить  '));assert.equal(black.status,200);assert.equal(black.data.entityPatch.state.clients.find(c=>c.id==='c').blacklistReason,'Просит не звонить');
  assert.equal(before().blacklistReason,'Просит не звонить');assert.equal(before().owner,'');
  assert.equal((await call(cookie,update('П'))).status,200);assert.equal(before().blacklistReason,undefined);
+ // Logistics may change only the client address, including cards without active orders.
+ const address={address:'  Тестовый город, ул. Тестовая, д. 2  ',city:'Тестовый город',addressParts:{postalCode:'123456',region:'Тестовый регион',city:'Тестовый город',street:'ул. Тестовая',house:'2',flat:'3'}};
+ const addressPayload=()=>({action:'updateClient',id:'c',version:version(),client:address,responseMode:'entity-patch'});
+ for(const role of ['logistic','chief']){
+  const actor=await login(role),prior=before(),oldVersion=version();
+  const result=await call(actor,addressPayload());assert.equal(result.status,200,JSON.stringify(result.data));
+  assert.equal(result.data.entityPatch.state.clients.find(c=>c.id==='c').address,address.address.trim());
+  for(const key of ['name','phone','linkedPhones','owner','sheet','assignedUntil','source','biography'])assert.deepEqual(before()[key],prior[key],key);
+  assert.deepEqual(before().addressParts,address.addressParts);
+  assert.notEqual((await call(actor,{...addressPayload(),version:oldVersion})).status,200);
+  for(const extra of [{owner:'two'},{phone:'+79990000099'},{name:'Другое имя'},{sheet:'ЧС'},{biography:'Подмена'},{address:'x'.repeat(501)}]){
+   const snapshot=before();assert.notEqual((await call(actor,{...addressPayload(),client:{...address,...extra}})).status,200);assert.deepEqual(before(),snapshot);
+  }
+ }
+ assert.notEqual((await call(await login('redemption'),addressPayload())).status,200);
+ assert.equal(db.prepare("SELECT count(*) n FROM events WHERE client_id='c' AND data LIKE '%Логист изменил адрес клиента%'").get().n,2);
  console.log('Additional phone HTTP: roles, CSRF, normalization, duplicates, stale version, index and audit passed');
 }catch(e){console.error(logs);throw e;}finally{if(server&&server.exitCode===null){server.kill('SIGTERM');await once(server,'exit');}db.close();rmSync(dir,{recursive:true,force:true});}

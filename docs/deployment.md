@@ -673,3 +673,5 @@ without a reason display an explicit missing-reason label; imports are unchanged
 
 ## Mobile CDEK phone history
 See [phone history behavior and configuration](cdek-phone-history.md). Administrator-only read-only lookup; no schema migration. The bridge requires separate installation and private environment settings before enabling the CRM feature.
+
+Logistic and chief-logistic staff can update the address in a client card. The client update endpoint accepts only address, structured address parts and city for these roles; name, phones, ownership, sheet and biography remain protected. The existing client version check and audit event apply. Existing order delivery addresses are not rewritten by editing the client card.

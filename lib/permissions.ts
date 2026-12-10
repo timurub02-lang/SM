@@ -70,7 +70,7 @@ export function authorizeCrm(e:Employee,p:any,s:State){
  if(p.action==='createClient')return allow(e.role==='department_head');
  if(['createClientReminder','closeClientReminder'].includes(p.action))return allow(!!client&&canOpenClientCard(e,client)&&visibleState(s,e).clients.some(c=>c.id===client.id));
  if(p.action==='saveClientWork')return allow(e.role==='operator'&&!!client&&client.owner===e.id);
- if(p.action==='updateClient')return allow(!!client&&ownsClient(e,client,s.employees));
+ if(p.action==='updateClient')return allow(!!client&&(ownsClient(e,client,s.employees)||isLogistic(e.role)));
  if(p.action==='createOrder'&&typeof p.incomingId==='string')return allow(['operator','department_head'].includes(e.role));
  if(['createOrder','requestOrder','decideOrderRequest'].includes(p.action))return allow(!!client&&ownsClient(e,client,s.employees)&&(p.action!=='decideOrderRequest'||e.role==='department_head'));
  if(['incomingBuyoutInfo','requestShipmentReturn','requestShipmentChange','requestOrderCancellation','requestOrderEdit','incomingResult'].includes(p.action)&&typeof p.incomingId==='string'&&['operator','department_head'].includes(e.role))return;
