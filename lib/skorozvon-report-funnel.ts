@@ -1,3 +1,4 @@
+import {reportEmployeeMapping,type ReportEmployeeMapping} from './skorozvon-report-mapping.ts';
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
 import {departments} from './department-directory.ts';
@@ -8,10 +9,9 @@ export type FunnelRow=FunnelMetrics&{id:string;name:string;departmentId:string;d
 export type SkReportFunnel={rows:FunnelRow[];departments:(FunnelMetrics&{id:string;name:string})[];total:FunnelMetrics;unmappedEmployees:number;crmAvailable:boolean};
 export function funnelMetrics(v:{accepted:number;sent:number;confirmed:number;talkSeconds:number}):FunnelMetrics{return {...v,averageTalkSeconds:v.accepted?v.talkSeconds/v.accepted:null,sentRate:v.accepted?v.sent/v.accepted*100:null,confirmationRate:v.sent?v.confirmed/v.sent*100:null,orderRate:v.accepted?v.confirmed/v.accepted*100:null};}
 const empty=()=>({accepted:0,sent:0,confirmed:0,talkSeconds:0});
-export async function readSkReportFunnel(d:ActivityDb,calls:SkReportCall[],actor:Employee,staff:Employee[],mapping:Record<string,number>,projects:SkProject[],restricted:Set<string>,project:string,start:number,end:number):Promise<SkReportFunnel>{
+export async function readSkReportFunnel(d:ActivityDb,calls:SkReportCall[],actor:Employee,staff:Employee[],mapping:ReportEmployeeMapping,projects:SkProject[],restricted:Set<string>,project:string,start:number,end:number):Promise<SkReportFunnel>{
  if(!['admin','department_head'].includes(actor.role))throw Error('Недостаточно прав');
- const admin=actor.role==='admin',employees=new Map(staff.map(e=>[e.id,e])),reverse=new Map<string,Employee>(),known=new Map(projects.map(p=>[p.id,p]));
- for(const [id,uid] of Object.entries(mapping)){const e=employees.get(id);if(e&&skId(uid))reverse.set(skId(uid),e);}
+ const admin=actor.role==='admin',employees=new Map(staff.map(e=>[e.id,e])),reverse=reportEmployeeMapping(calls,staff,mapping),known=new Map(projects.map(p=>[p.id,p]));
  const allowedEmployee=(e:Employee|undefined)=>admin||!!e&&e.role==='operator'&&!!actor.department&&e.department===actor.department;
  const allowedProject=(id:string)=> (project==='all'||project===id)&&(admin||!!id&&known.has(id)&&!buyoutProjectIds.has(id)&&!restricted.has(id)&&!isBuyoutTitle(known.get(id)?.title||''));
  const rows=new Map<string,FunnelRow>();

@@ -37,3 +37,13 @@ SQL-аренда на 90 секунд с продлением на каждой 
 Готовый срез сначала возвращается отдельным завершённым JSON-ответом `part=saved`, затем запускается поток обновления. Показ таблицы не зависит от буферизации долгого потока браузером или прокси. Отсутствие среза возвращает 204, не запускает выгрузку и не подменяется нулевыми показателями. Права и данные заказов проверяются заново.
 
 Вид отчёта использует компактные фильтры и таблицу статистики операторов. Кнопки отделов берутся из общего справочника CRM; переключение отдела фильтрует уже разрешённые строки без нового запроса Скорозвона. Итоги отдела расположены после сотрудников, общий итог относится к текущему выбору; среднее и конверсии сохраняют серверный взвешенный расчёт.
+
+Employee identity is resolved once against the complete saved call snapshot before
+project and department filtering. A unique normalized `user.name` matches the
+employee card's `skLogin` (case/whitespace normalization only); department and
+CRM order attribution then use that employee ID. Duplicate card names, duplicate
+provider names across IDs, conflicting legacy mappings and accounts with multiple
+names in the snapshot remain unmapped. Existing activity mappings remain a fallback
+for cards without `skLogin`. This does not change employee cards, activity settings,
+order ownership or stored call snapshots; saved reports are projected with current
+employee cards on every read. No fuzzy surname or department-prefix inference.

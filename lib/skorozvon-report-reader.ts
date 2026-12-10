@@ -1,3 +1,4 @@
+import {reportEmployeeMapping} from './skorozvon-report-mapping.ts';
 import {savedReportCalls,cachedReportCalls,type ReportSnapshot} from './skorozvon-report-cache.ts';
 import {readSkReportFunnel} from './skorozvon-report-funnel.ts';
 import {createHash} from 'node:crypto';
@@ -17,10 +18,11 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
  const {projects,restricted}=await reportProjectCatalog(d,config,limited);
  reportCalls([],actor,staff,mapping,projects,restricted,project,start,end);
  const projectSnapshot=async({calls,through}:ReportSnapshot):Promise<SkEmployeeReport>=>{
- const visible=reportCalls(calls,actor,staff,mapping,projects,restricted,project,start,end),names=new Map<string,string>();
+ const resolved=reportEmployeeMapping(calls,staff,mapping);
+ const visible=reportCalls(calls,actor,staff,resolved,projects,restricted,project,start,end),names=new Map<string,string>();
  for(const c of visible){const name=(c as typeof calls[number]).resultName;if(name)names.set(`${skId(c.scenario_id)}:${skId(c.result_id)}`,name);}
- const funnel=await readSkReportFunnel(d,visible,actor,staff,mapping,projects,restricted,project,start,end);
- return {funnel,...aggregateReport(visible,names,staff,mapping),projects:projects.filter(p=>actor.role==='admin'||!restricted.has(p.id)&&!isBuyoutTitle(p.title)),updatedAt:new Date().toISOString(),through:new Date(through).toISOString()};
+ const funnel=await readSkReportFunnel(d,visible,actor,staff,resolved,projects,restricted,project,start,end);
+ return {funnel,...aggregateReport(visible,names,staff,resolved),projects:projects.filter(p=>actor.role==='admin'||!restricted.has(p.id)&&!isBuyoutTitle(p.title)),updatedAt:new Date().toISOString(),through:new Date(through).toISOString()};
  };
  const cacheKey=createHash('sha256').update(JSON.stringify(['report-calls-v1',config,from,to])).digest('hex');
  if(savedOnly)return projectSnapshot(await savedReportCalls(d,cacheKey));

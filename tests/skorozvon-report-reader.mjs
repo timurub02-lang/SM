@@ -8,7 +8,7 @@ const staff=[{id:'one',role:'operator',department:'D',name:'One'}],admin={id:'a'
 for(const e of staff)await d.prepare('INSERT INTO employees VALUES(?,?)').bind(e.id,JSON.stringify(e)).run();
 for(const [id,value] of Object.entries({skorozvon:{login:'test',apiKey:'test',clientId:'test',clientSecret:'test'},'activity-sk-map':{one:1}}))await d.prepare('INSERT INTO settings VALUES(?,?)').bind(id,JSON.stringify(value)).run();
 let rename=false,badPage=false;const paths=[];
-const request=async(url,init)=>{const u=new URL(url);paths.push(u.pathname);if(u.pathname==='/oauth/token')return Response.json({access_token:'test'});if(u.pathname==='/api/v2/call_projects')return Response.json({data:[{id:10,title:'Продажи'},{id:20,title:rename?'Новое название':'Выкуп'}],pagination:{total_pages:1}});if(u.pathname==='/api/reports/calls_total.json'){assert.equal(init.method,'POST');const body=JSON.parse(init.body);assert.equal(body.start_time,Date.parse('2026-12-08T21:00:00Z')/1000);assert.equal(body.length,1000);return Response.json({data:[10,20].map((p,i)=>({id:i+1,user:{id:1},started_at:'2026-12-09 07:00:00',duration:50,call_project:{id:p,title:p===20?'Выкуп':'Продажи'},scenario:{id:p},scenario_result:{id:p,name:p===20?'SECRET RESULT':'Результат'}})),total_pages:badPage?1001:1});}throw Error('Unexpected '+u.pathname);};
+const request=async(url,init)=>{const u=new URL(url);paths.push(u.pathname);if(u.pathname==='/oauth/token')return Response.json({access_token:'test'});if(u.pathname==='/api/v2/call_projects')return Response.json({data:[{id:10,title:'Продажи'},{id:20,title:rename?'Новое название':'Выкуп'}],pagination:{total_pages:1}});if(u.pathname==='/api/reports/calls_total.json'){assert.equal(init.method,'POST');const body=JSON.parse(init.body);assert.equal(body.start_time,Date.parse('2026-12-08T21:00:00Z')/1000);assert.equal(body.length,1000);return Response.json({data:[10,20].map((p,i)=>({id:i+1,user:{id:1,name:'SK Alias'},started_at:'2026-12-09 07:00:00',duration:50,call_project:{id:p,title:p===20?'Выкуп':'Продажи'},scenario:{id:p},scenario_result:{id:p,name:p===20?'SECRET RESULT':'Результат'}})),total_pages:badPage?1001:1});}throw Error('Unexpected '+u.pathname);};
 const catalog=await readSkReportProjects(d,head,request);assert.deepEqual(catalog.map(p=>p.id),['10']);assert.ok(!paths.includes('/api/reports/calls_total.json'),'project selector must not load calls');
 assert.deepEqual((await readSkReportProjects(d,admin,request)).map(p=>p.id).sort(),['10','20']);
 await assert.rejects(readSkReportProjects(d,{role:'operator'},request),/прав/);
@@ -21,6 +21,12 @@ r=await readSkEmployeeReport(d,admin,'2026-12-09','2026-12-09','all',request);as
 await d.prepare("UPDATE employees SET data=json_set(data,'$.department','OTHER') WHERE id='one'").run();
 r=await readSkEmployeeReport(d,head,'2026-12-09','2026-12-09','all',request);assert.equal(r.total,0,'cached calls use current department permissions');
 await d.prepare("UPDATE employees SET data=json_set(data,'$.department','D') WHERE id='one'").run();
+await d.prepare("UPDATE employees SET data=json_set(data,'$.skLogin','SK Alias') WHERE id='one'").run();
+await d.prepare("UPDATE settings SET data='{}' WHERE id='activity-sk-map'").run();
+r=await readSkEmployeeReport(d,head,'2026-12-09','2026-12-09','all',request,undefined,undefined,true);
+assert.equal(r.total,1,'saved report resolves current card names without activity mapping');
+assert.equal(r.funnel.rows[0].id,'crm:one');assert.equal(r.funnel.rows[0].departmentId,'D');
+assert.equal(paths.filter(p=>p==='/api/reports/calls_total.json').length,reportRequests,'card mapping does not require redownloading calls');
 await d.prepare('DELETE FROM sk_report_snapshots').run();
 const duplicateRequest=async(url,init)=>{const response=await request(url,init);if(!String(url).includes('/calls_total.json'))return response;const raw=await response.json();raw.total_pages=2;return Response.json(raw);};
 r=await readSkEmployeeReport(d,admin,'2026-12-09','2026-12-09','all',duplicateRequest);assert.equal(r.total,2,'identical cross-page duplicates counted once');
