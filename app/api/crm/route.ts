@@ -599,18 +599,18 @@ async function handlePOST(request:Request){
    next={...next,...resolveShipment(o,employee,kind,z.string().min(1).parse(p.requestId),decision,reason,now),_mutation:next._mutation,updatedAt:now};
    text=(kind==='change'?(decision==='done'?'Изменения у перевозчика внесены':'Внести изменения у перевозчика не удалось'):(decision==='done'?'Возврат запрошен у перевозчика':'Запросить возврат у перевозчика не удалось'))+' · '+reason;
   }else if(p.action==='requestOrderEdit'){
-   const incomingId=z.string().max(100).parse(p.incomingId||''),reason=z.string().trim().min(1,'Укажите необходимые правки').max(1900).parse(p.reason);
+   const purpose=z.enum(['edit','call']).default('edit').parse(p.purpose),incomingId=z.string().max(100).parse(p.incomingId||''),reason=z.string().trim().min(1,'Укажите сообщение логисту').max(1900).parse(p.reason);
    if(incomingId)cancellationIncoming=await incomingForAction(d,incomingId,employee,s.employees,c.id);else if(!canHeadRequestEdit(employee,o,s.employees))throw Error('Запрос недоступен на этом этапе');
-   next={...next,...requestOrderEdit(o,employee,reason,incomingId,id('EDIT-'),now),_mutation:next._mutation,updatedAt:now};text='Клиент просит редактирование заказа · запрос передан логисту · '+reason;
+   next={...next,...requestOrderEdit(o,employee,reason,incomingId,id('EDIT-'),now,purpose),_mutation:next._mutation,updatedAt:now};text=(purpose==='call'?'Просьба позвонить / подтвердить заказ · сообщение передано логисту · ':'Клиент просит редактирование заказа · запрос передан логисту · ')+reason;
   }else if(p.action==='resolveOrderEdit'){
-   const decision=z.enum(['edit','reject']).parse(p.decision),reason=z.string().trim().max(1900).parse(p.reason||'');
+   const decision=z.enum(['edit','reject','call']).parse(p.decision),reason=z.string().trim().max(1900).parse(p.reason||'');
    if(decision==='edit'){
     const shipment=await d.prepare('SELECT data FROM settings WHERE id=?').bind('cdek-shipment-'+o.id).first<{data:string}>();
     if(o.cdekExported||shipment&&JSON.parse(shipment.data).state!=='invalid')throw Error('Сначала снимите действующую накладную СДЭК; данные отправления зафиксированы');
    }
    next={...next,...resolveOrderEdit(o,employee,z.string().min(1).parse(p.requestId),decision,reason,now),_mutation:next._mutation,updatedAt:now};
    if(decision==='edit'){next.reworkHours=s.settings.orderPolicy!.reworkHours;next.reworkDeadline=reworkDeadlineFrom(now,next.reworkHours);next.timerCalendar='weekdays-v1';}
-   text=decision==='edit'?'Логист передал заказ оператору на редактирование · '+o.editRequest!.reason:'Логист отклонил запрос редактирования · '+reason;
+   text=decision==='call'?'Запрос редактирования заменён просьбой позвонить / подтвердить заказ · '+o.editRequest!.reason:decision==='edit'?'Логист передал заказ оператору на редактирование · '+o.editRequest!.reason:'Логист отклонил запрос редактирования · '+reason;
   }else if(p.action==='completeOrderEdit'){
    const noChanges=z.boolean().optional().default(false).parse(p.noChanges);
    next={...next,...completeOrderEdit(o,employee,z.string().min(1).parse(p.requestId),now,noChanges),_mutation:next._mutation,updatedAt:now};
