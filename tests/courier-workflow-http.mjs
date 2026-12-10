@@ -76,6 +76,9 @@ try{
  assert.equal(order(withoutHouse).status,'draft');assert.equal(db.prepare('SELECT COUNT(*) n FROM events WHERE order_id=?').get(withoutHouse).n,missingEvents);
  console.log('Courier handoff HTTP: no house cannot be bypassed by admin or manual address confirmation; no status/history mutation.');
  const id=await create();await assembled(id);const before=stock();
+ const handoffTitle='Передан курьеру · ожидает приёма посылки · заказ остаётся Принят';
+ assert.ok(db.prepare("SELECT 1 FROM events WHERE order_id=? AND json_extract(data,'$.text') LIKE ?").get(id,handoffTitle+'%'));
+ assert.equal(db.prepare("SELECT count(*) n FROM reminders WHERE json_extract(data,'$.orderId')=? AND json_extract(data,'$.title') LIKE ?").get(id,handoffTitle+'%').n,0);
  const privatePath='/api/courier-notes',setPrivate=(field,value,previous='')=>({orderId:id,field,value,previous});
  const originalOrder=order(id);
  await call('courier',privatePath,setPrivate('note','Use the side entrance'));

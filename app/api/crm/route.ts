@@ -65,7 +65,7 @@ import {personalClientReminders,clientReminderTasks,changeClientReminder} from '
 import {adminNotificationTasks} from '@/lib/admin-notification-tasks';
 import {markIncomingMissed,readIncoming,incomingForAction,incomingCloseStatement,activeIncomingOrder,incomingRouting} from '@/lib/incoming';
 import {employeeTasks} from '@/lib/reminder-tasks';
-import {courierReminderStatements} from '@/lib/reminder-store';
+import {courierHandoffTitle,courierReminderStatements} from '@/lib/reminder-store';
 import {baseTypes,baseSettingsSchema,initialBaseSettings} from '@/lib/base-policy';
 import {reconcileOrderTimers,reconcileClients} from '@/lib/base-retention-store';
 import {initBaseStorage,workingClientsQuery} from '@/lib/base-storage';
@@ -787,7 +787,7 @@ async function handlePOST(request:Request){
    if(isLogistic(employee?.role))next.logistic=employee.id;
    const labels=await import("@/lib/crm");text=`${o.zvd?"ЗВД снят · ":""}${labels.statuses[o.status]} → ${labels.statuses[to]}${returnKind?" · "+(returnKind==="refusal"?"Отработать отказ клиента":returnKind==="delivery"?"Согласовать смену доставки с клиентом":"Уточнить данные / связаться с клиентом"):""}${reason?" · "+reason:""}`;
    if(courierRecalledAtWarehouse(o)&&['rework','packing'].includes(to))text+=' · После пересборки · посылка на складе';
-   if(to==='shipping'&&o.delivery==='moscow_courier')text="Передан курьеру · ожидает приёма посылки · заказ остаётся Принят";
+   if(to==='shipping'&&o.delivery==='moscow_courier')text=courierHandoffTitle;
    if(next.incompleteNameExplanation?.at===now)text+=' · ФИО неполное («'+c.name+'»): '+next.incompleteNameExplanation.text;
    if(next.extraCallbackAt)text+=' · Повторное подтверждение: '+new Date(next.extraCallbackAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК · срок начинается с назначенного времени';
    if(p.confirmationAt)text+=" · Просил подтверждения ко времени: "+new Date(next.confirmationRequest!.at).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})+" МСК · по просьбе клиента";

@@ -4,7 +4,7 @@ import type {Reminder} from './reminders.ts';
 import {courierDoorRefusal,courierDoorPhase,courierDoorNoticeId,canHandleCourierDoor,courierDeadline,courierStage,courierPendingAction,courierReminderNeedsAction} from './courier.ts';
 import {defaultOrderPolicy} from './order-policy.ts';
 import {draftDeadline,scheduledCalls,callAuthor,type State,type Client,type Employee} from './crm.ts';
-import {initReminderStore} from './reminder-store.ts';
+import {initReminderStore,isCourierHandoffTitle} from './reminder-store.ts';
 import {seesOrder} from './permissions.ts';
 export function orderDecisionReminder(c:Client,staff:Employee[]):Reminder|null{
  const request=c.orderRequest;if(!request||request.status==='pending')return null;
@@ -37,7 +37,11 @@ export async function maintainReminders(d:ActivityDb,s:State,employeeId?:string,
  const saved=(await d.prepare('SELECT employee_id,data,read_at FROM reminders WHERE (? IS NULL OR employee_id=?) AND (? IS NULL OR json_extract(data,\'$.clientId\')=?)').bind(employeeId??null,employeeId??null,clientId??null,clientId??null).all()).results as {employee_id:string;data:string;read_at:string|null}[];
  const clients=new Map(s.clients.map(c=>[c.id,c]));
  const stored=new Map<string,Reminder[]>();
- for(const row of saved){const list=stored.get(row.employee_id)||[];list.push({...JSON.parse(row.data),readAt:row.read_at||undefined});stored.set(row.employee_id,list);}
+ for(const row of saved){
+  const reminder:Reminder={...JSON.parse(row.data),readAt:row.read_at||undefined};
+  if(reminder.kind==='courier'&&isCourierHandoffTitle(reminder.title))continue;
+  const list=stored.get(row.employee_id)||[];list.push(reminder);stored.set(row.employee_id,list);
+ }
  for(const e of s.employees.filter(e=>!employeeId||e.id===employeeId)){
   const calls:Reminder[]=scheduledCalls(s.orders,e,s.employees).map(o=>({kind:"call",id:`call:${o.id}:${o.due}`,orderId:o.id,clientId:o.clientId,title:clients.get(o.clientId)?.name||o.id,text:(o.contact==='missed'?'Недозвон — повторная попытка':'Перезвон')+(o.reason?' · '+o.reason:'')+(callAuthor(o,s.employees)?' · Кто назначил: '+callAuthor(o,s.employees):''),at:o.contactAuthor?.at||o.updatedAt,due:o.due}));
   const drafts:Reminder[]=e.role==='operator'?s.orders.filter(o=>o.manager===e.id&&draftDeadline(o)).map(o=>({kind:'draft',id:`draft:${o.id}:${draftDeadline(o)}`,orderId:o.id,clientId:o.clientId,title:clients.get(o.clientId)?.name||o.id,text:'Передайте заказ логисту',at:o.createdAt,due:draftDeadline(o)})):[];
