@@ -27,3 +27,33 @@ export function missingCourierHouse(order:{delivery?:string;address?:string;addr
  if(!['cdek_courier','moscow_courier'].includes(order.delivery||''))return false;
  return order.addressParts?!/\d/.test(order.addressParts.house):!/(?:^|[\s,])(?:дом|д\.?)\s*\d/i.test(order.address??fallbackAddress);
 }
+
+// Older imports sometimes stored the complete delivery address in the city column.
+export function clientOrderAddress(client?:{address?:string;city?:string;addressParts?:AddressParts|null}){
+ const saved=client?.addressParts;
+ const city=client?.city?.trim()||'';
+ const cityContainsAddress=/[,;\n]/.test(city);
+ const address=client?.address?.trim()||(cityContainsAddress?city:'')||(saved&&formatAddress(saved))||city;
+ const parts={...emptyAddressParts,...saved};
+ const localities:string[]=[];
+ for(const segment of address.split(/[,;\n]+|\s+(?=(?:д(?:ом)?|корп(?:ус)?|кв(?:артира)?|стр(?:оение)?)\.?\s*\d|(?:ул(?:ица)?|пер(?:еулок)?)\.?\s+)/i)){
+  let value=segment.trim();
+  const postcode=/^(\d{6})(?:\s+|$)/.exec(value);
+  if(postcode){parts.postalCode||=postcode[1];value=value.slice(postcode[0].length).trim();}
+  if(!value)continue;
+  if(/^(?:ул(?:ица)?|пер(?:еулок)?|пр-кт|просп(?:ект)?|проезд|наб(?:ережная)?|ш(?:оссе)?|бул(?:ьвар)?|мкр)\.?\s+/i.test(value))parts.street||=value;
+  else if(/^(?:д(?:ом)?\.?\s*\d)/i.test(value))parts.house||=value;
+  else if(/^(?:корп(?:ус)?|к|стр(?:оение)?)\.?\s*\d/i.test(value)&&!saved?.house&&parts.house)parts.house+=', '+value;
+  else if(/^(?:кв(?:артира)?|оф(?:ис)?)\.?\s*\d/i.test(value))parts.flat||=value;
+  else if(/(?:^|\s)(?:обл(?:асть)?|край|республика|респ|автономный округ)\.?(?:\s|$)/i.test(value))parts.region||=value;
+  else if(/^(?:г(?:ород)?|пгт|пос(?:[её]лок)?|с(?:ело)?|дер(?:евня)?|ст-ца)\.?\s+/i.test(value))localities.push(value);
+ }
+ if(!parts.city){
+  // Repeated imports can name the same place twice, first as a city, then as a settlement.
+  const names=localities.map(value=>value.replace(/^\S+\s+/,'').toLowerCase());
+  if(localities.length&&new Set(names).size===1)parts.city=localities[localities.length-1];
+  else if(localities.length)parts.city=localities.join(', ');
+  else if(city&&!cityContainsAddress&&(!Object.values(parts).some(Boolean)||city!==address)&&city.length<=250)parts.city=city;
+ }
+ return {address,addressParts:Object.values(parts).some(Boolean)?parts:undefined};
+}

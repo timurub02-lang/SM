@@ -9,3 +9,13 @@ assert.equal(clientAddressFromOrder({}),null);
 assert.equal(clientAddressFromOrder({address:'Введён вручную'}).addressParts,null);
 assert(!('owner' in patch));assert(!('addressOriginal' in patch));
 console.log('Order-to-client address checks passed');
+
+const {clientOrderAddress}=await import('../lib/address.ts');
+const legacy='г. Лесной, Примерный район, Самарская обл, Примерный р-н, пгт Лесной, ул Центральная, д 4а, кв 16';
+const recovered=clientOrderAddress({address:'',city:legacy});
+assert.equal(recovered.address,legacy);
+assert.deepEqual(recovered.addressParts,{postalCode:'',region:'Самарская обл',city:'пгт Лесной',street:'ул Центральная',house:'д 4а',flat:'кв 16'});
+assert.deepEqual(clientOrderAddress({address:'123456, г Тестов, ул Новая, д 7, корп 2, кв 3',city:legacy}).addressParts,{postalCode:'123456',city:'г Тестов',region:'',street:'ул Новая',house:'д 7, корп 2',flat:'кв 3'});
+assert.equal(clientOrderAddress({city:'Тестов'}).addressParts.city,'Тестов');
+assert.deepEqual(clientOrderAddress({addressParts:parts}).addressParts,parts);
+assert.deepEqual(clientOrderAddress(),{address:'',addressParts:undefined});
