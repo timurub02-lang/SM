@@ -31,3 +31,17 @@ for(const to of ['confirm','extra','check','packing']){
 }
 assert.equal(handoffEditRequest(checkRequest,'packing','moved').at,'requested');
 assert.equal(handoffEditRequest(rework,'refused','cancelled').status,'pending');
+
+// A call request carries information without returning the order or restarting its clock.
+const callSource={id:'o',status:'extra',manager:'op',reason:'Согласна получить и оплатить',contact:'callback',due:'tomorrow',confirmationDeadline:'deadline',items:[{name:'Item',quantity:2,price:100}]};
+const call=requestOrderEdit(callSource,op,'Please confirm','in','call','now','call');
+assert.deepEqual(call,{...callSource,clientWaiting:{at:'now',by:op.id,name:op.name,message:'Please confirm'}});
+assert.throws(()=>requestOrderEdit({...callSource,shippedAt:'sent'},op,'Call','in','call','now','call'));
+assert.throws(()=>requestOrderEdit(callSource,log,'Call','in','call','now','call'));
+const mistaken=requestOrderEdit(callSource,op,'Please confirm','in','edit','now');
+const corrected=resolveOrderEdit(mistaken,log,'edit','call','','later');
+assert.deepEqual(corrected,{...call,editRequest:undefined});
+assert.throws(()=>resolveOrderEdit(mistaken,op,'edit','call','','later'));
+assert.throws(()=>resolveOrderEdit({...mistaken,status:'shipping'},log,'edit','call','','later'));
+assert.throws(()=>resolveOrderEdit(mistaken,log,'stale','call','','later'));
+console.log('Call-only requests preserve status, reason, basket and deadlines; correction checks role, stage and request ID');
