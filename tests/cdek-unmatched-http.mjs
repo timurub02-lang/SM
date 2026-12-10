@@ -60,6 +60,16 @@ try{
  const afterReview=await (await get('a')).json();
  assert.equal(afterReview.total,55);
  assert.deepEqual(afterReview.rows.filter(r=>r.tracking==='manual-track').map(r=>r.registry),['amount-differs']);
+ // A uniquely linked waybill may have a different original price from the actual buyout.
+ periods.old.orders.push({externalId:'306',amount:99});
+ put('premium-ledger',{periods});
+ addReceipt('10100000005','different-buyout',9800);
+ addReceipt('unlinked-waybill','same-buyout',9900);
+ const statementMatch=await (await get('a')).json();
+ assert.ok(!statementMatch.rows.some(r=>r.tracking==='10100000005'&&r.collectedCents===9900));
+ assert.ok(statementMatch.rows.some(r=>r.registry==='different-buyout'));
+ assert.ok(statementMatch.rows.some(r=>r.registry==='same-buyout'));
+ assert.equal(statementMatch.total,afterReview.total+1);
  for(const page of ['-1','NaN','1.5','100001'])assert.equal((await get('a','?page='+page)).status,400);
  assert.equal((await get('h','?actorId=a')).status,403);
  assert.equal((await fetch(url,{method:'POST',headers:{cookie:cookies.a,Origin:origin,'Content-Type':'application/json'},body:'{}'})).status,405);

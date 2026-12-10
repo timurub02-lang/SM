@@ -10,10 +10,10 @@ try{
  await d.batch(['CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE clients(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE employees(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE orders(id TEXT PRIMARY KEY,client_id TEXT,data TEXT)'].map(s=>d.prepare(s)));
  await initRedemption(d);
  for(const [time,all,next] of [
-  ['2026-11-19T13:00:59.999+03:00',true,'2026-11-19T13:01:00+03:00'],
-  ['2026-11-19T13:01:00+03:00',false,'2026-11-20T00:00:00+03:00'],
+  ['2026-11-19T11:00:59.999+03:00',true,'2026-11-19T11:01:00+03:00'],
+  ['2026-11-19T11:01:00+03:00',false,'2026-11-20T00:00:00+03:00'],
   ['2026-11-19T23:59:59.999+03:00',false,'2026-11-20T00:00:00+03:00'],
-  ['2026-11-20T00:00:00+03:00',true,'2026-11-20T13:01:00+03:00'],
+  ['2026-11-20T00:00:00+03:00',true,'2026-11-20T11:01:00+03:00'],
  ])assert.deepEqual(redemptionHeadScope(new Date(time)),{headsAll:all,until:Date.parse(next)});
  await d.prepare('INSERT INTO settings VALUES(?,?)').bind('redemption-config',JSON.stringify({statuses:['ACCEPTED_AT_DELIVERY_WAREHOUSE']})).run();
  await d.prepare('INSERT INTO clients VALUES(?,?)').bind('c',JSON.stringify({id:'c',name:'Тест',phone:'+70000000001'})).run();

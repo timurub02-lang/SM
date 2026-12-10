@@ -134,6 +134,7 @@ async function responseState(user:Awaited<ReturnType<typeof identity>>,fanout=fa
  const state=provided??(worker&&!fanout&&!orderId&&!clientId?await cachedCrmState(db(),()=>readState(false,'',false,'',compact),compact?'compact':'full'):await readState(true,'',false,orderId,false,clientId));
  if(!provided&&(!worker||fanout||orderId||clientId))await saveReminders(state,fanout?undefined:user.employee?.id,(orderId||clientId)?state.clients[0]?.id:undefined);if(!user.employee)return state;
  const visible=visibleState(state,user.employee);
+ if(clientId&&isLogistic(user.employee.role)&&!visible.clients.some(c=>c.id===clientId)){const client=state.clients.find(c=>c.id===clientId);if(client)visible.clients.push(client);}
  if(list!=='orders'&&list!=='tasks'&&['admin','operator','department_head'].includes(user.employee.role)){const saved=await db().prepare("SELECT data FROM settings WHERE id='base-settings'").first<{data:string}>();const config=baseSettingsSchema.parse(saved?JSON.parse(saved.data).config:initialBaseSettings());visible.retentionPreview=clientRetentionPreview(visible.clients,state.orders,config,Date.now(),(provided||orderId||clientId)?await readRetentionSales(db(),state.clients,config):state.orders);}
  if(user.employee.role==='purchasing')return {...visible,tasks:[],reminders:[],incomingOperators:[],currentEmployeeId:user.employee.id,personalAuth:true};
  if(!entityOnly&&!list&&(['admin','department_head','chief_logistic'].includes(user.employee.role)||canCreateRedemptionStaff(user.employee))){
@@ -461,11 +462,11 @@ async function handlePOST(request:Request){
   const result=await d.batch([d.prepare("UPDATE clients SET phone=?,data=?,version=version+1 WHERE id=? AND version=?").bind(next.phone,json(next),c.id,p.version),d.prepare("INSERT INTO events(id,client_id,order_id,at,data) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM clients WHERE id=? AND json_extract(data,'$._mutation')=?)").bind(e.id,e.clientId,e.orderId,e.at,json(e),c.id,mutation)]);
   if(!result[0].meta.changes)throw Error("Карточка уже изменена. Обновите страницу");
  }else if(p.action==="updateClient"){
-  const c=s.clients.find(c=>c.id===p.id);if(!c)throw new Error("Клиент не найден");const data=clientSchema.parse(user.employee&&["operator","department_head"].includes(employee!.role)?{...p.client,phone:c.phone}:p.client);if(employee?.role==="operator")data.owner=c.owner;if(data.owner!==c.owner)ownerValid(data.owner);if(employee?.role==="department_head"&&data.owner&&!s.employees.some(e=>e.id===data.owner&&e.role==="operator"&&managesWorkDepartment(employee,e.department,s.employees)))throw Error("Выберите оператора своего отдела");const mutation=id("M-");
+  const c=s.clients.find(c=>c.id===p.id);if(!c)throw new Error("Клиент не найден");const addressOnly=isLogistic(employee?.role);const data=addressOnly?{...c,...clientSchema.pick({address:true,addressParts:true,city:true}).strict().parse(p.client)}:clientSchema.parse(user.employee&&["operator","department_head"].includes(employee!.role)?{...p.client,phone:c.phone}:p.client);if(employee?.role==="operator")data.owner=c.owner;if(data.owner!==c.owner)ownerValid(data.owner);if(employee?.role==="department_head"&&data.owner&&!s.employees.some(e=>e.id===data.owner&&e.role==="operator"&&managesWorkDepartment(employee,e.department,s.employees)))throw Error("Выберите оператора своего отдела");const mutation=id("M-");
   const firstSheet=s.clients.map(c=>sourceSheet(c.source)).find(x=>x&&x!=="К")||"Т1";
-  const next={...c,...data,...clientAssignment(c,data.owner,now,firstSheet),addressReview:data.address===c.address?c.addressReview:false,_mutation:mutation};
+  const next={...c,...data,...(addressOnly?{}:clientAssignment(c,data.owner,now,firstSheet)),addressReview:data.address===c.address?c.addressReview:false,_mutation:mutation};
   if(p.client.sheet!==undefined){const saved=await d.prepare("SELECT data FROM settings WHERE id='base-settings'").first<{data:string}>();const config=baseSettingsSchema.parse(saved?JSON.parse(saved.data).config:initialBaseSettings());Object.assign(next,changeClientSheet(c,next,p.client.sheet,employee?.role||'',config[c.baseType||'M'].sheets.map(s=>s.name),now,p.client.blacklistReason));}
-  const e=ev(c.id,"","Обновлена карточка клиента"+(clientSheet(c)!==clientSheet(next)?` · лист ${clientSheet(c)} → ${clientSheet(next)}${next.blacklistReason?": "+next.blacklistReason:""}`:"")+(c.owner!==next.owner?next.owner?" · передан оператору на 24 часа без нового заказа":" · клиент освобождён":""));
+  const e=ev(c.id,"",(addressOnly?"Логист изменил адрес клиента":"Обновлена карточка клиента")+(clientSheet(c)!==clientSheet(next)?` · лист ${clientSheet(c)} → ${clientSheet(next)}${next.blacklistReason?": "+next.blacklistReason:""}`:"")+(c.owner!==next.owner?next.owner?" · передан оператору на 24 часа без нового заказа":" · клиент освобождён":""));
   const releaseNotices=await releasedClientNotices(d,c,next,e,s.orders,next.owner?'Клиент передан другому оператору сотрудником '+(employee?.name||'Администратор'):'Закрепление снято сотрудником '+(employee?.name||'Администратор'));
   const result=await d.batch([d.prepare("UPDATE clients SET phone=?,data=?,version=version+1 WHERE id=? AND version=?").bind(next.phone,json(next),c.id,p.version),d.prepare("INSERT INTO events(id,client_id,order_id,at,data) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM clients WHERE id=? AND json_extract(data,'$._mutation')=?)").bind(e.id,e.clientId,e.orderId,e.at,json(e),c.id,mutation),...releaseNotices]);
   if(!result[0].meta.changes)throw new Error("Карточка уже изменена. Обновите страницу и повторите");
@@ -991,8 +992,13 @@ async function handlePOST(request:Request){
   }
   const results=await d.batch(statements);if(!results[0].meta.changes)throw Error("Карточка сотрудника уже изменена");
   message="Сотрудник сохранён";
+ }else if(p.action==="setCMCallsMenuVisibility"){
+  if(employee?.role!=="admin")throw Error("Настройка доступна администратору");
+  const visible=z.boolean().parse(p.visible);
+  await d.prepare(`INSERT INTO settings(id,data) VALUES('main',json_object('retentionDays',30,'cmcallsMenuVisible',json(?)))
+   ON CONFLICT(id) DO UPDATE SET data=json_set(settings.data,'$.cmcallsMenuVisible',json(?))`).bind(json(visible),json(visible)).run();
  }else if(p.action==="settings"){
-  const retentionDays=z.number().int().min(1).max(365).parse(p.retentionDays);await d.prepare("UPDATE settings SET data=? WHERE id='main'").bind(json({retentionDays})).run();message="Срок применяется к новым закреплениям и заказам";
+  const retentionDays=z.number().int().min(1).max(365).parse(p.retentionDays);await d.prepare("UPDATE settings SET data=json_set(data,'$.retentionDays',?) WHERE id='main'").bind(retentionDays).run();message="Срок применяется к новым закреплениям и заказам";
  }else if(p.action==="releaseExpired"){
   message="Правило К проверено автоматически";
  }else if(p.action==="normalizeImportedAddresses"){
