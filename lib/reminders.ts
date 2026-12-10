@@ -4,7 +4,7 @@ import {maintainReminders} from './reminder-maintenance';
 import {courierDoorNoticeId,courierDeadline,courierStage} from './courier.ts';
 import {draftDeadline,scheduledCalls,type State,type Employee} from './crm';
 import {db} from './db';
-import {initReminderStore} from './reminder-store.ts';
+import {initReminderStore,isCourierHandoffTitle} from './reminder-store.ts';
 import {seesOrder,ownsClient} from './permissions';
 export type Reminder={acknowledgedAt?:string;incomingId?:string;kind?:"incoming-owner"|"cash-change"|"buyout-info"|"shipment-result"|"order-edit"|"order-cancelled"|"client-released"|"order-blacklist"|"order-paid"|"order-cancellation"|"incoming"|"task"|"call"|"draft"|"order-decision"|"cdek-deletion"|"courier"|"courier-door"|"courier-receipt"|"courier-warning"|"courier-delivery";decision?:"approved"|"rejected";resolved?:boolean;id:string;clientId:string;orderId?:string;requestId?:string;title:string;text:string;at:string;due?:string;readAt?:string};
 export async function initReminders(){await initReminderStore(db());}
@@ -23,6 +23,7 @@ export function resolveEmployeeReminders(s:State,e:Employee,rows:{data:string;re
  const activeCalls=new Set(scheduledCalls(s.orders,e,s.employees).map(o=>`call:${o.id}:${o.due}`));
  const orders=new Map(s.orders.map(o=>[o.id,o])),clients=new Map(s.clients.map(c=>[c.id,c]));
  return rows.map(r=>({...JSON.parse(r.data),readAt:r.read_at||undefined}) as Reminder).filter(r=>{
+  if(r.kind==='courier'&&isCourierHandoffTitle(r.title))return false;
   if(e.role==='admin'&&r.kind==='order-paid')return true;
   if(r.kind==='cash-change')return e.role==='admin'&&!r.acknowledgedAt;
   if(e.role==='admin'&&!r.requestId&&r.kind!=='cdek-deletion')return false;

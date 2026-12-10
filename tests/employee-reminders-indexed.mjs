@@ -18,6 +18,10 @@ try{
  const ownerNotice={data:JSON.stringify({id:'incoming-owner:event',kind:'incoming-owner',clientId:'foreign',title:'Transferred',text:'Now handled by owner',at:own.createdAt}),read_at:null};
  assert.equal(resolveEmployeeReminders(state,op,[ownerNotice]).length,1,'Former handler sees transfer notice without client access');
  assert.equal(resolveEmployeeReminders(state,head,[ownerNotice]).length,0);
+ const handoffTitle='Передан курьеру · ожидает приёма посылки · заказ остаётся Принят';
+ const courierTitles=[handoffTitle,handoffTitle+' · входящее обращение обработано','Примите посылку у логиста'];
+ const handoffRows=courierTitles.map(title=>({data:JSON.stringify({id:title,kind:'courier',orderId:'delivery',title}),read_at:null}));
+ assert.deepEqual(resolveEmployeeReminders(state,courier,handoffRows).map(r=>r.title),['Примите посылку у логиста']);
  const result=resolveEmployeeReminders(state,op,rows),byId=new Map(result.map(r=>[r.id,r]));
  assert.deepEqual(result.map(r=>r.id),values.slice(0,10).map(v=>v.id).concat('client-only'));
  for(const id of ['draft','cancel:cancel:pending',`call:own:${own.due}`,courierDoorNoticeId(door),'delivery','warning'])assert.equal(byId.get(id).resolved,false,id);
