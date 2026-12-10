@@ -4,6 +4,7 @@ import {archiveOrderDays} from '../lib/redemption-archive.ts';
 const db=openDatabase(':memory:');
 try{
  await db.prepare('CREATE TABLE redemption_archives(day TEXT PRIMARY KEY,data TEXT)').run();
+ await db.prepare('CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)').run();
  await db.prepare('CREATE TABLE employees(id TEXT PRIMARY KEY,data TEXT)').run();
  await db.prepare('INSERT INTO employees VALUES(?,?)').bind('op',JSON.stringify({role:'operator',name:'Мария',alias:'Ирина',login:'op1'})).run();
  const row={order_id:'LV-123456',manager:'own',phone:'private',result:'date',resultDate:'2026-11-24',author:'Мария',authorId:'op',action:'work',

@@ -14,7 +14,7 @@ import {initReplacement,confirmReplacementCourier} from '@/lib/phone-replacement
 import {authenticated} from '@/lib/api-auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
-import {redemptionHeadScope,operatorReturnCount,prepareIncomingRedemption,inEmployeeWorkTable,inRedemptionTab,syncRedemption,redemptionRows,redemptionConfig,editRedemption,canSeeRedemption,awaitingOperator,awaitingReturn,awaitingDateConfirmation,inWorkday,dayOf,redemptionEditHours,requireRedemptionEditHours} from '@/lib/redemption';
+import {canManageHeadVisibility,setRedemptionHeadVisibility,storedRedemptionHeadScope,operatorReturnCount,prepareIncomingRedemption,inEmployeeWorkTable,inRedemptionTab,syncRedemption,redemptionRows,redemptionConfig,editRedemption,canSeeRedemption,awaitingOperator,awaitingReturn,awaitingDateConfirmation,inWorkday,dayOf,redemptionEditHours,requireRedemptionEditHours} from '@/lib/redemption';
 import {cdekStatuses} from '@/lib/cdek-statuses';
 import {skorozvonToken} from '@/lib/skorozvon';
 export const dynamic='force-dynamic';
@@ -28,7 +28,7 @@ export const GET=authenticated(async req=>{try{
    LEFT JOIN employees manager ON manager.id=json_extract(o.data,'$.manager')
    LEFT JOIN employees owner ON owner.id=json_extract(c.data,'$.owner')
    WHERE r.order_id=?`).bind(q.get('clientForOrder')).first<{entry:string;client:string;manager:string;department:string;ownerName:string|null}>();
-  if(!row||!canSeeRedemption(e,{...JSON.parse(row.entry),manager:row.manager,department:row.department},redemptionHeadScope().headsAll))
+  if(!row||!canSeeRedemption(e,{...JSON.parse(row.entry),manager:row.manager,department:row.department},(await storedRedemptionHeadScope(d)).headsAll))
    return Response.json({error:'Карточка клиента недоступна'},{status:404});
   const c=JSON.parse(row.client) as Client;
   const staff=(await d.prepare('SELECT data FROM employees').all<{data:string}>()).results.map(r=>JSON.parse(r.data) as Employee);
@@ -62,7 +62,7 @@ export const GET=authenticated(async req=>{try{
  if(q.get('scope')==='stats'){
   if(!['admin','department_head','redemption'].includes(e.role))return Response.json({error:'Недостаточно прав'},{status:403});
   const day=dayOf();
-  const dayCounts=await redemptionDayCounts(d,await redemptionRows(d),e,redemptionHeadScope().headsAll,day);
+  const dayCounts=await redemptionDayCounts(d,await redemptionRows(d),e,(await storedRedemptionHeadScope(d)).headsAll,day);
   return Response.json({day,dayCounts,stats:await redemptionStats(d,e,day)},{headers:{'Cache-Control':'no-store'}});
  }
  if(q.has('projects')){if(e.role!=='admin')return Response.json({error:'Недостаточно прав'},{status:403});const credentials=await d.prepare("SELECT data FROM settings WHERE id='skorozvon'").first<{data:string}>();if(!credentials)throw Error('Сначала подключите Скорозвон в интеграциях');const token=await skorozvonToken(JSON.parse(credentials.data));const projects=[];for(let page=1;page<=100;page++){const r=await fetch('https://api.skorozvon.ru/api/v2/call_projects?length=100&page='+page,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Не удалось получить проекты СК');const data=await r.json() as any,part=Array.isArray(data)?data:data.data;if(!Array.isArray(part))throw Error('Неожиданный ответ СК');projects.push(...part.map((p:any)=>({id:String(p.id),title:p.title})));if(part.length<100)break;}return Response.json({projects});}
@@ -71,7 +71,7 @@ export const GET=authenticated(async req=>{try{
  const confirmation=q.get('tab')==='confirm',returns=q.get('tab')==='returns',allOrders=q.get('tab')==='all';if((confirmation||returns)&&!['admin','redemption'].includes(e.role))return Response.json({error:'Access denied'},{status:403});
  let rows=all;if(allOrders)rows=all;else if(q.get('tab')==='operator')rows=all.filter(awaitingOperator);else if(returns)rows=all.filter((r:any)=>inRedemptionTab(r,'returns',dayOf()));else if(confirmation)rows=all.filter((r:any)=>inRedemptionTab(r,'confirm',dayOf()));else if(q.get('archive')||q.get('tab')==='archive'){const a=await d.prepare('SELECT data FROM redemption_archives WHERE day=?').bind(q.get('archive')||'').first<{data:string}>();const zones=new Map(all.map((r:any)=>[r.order_id,r.timeZone]));rows=JSON.parse(a?.data||'[]').map((r:any)=>({...r,timeZone:zones.get(r.order_id)||r.timeZone}));}
  else if(!q.get('id'))rows=all.filter((r:any)=>inEmployeeWorkTable(r,e,dayOf()));
- const {headsAll,until}=redemptionHeadScope();
+ const {headsAll,until,available,enabled}=await storedRedemptionHeadScope(d);
  const authorLabel=await redemptionAuthorLabel(d);
  rows=rows.filter((r:any)=>canSeeRedemption(e,r,headsAll)&&(!q.get('id')||r.order_id===q.get('id'))).map(({phone,...r}:any)=>({...r,author:authorLabel(r)}));
  if(q.get('id')&&rows.length){
@@ -110,9 +110,15 @@ export const GET=authenticated(async req=>{try{
  const workRows=all.filter((r:any)=>canSeeRedemption(e,r,headsAll)&&inEmployeeWorkTable(r,e,dayOf()));
  const dayCounts=await redemptionDayCounts(d,all,e,headsAll);
  const serverNow=new Date();
- return Response.json({stats,dayCounts,workCount:workRows.length,returnCount:['admin','redemption'].includes(e.role)?all.filter((r:any)=>inRedemptionTab(r,'returns',dayOf())).length:0,confirmationCount:['admin','redemption'].includes(e.role)?all.filter((r:any)=>inRedemptionTab(r,'confirm',dayOf())).length:0,rows,archives,history,matches,config:{...cfg,headsAll},headScopeMs:e.role==='department_head'?Math.max(0,until-Date.now()):undefined,day:dayOf(),closed:redemptionEditHours(serverNow).closed,serverTime:serverNow.getTime(),jobs,calls,courier});
+ return Response.json({stats,dayCounts,workCount:workRows.length,returnCount:['admin','redemption'].includes(e.role)?all.filter((r:any)=>inRedemptionTab(r,'returns',dayOf())).length:0,confirmationCount:['admin','redemption'].includes(e.role)?all.filter((r:any)=>inRedemptionTab(r,'confirm',dayOf())).length:0,rows,archives,history,matches,config:{...cfg,headsAll},headSwitch:available&&canManageHeadVisibility(e)?{enabled}:undefined,headScopeMs:e.role==='department_head'?Math.max(0,until-Date.now()):undefined,day:dayOf(),closed:redemptionEditHours(serverNow).closed,serverTime:serverNow.getTime(),jobs,calls,courier});
  }catch(e){return Response.json({error:e instanceof Error?e.message:'Ошибка загрузки'},{status:400});}});
-export const POST=authenticated(async req=>{try{const e=await actor(),d=db(),p=await req.json() as any;requireRedemptionEditHours();await syncRedemption(d);
+export const POST=authenticated(async req=>{try{const e=await actor(),d=db(),p=await req.json() as any;
+ if(p.operation==='heads'){
+  if(!canManageHeadVisibility(e))return Response.json({error:'Недостаточно прав'},{status:403});
+  await setRedemptionHeadVisibility(d,e,p.day,p.value);
+  return Response.json({ok:true});
+ }
+ requireRedemptionEditHours();await syncRedemption(d);
  if(p.operation==='settings'){
   if(e.role!=='admin')throw Error('Настройки доступны администратору');
   const previous=await redemptionConfig(d);const statuses=Array.isArray(p.statuses)?p.statuses:[];
@@ -121,8 +127,6 @@ export const POST=authenticated(async req=>{try{const e=await actor(),d=db(),p=a
   if(p.automatic&&!p.projectId)throw Error('Выберите проект СК');
   const cfg={...previous,statuses:[...new Set(statuses)],projectId:p.projectId||'',automatic:!!p.automatic};
   await d.prepare("INSERT INTO settings(id,data) VALUES('redemption-config',?) ON CONFLICT(id) DO UPDATE SET data=excluded.data").bind(JSON.stringify(cfg)).run();await syncRedemption(d);
- }else if(p.operation==='heads'){
-  return Response.json({error:'Видимость заказов для руководителей меняется по московскому времени'},{status:400});
  }else if(p.operation==='courier'){await confirmReplacementCourier(d,e,p.callId);}else {await editRedemption(d,{...e,name:journalAuthor(e.name,e.id).actor},p);}
  return Response.json({ok:true});
  }catch(e){return Response.json({error:e instanceof Error?e.message:'Ошибка сохранения'},{status:400});}});

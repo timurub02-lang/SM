@@ -13,6 +13,27 @@ export function redemptionHeadScope(now=new Date()){
  const headsAll=now.getTime()<cutoff;
  return {headsAll,until:headsAll?cutoff:Date.parse(dayPlus(day,1)+'T00:00:00+03:00')};
 }
+// The afternoon exception applies only to the Moscow day on which it was set.
+export function canManageHeadVisibility(employee:Pick<Employee,'role'|'id'>){
+ return employee.role==='admin'||employee.role==='redemption'&&employee.id==='E-821b6e35-c08';
+}
+function headSwitchAvailable(now:Date){
+ return now.getTime()>=Date.parse(dayOf(now)+'T11:00:00+03:00');
+}
+export async function storedRedemptionHeadScope(d:Db,now=new Date()){
+ const schedule=redemptionHeadScope(now);
+ const available=headSwitchAvailable(now);
+ const saved=available?await d.prepare("SELECT json_extract(data,'$.day') day FROM settings WHERE id='redemption-head-visibility'").first():null;
+ const enabled=saved?.day===dayOf(now);
+ return {...schedule,headsAll:schedule.headsAll||enabled,available,enabled};
+}
+export async function setRedemptionHeadVisibility(d:Db,employee:Employee,day:string,enabled:boolean,now=new Date()){
+ if(!canManageHeadVisibility(employee))throw Error('Недостаточно прав');
+ requireRedemptionEditHours(now);
+ if(!headSwitchAvailable(now)||day!==dayOf(now)||typeof enabled!=='boolean')throw Error('Обновите таблицу. Переключатель доступен с 11:00 МСК на текущий день.');
+ await d.prepare("INSERT INTO settings(id,data) VALUES('redemption-head-visibility',?) ON CONFLICT(id) DO UPDATE SET data=excluded.data")
+  .bind(JSON.stringify({day:enabled?day:null,changedBy:employee.id,changedAt:now.toISOString()})).run();
+}
 export function refusalRetryDate(day:string){let date=day;for(let count=0;count<2;){date=dayPlus(date,1);const weekday=new Date(date+'T12:00:00Z').getUTCDay();if(weekday!==0&&weekday!==6)count++;}return date;}
 export function redemptionDayAuthor(row:{author?:string;lastDay?:string},day:string){return row.lastDay===day?row.author||'':'';}
 export function redemptionRowAuthor(row:{author?:string;lastDay?:string},tab:string,day:string){return tab==='work'?redemptionDayAuthor(row,day):row.author||'';}
@@ -137,7 +158,7 @@ export async function editRedemption(d:Db,e:Employee,p:any,now=new Date()){
  requireRedemptionEditHours(now);
  if(p.incomingId!==undefined)await prepareIncomingRedemption(d,e,p.id,p.incomingId,now);
 
- const cfg=await redemptionConfig(d),row=(await redemptionRows(d,!!p.incomingId)).find((r:any)=>r.order_id===p.id);if(!row||!canSeeRedemption(e,row,redemptionHeadScope(now).headsAll))throw Error('Заказ недоступен');
+ const cfg=await redemptionConfig(d),row=(await redemptionRows(d,!!p.incomingId)).find((r:any)=>r.order_id===p.id);if(!row||!canSeeRedemption(e,row,(await storedRedemptionHeadScope(d,now)).headsAll))throw Error('Заказ недоступен');
  if(p.version!==row.version)throw Error('Заказ изменён другим сотрудником. Обновите результат');
  if(p.source==='order'){const stored=await d.prepare('SELECT data FROM orders WHERE id=?').bind(p.id).first();const order=JSON.parse(stored?.data||'{}');const manager=await d.prepare('SELECT data FROM employees WHERE id=?').bind(order.manager||'').first();if(!(e.role==='redemption'&&p.incomingId)&&!canEditOrderRedemption(e,order,manager?{...JSON.parse(manager.data),id:order.manager}:undefined)||!p.incomingId&&!cfg.statuses.includes(order.cdekStatus?.code))throw Error('Результат выкупа недоступен для этого заказа');}
  let incoming:any=null;

@@ -1,6 +1,6 @@
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
-import {actions,canSeeRedemption,dayOf,redemptionHeadScope,redemptionNdCount,results} from './redemption.ts';
+import {actions,canSeeRedemption,dayOf,storedRedemptionHeadScope,redemptionNdCount,results} from './redemption.ts';
 
 import {redemptionAuthorLabel} from './redemption-author.ts';
 import {isArchiveOrderNumber} from './order-search.ts';
@@ -20,7 +20,7 @@ export async function archiveOrderDays(db:ActivityDb,employee:Employee,number:st
   ORDER BY a.day DESC, json_extract(item.value,'$.order_id')
  `).bind(number,suffix).all();
  const authorLabel=await redemptionAuthorLabel(db);
- const {headsAll}=redemptionHeadScope();
+ const {headsAll}=await storedRedemptionHeadScope(db);
  return matches.flatMap(({day,snapshot}:{day:string;snapshot:string})=>{
   const row=JSON.parse(snapshot);
   if(!canSeeRedemption(employee,row,headsAll))return [];

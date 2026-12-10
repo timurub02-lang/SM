@@ -441,7 +441,7 @@ try{
  assert.equal(scopedSearch.status,200,scopedSearch.text);
  assert.equal(scopedSearch.data.rows.some(r=>r.order_id===detailOrder.id),scopedSearch.data.config.headsAll);
  assert(Number.isFinite(scopedSearch.data.headScopeMs));
- assert.equal((await call('/api/redemption',{cookie:redemptionOrdinary.cookie,body:{operation:'heads',value:false}})).status,400);
+ assert.equal((await call('/api/redemption',{cookie:redemptionOrdinary.cookie,body:{operation:'heads',value:false}})).status,403);
  db.prepare('UPDATE redemption_entries SET data=? WHERE order_id=?').run(JSON.stringify({action:'date',result:'delivered',lastDay:oldDate.slice(0,10)}),detailOrder.id);
  for(const cookie of [cookies.admin,detailOperator.cookie,searchHead.cookie])assert((await call('/api/redemption?tab=all',{cookie})).data.rows.some(r=>r.order_id===detailOrder.id),'Completed older orders remain searchable');
  db.prepare('UPDATE redemption_entries SET data=? WHERE order_id=?').run(JSON.stringify({action:'date',result:'date',resultDate:futureDate,dateConfirmation:'confirmed',dateConfirmedAt:oldDate,author:'Earlier result'}),detailOrder.id);
