@@ -18,9 +18,9 @@ try{
  const workSend={action:'work',result:'operator',comment:'Уточнить получение у клиента'};
  for(const actor of [op,buyer,{...buyer,role:'admin'}])await assert.rejects(edit(actor,workSend));
  await d.prepare('INSERT INTO settings VALUES(?,?)').bind('redemption-config',JSON.stringify({headsAll:false})).run();
- await assert.rejects(edit({...head,department:'2'},workSend,new Date('2026-10-16T13:01:00+03:00')),/недоступен/);
+ await assert.rejects(edit({...head,department:'2'},workSend,new Date('2026-10-16T11:01:00+03:00')),/недоступен/);
 
- await edit({...head,department:'2'},workSend);assert(awaitingOperator(await row()));assert.equal((await row()).manager,op.id);
+ await edit({...head,department:'2'},workSend,new Date('2026-10-16T11:00:59.999+03:00'));assert(awaitingOperator(await row()));assert.equal((await row()).manager,op.id);
  const heldRow=await row();
  for(const sourceTab of ['work','confirm','returns']){
   const held={...heldRow,operatorReturn:{...heldRow.operatorReturn,sourceTab}};
