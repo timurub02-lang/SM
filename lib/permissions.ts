@@ -147,6 +147,7 @@ export function mayCallEndpoint(e:Employee,url:URL,method:string,p:any){
  if(e.role==='purchasing')return path==='/api/crm'&&method==='GET'||path==='/api/cash'&&['GET','POST'].includes(method)||path==='/api/warehouse'&&(method==='GET'&&!url.searchParams.has('points')||method==='POST'&&p?.action==='saveCost');
  if(path==='/api/redemption')return ['GET','POST'].includes(method)&&['admin','operator','department_head','redemption'].includes(e.role);if(e.role==='admin')return true;
  if(path==='/api/partner-cash')return ['GET','POST'].includes(method)&&e.login==='A_Emil';
+ if(path==='/api/redemption/statistics')return method==='GET'&&['department_head','redemption'].includes(e.role);
  if(path==='/api/operator-statistics')return method==='GET'&&(e.role==='department_head'||e.role==='redemption'&&url.searchParams.get('section')==='shipped');
  if(path==='/api/timesheet')return ['GET','POST'].includes(method)&&e.role==='department_head';
  if(path==='/api/premium/rounding')return method==='GET'&&['department_head','operator'].includes(e.role);

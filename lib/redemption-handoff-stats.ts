@@ -1,5 +1,6 @@
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
+import {managesWorkDepartment} from './head-vacation.ts';
 import {dayOf,actions,results} from './redemption.ts';
 type Snapshot={order_id:string;at?:string;data:string;current?:boolean};
 type Action={orderId:string;clientId?:string;at:string;actorId:string;kind:string};
@@ -28,13 +29,13 @@ export function handoffReport(staff:Employee[],snapshots:Snapshot[],orders:{id:s
   const clientCall=(clientCalls.get(s.clientId)||[]).some(a=>valid(a)&&(a.actorId===s.manager||employees.get(a.actorId)?.role==='department_head'));
   return {id:s.id,orderId:s.orderId,manager:s.manager,at:s.at,end:s.end,timeout:s.timeout,worked:op||head,op,head,clientCall,outcome:s.timeout?'По таймеру':s.end?s.outcome||'Завершено':next?'Повторная передача':s.current?'В работе':'Нет данных о завершении',actions:[...new Set(work.map(a=>a.kind))]};
  });
- const rows=new Map<string,{id:string;name:string;login:string;transferred:number;worked:number;byHead:number;timedOut:number;unworked:number;clientCalls:number;open:number}>();
- for(const s of details){let r=rows.get(s.manager);const e=employees.get(s.manager);if(!r){r={id:s.manager,name:e?.alias||e?.name||e?.login||'Неизвестный сотрудник',login:e?.login||'',transferred:0,worked:0,byHead:0,timedOut:0,unworked:0,clientCalls:0,open:0};rows.set(s.manager,r);}r.transferred++;if(s.worked)r.worked++;if(s.head&&!s.op)r.byHead++;if(s.timeout)r.timedOut++;if(s.timeout&&!s.worked)r.unworked++;if(s.timeout&&!s.worked&&s.clientCall)r.clientCalls++;if(s.outcome==='В работе')r.open++;}
+ const rows=new Map<string,{id:string;name:string;login:string;transferred:number;worked:number;byHead:number;timedOut:number;unworked:number;clientCalls:number;open:number;untouched:number}>();
+ for(const s of details){let r=rows.get(s.manager);const e=employees.get(s.manager);if(!r){r={id:s.manager,name:e?.alias||e?.name||e?.login||'Неизвестный сотрудник',login:e?.login||'',transferred:0,worked:0,byHead:0,timedOut:0,unworked:0,clientCalls:0,open:0,untouched:0};rows.set(s.manager,r);}r.transferred++;if(s.worked)r.worked++;if(s.head&&!s.op)r.byHead++;if(s.timeout)r.timedOut++;if(s.timeout&&!s.worked)r.unworked++;if(s.timeout&&!s.worked&&s.clientCall)r.clientCalls++;if(s.outcome==='В работе'){if(s.worked)r.open++;else r.untouched++;}}
  return {rows:[...rows.values()].sort((a,b)=>b.unworked-a.unworked||b.transferred-a.transferred||a.name.localeCompare(b.name,'ru')),details};
 }
-export async function readHandoffReport(d:ActivityDb,from:string,to:string){
+export async function readHandoffReport(d:ActivityDb,from:string,to:string,viewer?:Employee){
  const all=async(sql:string)=>(await d.prepare(sql).all()).results;
- const staff=(await all('SELECT data FROM employees')).map((r:any)=>JSON.parse(r.data));
+ const staff:Employee[]=(await all('SELECT data FROM employees')).map((r:any)=>JSON.parse(r.data));
  const orders=(await all("SELECT id,client_id clientId,json_extract(data,'$.manager') manager,json_extract(data,'$.testOnly') testOnly,json_extract(data,'$.legacyLv.trial') trial FROM orders")).map((r:any)=>({...r,legacyLv:{trial:r.trial}}));
  const snapshots=await all("SELECT order_id,at,data FROM redemption_history WHERE json_extract(data,'$.operatorReturn.at') IS NOT NULL ORDER BY id");
  snapshots.push(...(await all("SELECT order_id,data FROM redemption_entries WHERE json_extract(data,'$.operatorReturn.at') IS NOT NULL")).map((r:any)=>({...r,current:true})));
@@ -46,5 +47,10 @@ export async function readHandoffReport(d:ActivityDb,from:string,to:string){
  activity.push(...(await query('SELECT order_id orderId,client_id clientId,started_at at,actor_id actorId FROM phone_calls WHERE started_at>=?')).map((r:any)=>({...r,kind:'Звонок'})));
  activity.push(...(await query('SELECT order_id orderId,closed_at at,closed_by actorId FROM incoming_calls WHERE closed_at>=? AND order_id IS NOT NULL')).map((r:any)=>({...r,kind:'Входящий'})));
  activity.push(...(await query('SELECT order_id orderId,finished_at at,employee_id actorId FROM cmcalls_work WHERE finished_at>=?')).map((r:any)=>({...r,kind:'Обработка звонка'})));
- return handoffReport(staff,snapshots,orders,activity,from,to);
+ const report=handoffReport(staff,snapshots,orders,activity,from,to);
+ if(viewer?.role==='department_head'){
+  const allowed=new Set(staff.filter(e=>e.role==='operator'&&managesWorkDepartment(viewer,e.department,staff)).map(e=>e.id));
+  return {rows:report.rows.filter(r=>allowed.has(r.id)),details:report.details.filter(s=>allowed.has(s.manager))};
+ }
+ return report;
 }
