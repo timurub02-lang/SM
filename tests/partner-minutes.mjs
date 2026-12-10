@@ -37,3 +37,9 @@ assert.equal(communicationCents({communication:0,minutePrice:2,minutes:withoutMa
 assert.equal(minutesFinal(period,withoutMapping,end+1000),true);
 assert.equal(communicationCents({communication:0,minutePrice:2,minutes:{...complete,missing:['A_missing']}}),null);
 assert.equal(communicationCents({communication:0,minutePrice:2,minutes:{...complete,rows:[{employeeId:'galina',login:excluded,billed:5,seconds:200}]}}),1000);
+
+const duplicate='AE_Savina_Zoya_Evgenievna_11.26',canonical='AE_Savina_Zoya_Evgenievna_10.26';
+assert.deepEqual(unmappedPartnerLogins([duplicate,canonical]),[canonical]);
+assert.equal(minutesFinal(period,{...complete,missing:[duplicate]},end+1000),true);
+assert.equal(communicationCents({communication:0,minutePrice:3,minutes:{...complete,missing:[duplicate],rows:[{employeeId:'zoya',login:canonical,billed:42,seconds:1000}]}}),12600);
+assert.equal(communicationCents({communication:0,minutePrice:3,minutes:{...complete,missing:[canonical]}}),null);
