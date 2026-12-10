@@ -1086,3 +1086,13 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
  .order-detail-dialog>[data-slot=dialog-header]{max-height:48dvh;overflow-y:auto;flex-shrink:0}
  .order-detail-dialog .order-header-workflow-host button{font-size:12px;padding:9px 10px}
 }
+
+/* Keep the order drilldown centered above its statistics, with a visible way back. */
+[data-slot=dialog-overlay]:has(+.handoff-order-list-dialog){z-index:60}
+.operator-stats-dialog.handoff-order-list-dialog{z-index:61;top:50%!important;transform:translate(-50%,-50%)!important;width:min(1100px,calc(100vw - 32px))!important;max-width:1100px!important;max-height:calc(100dvh - 48px);display:flex;flex-direction:column;overflow:hidden;padding:24px!important;gap:16px}
+.handoff-order-list-dialog [data-slot=dialog-header]{position:relative;padding-right:48px;flex-shrink:0}
+.handoff-order-list-close{position:absolute;top:0;right:0;width:36px;height:36px;background:var(--secondary);border:1px solid var(--border)}
+.operator-stats-dialog.handoff-order-list-dialog .stats-table-wrap{min-height:0;max-height:none;overflow:auto}
+.operator-stats-dialog.handoff-order-list-dialog .stats-table{min-width:650px}
+.handoff-order-list-actions{display:flex;justify-content:flex-end;flex-shrink:0}
+@media(max-width:600px){.operator-stats-dialog.handoff-order-list-dialog{padding:16px!important;max-height:calc(100dvh - 24px);width:calc(100vw - 24px)!important}}
