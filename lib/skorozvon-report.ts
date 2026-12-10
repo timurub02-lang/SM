@@ -18,13 +18,13 @@ export function reportCalls(calls:SkReportCall[],actor:Employee,staff:Employee[]
  if(!['admin','department_head'].includes(actor.role))throw Error('Недостаточно прав');
  const admin=actor.role==='admin',known=new Map(projects.map(p=>[p.id,p])),reverse=reportEmployeeMapping(calls,staff,mapping);
  const blocked=(id:string,title='')=>buyoutProjectIds.has(id)||restricted.has(id)||isBuyoutTitle(title)||isBuyoutTitle(known.get(id)?.title||'');
- if(project!=='all'&&(!known.has(project)||!admin&&blocked(project)))throw Error('Проект недоступен');
+ if(project==='none'?!admin:project!=='all'&&(!known.has(project)||!admin&&blocked(project)))throw Error('Проект недоступен');
  const seen=new Set<string>();
  return calls.filter(c=>{
   const id=skId(c.id);if(!id)throw Error('Скорозвон вернул звонок без ID');if(seen.has(id))return false;seen.add(id);
   const pid=skId(c.call_project_id),uid=skId(c.user_id??c.user?.id),employee=reverse.get(uid);
   if(!admin&&(!pid||!known.has(pid)||blocked(pid,c.call_project_title)||!employee||employee.role!=='operator'||!actor.department||employee.department!==actor.department))return false;
-  if(project!=='all'&&pid!==project)return false;
+  if(project!=='all'&&pid!==(project==='none'?'':project))return false;
   const started=time(c.started_at),connected=time(c.connected_at),ended=time(c.ended_at);
   if(!Number.isFinite(started))throw Error('Скорозвон вернул неверное время звонка');
   const answered=c.talkSeconds!==undefined?Number.isFinite(c.talkSeconds)&&c.talkSeconds>0:Number.isFinite(connected)&&Number.isFinite(ended)&&connected>=started&&ended>=connected;

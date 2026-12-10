@@ -23,7 +23,7 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
  const visible=reportCalls(calls,actor,staff,resolved,projects,restricted,project,start,coverageEnd),names=new Map<string,string>();
  for(const c of visible){const name=(c as typeof calls[number]).resultName;if(name)names.set(`${skId(c.scenario_id)}:${skId(c.result_id)}`,name);}
  const funnel=await readSkReportFunnel(d,visible,actor,staff,resolved,projects,restricted,project,start,coverageEnd);
- return {funnel,...aggregateReport(visible,names,staff,resolved),projects:projects.filter(p=>actor.role==='admin'||!restricted.has(p.id)&&!isBuyoutTitle(p.title)),updatedAt:new Date().toISOString(),through:new Date(through).toISOString()};
+ return {funnel,...aggregateReport(visible,names,staff,resolved),projects:actor.role==='admin'?[...projects,{id:'none',title:'Без проекта'}]:projects.filter(p=>!restricted.has(p.id)&&!isBuyoutTitle(p.title)),updatedAt:new Date().toISOString(),through:new Date(through).toISOString()};
  };
  const cacheKey=createHash('sha256').update(JSON.stringify(['report-calls-v1',config,from,to])).digest('hex');
  if(savedOnly)return projectSnapshot(await savedReportCalls(d,cacheKey));
@@ -72,5 +72,5 @@ export async function readSkReportProjects(d:ActivityDb,actor:Employee,request:t
  if(!row)throw Error('Сначала настройте подключение Скорозвона');
  const limited:typeof fetch=(url,init)=>skProviderRequest(d,request,String(url),init||{},Date.now,ms=>new Promise(resolve=>setTimeout(resolve,ms)));
  const {projects,restricted}=await reportProjectCatalog(d,JSON.parse(row.data),limited);
- return projects.filter(p=>actor.role==='admin'||!restricted.has(p.id)&&!isBuyoutTitle(p.title));
+ return actor.role==='admin'?[...projects,{id:'none',title:'Без проекта'}]:projects.filter(p=>!restricted.has(p.id)&&!isBuyoutTitle(p.title));
 }

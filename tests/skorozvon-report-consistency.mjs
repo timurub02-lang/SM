@@ -21,4 +21,10 @@ assert.equal(r.total,1);assert.equal(r.funnel.total.sent,1,'afternoon orders mus
 await d.prepare('UPDATE sk_report_snapshots SET data=? WHERE cache_key=?').bind(JSON.stringify({calls,through:Date.parse('2026-12-10T20:59:59.999Z')}),key).run();
 r=await readSkEmployeeReport(d,admin,'2026-12-10','2026-12-10','all',request,undefined,undefined,true);
 assert.equal(r.total,2);assert.equal(r.funnel.total.sent,2);assert.equal(r.funnel.total.confirmed,4);assert.equal(r.funnel.total.averageTalkSeconds,90);
+await d.prepare("UPDATE sk_order_transfers SET data=json_set(data,'$.projectId',NULL) WHERE id='1'").run();
+const missing=[{...calls[0],call_project_id:''}];
+await d.prepare('UPDATE sk_report_snapshots SET data=? WHERE cache_key=?').bind(JSON.stringify({calls:missing,through:Date.parse('2026-12-10T20:59:59.999Z')}),key).run();
+r=await readSkEmployeeReport(d,admin,'2026-12-10','2026-12-10','none',request,undefined,undefined,true);
+assert.equal(r.total,1);assert.equal(r.funnel.total.sent,1);assert.equal(r.funnel.total.confirmed,1);assert.ok(r.projects.some(p=>p.id==='none'));
+await assert.rejects(readSkEmployeeReport(d,{id:'head',role:'department_head',department:'D'},'2026-12-10','2026-12-10','none',request,undefined,undefined,true),/недоступен/);
 d.close();console.log('Saved report: consistent call/order cutoff, no inflated stale conversion, independent event dates and complete-day totals passed');
