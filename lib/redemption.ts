@@ -9,7 +9,7 @@ export const results={date:'Дата',none:'НД',to_return:'На возврат
 export const dayOf=(now=new Date())=>new Date(now.getTime()+10800000).toISOString().slice(0,10);
 export const dayPlus=(day:string,n:number)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 export function redemptionHeadScope(now=new Date()){
- const day=dayOf(now),cutoff=Date.parse(day+'T13:01:00+03:00');
+ const day=dayOf(now),cutoff=Date.parse(day+'T11:01:00+03:00');
  const headsAll=now.getTime()<cutoff;
  return {headsAll,until:headsAll?cutoff:Date.parse(dayPlus(day,1)+'T00:00:00+03:00')};
 }
