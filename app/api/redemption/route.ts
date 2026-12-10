@@ -77,6 +77,14 @@ export const GET=authenticated(async req=>{try{
  if(q.get('id')&&rows.length){
   const order=await d.prepare('SELECT data FROM orders WHERE id=?').bind(q.get('id')).first<{data:string}>();
   const created=await d.prepare("SELECT data FROM events WHERE order_id=? AND (id GLOB 'CC-ORDER-*' OR json_extract(data,'$.text') LIKE 'Создан заказ%') ORDER BY at,id LIMIT 1").bind(q.get('id')).first<{data:string}>();
+  const creation=created?JSON.parse(created.data):undefined;
+  let creatorAlias:string|undefined;
+  if(creation){
+   const legacyName=String(creation.actor||'').split(' · от имени ').at(-1);
+   const matches=await d.prepare("SELECT json_extract(data,'$.alias') alias FROM employees WHERE id=? OR (? IS NULL AND json_extract(data,'$.name')=?) LIMIT 2")
+    .bind(creation.actorId||null,creation.actorId||null,legacyName).all<{alias:string|null}>();
+   if(matches.results.length===1)creatorAlias=matches.results[0].alias?.trim();
+  }
   const o=JSON.parse(order?.data||'{}');
   const savedShipment=await d.prepare('SELECT data FROM settings WHERE id=?').bind('cdek-shipment-'+q.get('id')).first<{data:string}>();
   let shipment=JSON.parse(savedShipment?.data||'{}');
@@ -88,7 +96,7 @@ export const GET=authenticated(async req=>{try{
     if(response.ok){const data=await response.json() as any;if(data.entity?.uuid===shipment.uuid&&data.entity?.number===(o.legacyLv?.cdekOrderNumber||o.id)){shipment={...shipment,...shipmentResult(data)};deliveryAddress=shipment.deliveryAddress||'';}}
    }
   }catch{/* The card remains available when CDEK cannot provide the address. */}
-  rows[0]={...rows[0],items:o.items||[],deliveryAddress,deliveryPoint:shipment.deliveryPoint||shipment.form?.deliveryPoint||o.cdekTariff?.deliveryPoint?.code||'',delivery:o.delivery,...(e.role==='redemption'?{clientPhone:all.find((r:any)=>r.order_id===q.get('id'))?.phone||''}:{}),orderCreatedAt:o.createdAt,orderCreatedBy:created?JSON.parse(created.data).actor:o.testOnly?'Тестовые данные':'Не указан'};
+  rows[0]={...rows[0],items:o.items||[],deliveryAddress,deliveryPoint:shipment.deliveryPoint||shipment.form?.deliveryPoint||o.cdekTariff?.deliveryPoint?.code||'',delivery:o.delivery,...(e.role==='redemption'?{clientPhone:all.find((r:any)=>r.order_id===q.get('id'))?.phone||''}:{}),orderCreatedAt:o.createdAt,orderCreatedBy:creation?(creatorAlias||'Псевдоним не указан'):o.testOnly?'Тестовые данные':'Не указан'};
  }
  const history=q.get('id')&&rows.length?(await d.prepare('SELECT at,data FROM redemption_history WHERE order_id=? ORDER BY id DESC').bind(q.get('id')).all()).results.map((r:any)=>({at:r.at,...JSON.parse(r.data)})):[];
  const matches=q.get('id')&&rows.length?(await d.prepare('SELECT day,at,data FROM redemption_archives ORDER BY day DESC').all()).results.flatMap((a:any)=>JSON.parse(a.data).filter((r:any)=>r.order_id===q.get('id')&&canSeeRedemption(e,r,headsAll)).map(({phone,...r}:any)=>({day:a.day,...r}))):[];

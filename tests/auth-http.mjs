@@ -423,7 +423,10 @@ try{
  const detailUrl='/api/redemption?id='+detailOrder.id;
  const creationEvent={id:'CC-ORDER-test-detail',clientId:detailOrder.clientId,orderId:detailOrder.id,at:detailOrder.createdAt,actor:'Первоначальный оператор',text:'Создана карточка из CRMCalls · СМ СРМ'};
  db.prepare('INSERT INTO events(id,client_id,order_id,at,data) VALUES(?,?,?,?,?)').run(creationEvent.id,creationEvent.clientId,creationEvent.orderId,creationEvent.at,JSON.stringify(creationEvent));
- assert.equal((await call(detailUrl,{cookie:redemptionOrdinary.cookie})).data.rows[0].orderCreatedBy,creationEvent.actor);
+ assert.equal((await call(detailUrl,{cookie:redemptionOrdinary.cookie})).data.rows[0].orderCreatedBy,'Псевдоним не указан');
+ db.prepare("UPDATE employees SET data=json_set(data,'$.alias','Автор теста') WHERE id=?").run(detailOperator.e.id);
+ db.prepare("UPDATE events SET data=json_set(data,'$.actorId',?) WHERE id=?").run(detailOperator.e.id,creationEvent.id);
+ assert.equal((await call(detailUrl,{cookie:redemptionOrdinary.cookie})).data.rows[0].orderCreatedBy,'Автор теста');
  const futureDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10),oldDate=new Date(Date.now()-86400000).toISOString();
  db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify({...detailOrder,testOnly:true,cdekStorageUntil:futureDate}),detailOrder.id);
  db.prepare('UPDATE redemption_entries SET data=? WHERE order_id=?').run(JSON.stringify({action:'date',result:'date',resultDate:futureDate,dateConfirmation:'confirmed',dateConfirmedAt:oldDate,author:'Earlier result'}),detailOrder.id);

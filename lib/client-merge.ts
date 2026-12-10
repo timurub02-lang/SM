@@ -3,7 +3,7 @@ import type {ActivityDb as Db} from './activity-store.ts';
 import {normalizePhone,type Client,type Order} from './crm.ts';
 
 const historical=new Set(['base_import_members','base_import_snapshots','client_merge_audit']);
-const supported=new Set(['orders','events','client_phone_index','base_dispatch_items','phone_calls','incoming_calls','replacement_assignments','client_reminders','client_work','base_movements','oktell_delivery_items','oktell_delivery_calls','oktell_followup','cdek_history_recovery','crmcalls_items','cmcalls_members']);
+const supported=new Set(['orders','events','client_phone_index','base_dispatch_items','phone_calls','incoming_calls','replacement_assignments','client_reminders','client_work','base_movements','oktell_delivery_items','oktell_delivery_calls','oktell_followup','cdek_history_recovery','crmcalls_items','cmcalls_members','cmcalls_attempts','cmcalls_work']);
 const quote=(s:string)=>'"'+s.replaceAll('"','""')+'"';
 const json=JSON.stringify;
 export async function mergePreview(d:Db,ids:string[]){
@@ -49,6 +49,8 @@ export async function mergeClients(d:Db,input:{ids:string[];ownerClientId:string
  for(const o of p.orders)check('EXISTS(SELECT 1 FROM orders WHERE id=? AND version=?)',[o.id,o.version]);
  // Prevent moving a client while an external dialler upload or call is in progress.
  for(const t of refs){
+  if(t.name==='cmcalls_attempts')check("NOT EXISTS(SELECT 1 FROM cmcalls_attempts WHERE client_id IN (SELECT value FROM json_each(?)) AND closed_at IS NULL)",[all]);
+  if(t.name==='cmcalls_work')check("NOT EXISTS(SELECT 1 FROM cmcalls_work WHERE client_id IN (SELECT value FROM json_each(?)) AND finished_at IS NULL)",[all]);
   if(t.name==='phone_calls')check("NOT EXISTS(SELECT 1 FROM phone_calls WHERE client_id IN (SELECT value FROM json_each(?)) AND ended_at IS NULL)",[all]);
   if(t.name==='crmcalls_items')check("NOT EXISTS(SELECT 1 FROM crmcalls_items WHERE client_id IN (SELECT value FROM json_each(?)) AND state IN ('sending','submitted','unknown'))",[all]);
   if(t.name==='base_dispatch_items')check("NOT EXISTS(SELECT 1 FROM base_dispatch_items WHERE client_id IN (SELECT value FROM json_each(?)) AND state IN ('pending','sending','unknown'))",[all]);
