@@ -1072,13 +1072,14 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 .top-right .secondary.returns-awaiting-receipt:hover { background: #941b26; }
 
 /* Share the status row with workflow actions, keeping the workspace below free. */
-.order-detail-dialog .order-header-status-row{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;margin-top:10px;min-width:0}
+.order-detail-dialog .order-header-status-row{grid-column:1/-1;display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px 14px;margin-top:10px;min-width:0}
 .order-detail-dialog .order-header-status-row>.order-current-status{margin:0;flex-shrink:0}
+.order-detail-dialog .order-header-source{font-size:12px;font-weight:400;line-height:1.4;color:var(--muted-foreground,#718096);margin-left:12px;display:inline-block;vertical-align:middle}
 .order-detail-dialog .order-header-workflow-host{flex:1 1 540px;min-width:0}
 .order-detail-dialog .order-header-workflow-host>.order-top-actions{padding:0;border:0;background:transparent;gap:8px}
 .order-detail-dialog .order-header-client-link{font:inherit;color:var(--primary,#2675e8);display:inline-flex;align-items:center;gap:8px;padding:0;text-align:left;white-space:normal;max-width:100%}
 .order-header-client-link>svg{flex-shrink:0}
-.order-detail-dialog .order-header-workflow-host button{white-space:normal;max-width:100%}
+.order-detail-dialog .order-header-workflow-host button{white-space:normal;max-width:100%;border-radius:11px;padding:11px 15px;min-height:44px;line-height:20px;font-size:14px;box-sizing:border-box}
 .order-detail-dialog .order-header-workflow-host .order-quick-bar>small{flex-basis:100%}
 @media(max-width:1100px){.order-detail-dialog .order-header-status-row{grid-row:4}}
 @media(max-width:600px){
