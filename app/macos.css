@@ -1067,3 +1067,6 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
   .leader-premium-table :is(th, td):last-child { width: 7.5rem; }
 }
 .redemption-controls .redemption-toolbar:has(.redemption-head-switch)>input{flex:1 1 12rem;min-width:min(100%,12rem)}
+
+.top-right .secondary.returns-awaiting-receipt { background: #b4232f; border-color: #b4232f; color: #fff; }
+.top-right .secondary.returns-awaiting-receipt:hover { background: #941b26; }

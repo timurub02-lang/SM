@@ -10,9 +10,17 @@ const built=await build({entryPoints:['components/return-reconciliation.tsx'],bu
 const module={exports:{}};new Function('require','module','exports',built.outputFiles[0].text)(createRequire(import.meta.url),module,module.exports);
 function render(rows,error='',role='logistic',orderSort='none',open=false,tab='receive'){
  globalThis.__returnAlert={index:0,values:[open,[],'',false,error,{revision:'',rows},orderSort,tab]};
- return renderToStaticMarkup(createElement(module.exports.ReturnReconciliation,{employee:{id:'viewer',role},busy:false,mutate:async()=>true,openOrder:()=>{}}));
+ return renderToStaticMarkup(createElement(module.exports.ReturnReconciliation,{employee:{id:'viewer',role},busy:false,mutate:async()=>true,openOrder:()=>{},onReceiveCount:()=>{}}));
 }
 try{
+ const header=(role,receiveCount)=>renderToStaticMarkup(createElement(module.exports.ReturnReconciliationButton,{employee:{role},receiveCount}));
+ for(const role of ['logistic','chief_logistic','admin']){
+  assert.match(header(role,0),/Сверка возвратов/);
+  assert.doesNotMatch(header(role,0),/returns-awaiting-receipt/);
+  assert.match(header(role,2),/returns-awaiting-receipt/);
+  assert.match(header(role,2),/Сверка возвратов · 2/);
+ }
+ assert.equal(header('operator',2),'');
  assert.equal(render([]),'');
  const offline=render([],'Не удалось обновить список возвратов');
  assert.match(offline,/notice amber/);assert.match(offline,/Повторить/);
