@@ -3,6 +3,7 @@ import {useEffect,useState,useCallback} from 'react';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import type {ReturnReconciliationBatch} from '@/lib/return-reconciliation-batch';
 import type {Employee} from '@/lib/crm';
+import {PackageCheck} from 'lucide-react';
 const orderNumbers=new Intl.Collator('ru',{numeric:true});
 function compareOrderNumbers(a:string,b:string){
  const aNumber=a.match(/(?:^|-)(\d+)$/)?.[1],bNumber=b.match(/(?:^|-)(\d+)$/)?.[1];
@@ -11,11 +12,20 @@ function compareOrderNumbers(a:string,b:string){
  return orderNumbers.compare(a,b);
 }
 
-export function ReturnReconciliation({employee,busy,mutate,openOrder}:{employee:Employee;busy:boolean;mutate:(p:any)=>Promise<boolean>;openOrder:(id:string)=>void}){
+function canReconcileReturns(employee:Employee){
+ return ['admin','logistic','chief_logistic'].includes(employee.role);
+}
+
+export function ReturnReconciliationButton({employee,receiveCount}:{employee:Employee;receiveCount:number}){
+ if(!canReconcileReturns(employee))return null;
+ return <button type="button" className={receiveCount>0?"secondary returns-awaiting-receipt":"secondary"} onClick={()=>window.dispatchEvent(new Event('crm-open-return-reconciliation'))}><PackageCheck size={16} aria-hidden="true"/> Сверка возвратов{receiveCount>0&&` · ${receiveCount}`}</button>;
+}
+
+export function ReturnReconciliation({employee,busy,mutate,openOrder,onReceiveCount}:{onReceiveCount:(count:number)=>void;employee:Employee;busy:boolean;mutate:(p:any)=>Promise<boolean>;openOrder:(id:string)=>void}){
  const [open,setOpen]=useState(false),[selected,setSelected]=useState<string[]>([]),[note,setNote]=useState(''),[saving,setSaving]=useState(false),[error,setError]=useState(''),[batch,setBatch]=useState<ReturnReconciliationBatch>({revision:'',rows:[]});
  const [orderSort,setOrderSort]=useState<'ascending'|'descending'|'none'>('none');
  const [tab,setTab]=useState<'receive'|'review'>('receive');
- const allowed=['admin','logistic','chief_logistic'].includes(employee.role);
+ const allowed=canReconcileReturns(employee);
  const load=useCallback(async()=>{if(!allowed)return;try{const r=await fetch('/api/warehouse?returnReconciliation=1&actorId='+encodeURIComponent(employee.id),{cache:'no-store'});if(!r.ok)throw Error('Не удалось загрузить список сверки');setBatch(await r.json());setError('');}catch{setError('Не удалось обновить список возвратов. Проверьте соединение и повторите.');}},[allowed,employee.id]);
  useEffect(()=>{if(!allowed)return;void load();const t=setInterval(()=>void load(),30000),show=()=>{setOpen(true);void load();};window.addEventListener('crm-open-return-reconciliation',show);return()=>{clearInterval(t);window.removeEventListener('crm-open-return-reconciliation',show);};},[allowed,load]);
  const pending=batch.rows.filter(r=>r.check?.state!=='confirmed').sort((a,b)=>{
@@ -24,6 +34,8 @@ export function ReturnReconciliation({employee,busy,mutate,openOrder}:{employee:
   return a.deliveredAt.localeCompare(b.deliveredAt)||orderNumbers.compare(a.id,b.id);
  });
  const reviewCount=pending.filter(row=>row.check?.state==='discrepancy').length;
+ const receiveCount=pending.length-reviewCount;
+ useEffect(()=>{onReceiveCount(receiveCount);},[receiveCount,onReceiveCount]);
  const visible=pending.filter(row=>(row.check?.state==='discrepancy')===(tab==='review'));
  function switchTab(next:'receive'|'review'){setTab(next);setSelected([]);setNote('');}
  const chosen=visible.filter(o=>selected.includes(o.id));
@@ -46,7 +58,7 @@ export function ReturnReconciliation({employee,busy,mutate,openOrder}:{employee:
  if(!allowed||!pending.length&&!error&&!open)return null;
  return <>{employee.role!=='admin'&&pending.length>0?<section className="return-reconciliation-alert" aria-label="Сверка возвратов"><strong>Сверьте возвраты · {pending.length}</strong><span>СДЭК отметил вручение. Проверьте физически полученные посылки.</span><button className="primary" onClick={()=>{setOpen(true);void load();}}>Открыть список</button>{error&&<span role="alert">{error}</span>}</section>:error&&<section className="notice amber" role="alert"><span>{error}</span><button className="secondary" onClick={()=>void load()}>Повторить</button></section>}<Dialog open={open} onOpenChange={setOpen}><DialogContent className="return-reconciliation-dialog"><DialogHeader><DialogTitle>{pending.length?`Сверьте возвраты · ${pending.length}`:"Сверка возвратов"}</DialogTitle><DialogDescription>Подтвердите посылки, которые получили. После подтверждения товары поступят на склад. Ранее учтённые товары повторно не приходуются.</DialogDescription></DialogHeader>
  <div className="return-reconciliation-tabs" role="group" aria-label="Списки возвратов">
-  <button type="button" aria-pressed={tab==='receive'} onClick={()=>switchTab('receive')}>К приёмке · {pending.length-reviewCount}</button>
+  <button type="button" aria-pressed={tab==='receive'} onClick={()=>switchTab('receive')}>К приёмке · {receiveCount}</button>
   <button type="button" aria-pressed={tab==='review'} onClick={()=>switchTab('review')}>До выяснения · {reviewCount}</button>
  </div>
  <button className="secondary" onClick={()=>void excel()}>Скачать в Excel</button><div className="return-reconciliation-table"><table><thead><tr><th><input type="checkbox" aria-label="Выбрать все возвраты" checked={!!visible.length&&chosen.length===visible.length} onChange={e=>setSelected(e.target.checked?visible.map(o=>o.id):[])}/></th><th aria-sort={orderSort}><button type="button" className="order-sort-heading" onClick={()=>setOrderSort(current=>current==='descending'?'ascending':'descending')}>Заказ <span aria-hidden="true">{orderSort==='descending'?'↓':orderSort==='ascending'?'↑':'↕'}</span></button></th><th>Возвратная накладная</th><th>Вручён СДЭК (МСК)</th><th>Учёт в CRM</th><th>Сверка</th></tr></thead><tbody>{visible.map(o=><tr key={o.id}><td><input type="checkbox" aria-label={'Выбрать '+o.id} checked={selected.includes(o.id)} onChange={e=>setSelected(e.target.checked?[...selected,o.id]:selected.filter(id=>id!==o.id))}/></td><td>{o.hasOrder?<button className="text-button" onClick={()=>{setOpen(false);openOrder(o.id);}}>{o.id}</button>:o.id}</td><td>{o.number}</td><td>{new Date(o.deliveredAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</td><td>{o.hasOrder?'Есть заказ':'Без заказа CRM'}<br/>{o.stockHandled?'Товары оприходованы':o.orderVersion!==undefined?'Ожидает приёмки':'Приход не выполнялся'}</td><td>{o.check?.state==='discrepancy'?<>Расхождение: {o.check.note}</>:'Не сверен'}</td></tr>)}{!visible.length&&<tr><td colSpan={6}>{tab==='review'?'Возвратов до выяснения нет':'Нет возвратов к приёмке'}</td></tr>}</tbody></table></div><textarea aria-label="Комментарий к сверке" placeholder="Опишите расхождение или оставьте комментарий" value={note} onChange={e=>setNote(e.target.value)} maxLength={3000}/>{error&&<p role="alert">{error}</p>}<div className="action-buttons"><button className="primary" disabled={busy||saving||!chosen.length} onClick={()=>void reconcile('confirmed')}>Получено на склад ({chosen.length})</button>{tab==='receive'&&<button className="secondary" disabled={busy||saving||!chosen.length} onClick={()=>void reconcile('discrepancy')}>Посылки нет</button>}</div></DialogContent></Dialog></>;
