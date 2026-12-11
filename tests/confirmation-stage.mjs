@@ -25,7 +25,8 @@ assert.equal(confirmationStage({...scheduled,extraCallbackAt:undefined},Date.par
 for(const status of ['confirm','extra']){
  const missed={...scheduled,status,extraCallbackAt:undefined,contact:'missed'};
  assert.equal(confirmationStage(missed,Date.parse(due)-1),status==='extra'?'repeat_missed':'missed');
- assert.equal(confirmationStage(missed,Date.parse(due)),status==='extra'?'repeat':'new');
+ assert.equal(confirmationStage(missed,Date.parse(due)),status==='extra'?'repeat_missed':'missed');
+ assert.equal(confirmationStage({...missed,due:''},Date.parse(due)+3600000),status==='extra'?'repeat_missed':'missed');
 }
 assert.equal(confirmationDeadline(scheduled),'2026-11-19T06:00:00.000Z');
 console.log('Admin repeat confirmation: tomorrow 09:00 Moscow, exact boundary and deadline from scheduled time passed');
