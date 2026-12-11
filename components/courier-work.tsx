@@ -40,7 +40,20 @@ export function CourierRecallAction({order:o,employee,busy,mutate}:{order:Order;
 }
 
 export function CourierReturnAction({order:o,employee,staff,busy,mutate}:{order:Order;employee:Employee;staff:Employee[];busy:boolean;mutate:(p:Record<string,unknown>)=>Promise<boolean>}){
+ const [open,setOpen]=useState(false),[day,setDay]=useState(''),[details,setDetails]=useState('');
  const operator=(employee.role==='admin'||employee.role==='operator'&&o.manager===employee.id||isDepartmentOrder(employee,o,staff))&&courierPhase(o)==='operator'&&o.status==='rework';
  if(!operator||!o.courier||courierDoorRefusal(o)||o.courierRepackRequest&&!o.courierRepackRequest.completedAt)return null;
- return <div className="order-quick-bar"><div className="order-quick-buttons"><button type="button" className="primary" disabled={busy} onClick={()=>void mutate({action:'courierWorkflow',operation:'confirm',id:o.id,version:o.version})}>Вернуть курьеру — клиент готов выкупить</button></div></div>;
+ async function handoff(){
+  if(!day||busy)return;
+  if(await mutate({action:'courierWorkflow',operation:'confirm',id:o.id,version:o.version,deliveryInstruction:{day,details}}))setOpen(false);
+ }
+ return <div className="order-quick-bar"><div className="order-quick-buttons">
+  <button type="button" className="primary" disabled={busy} onClick={()=>setOpen(true)}>Вернуть курьеру — клиент готов выкупить</button>
+ </div><Dialog open={open} onOpenChange={setOpen}><DialogContent><DialogHeader>
+  <DialogTitle>Когда доставить заказ?</DialogTitle><DialogDescription>Курьер увидит договорённость в карточке заказа {o.id}.</DialogDescription>
+ </DialogHeader><div className="stack">
+  <label>Дата доставки<input type="date" required value={day} onChange={e=>setDay(e.target.value)}/></label>
+  <label>Время и указания курьеру<textarea rows={3} maxLength={1000} value={details} onChange={e=>setDetails(e.target.value)} placeholder="Например, с 14:00 до 16:00, позвонить за час"/></label>
+  <button type="button" className="primary" disabled={busy||!day} onClick={()=>void handoff()}>Передать курьеру</button>
+ </div></DialogContent></Dialog></div>;
 }

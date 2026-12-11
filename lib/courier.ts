@@ -13,6 +13,7 @@ export type CourierAssignment={
  phase?:'pending'|'confirmation'|'logistic'|'operator'|'resume'|'delivery'|'recall'|'recall_returned';
  workStartedAt?:string;workHours?:number|null;
  confirmedBy?:'courier'|'logistic'|'operator'|'department_head';confirmedAt?:string;
+ deliveryInstruction?:{day:string;details:string};
  workReason?:string;atDoor?:boolean;
  doorRefusal?:{clock?:'elapsed-v1';at:string;claimDueAt:string;decisionDueAt:string;claimedAt?:string;claimedBy?:string;claimedName?:string;resolvedAt?:string;result?:'deliver'|'return'};
  operatorBudgetMs?:number|null;operatorStartedAt?:string;
@@ -142,6 +143,7 @@ export function courierToOperator(order:Order,reason:string,policy:OrderPolicy,a
  const o={...order,refusalHandoffAt:order.refusalHandoffAt||order.finalHandoffAt,timerCalendar:"weekdays-v1" as const,courier:{...order.courier!},status:'rework' as const,reason,returnReason:reason,updatedAt:at,extra:false};
  const c=o.courier;
  if(c.operatorBudgetMs===undefined){c.operatorBudgetMs=policy.reworkHours===null?null:policy.reworkHours*3600000;o.reworkHours=policy.reworkHours;}
+ delete c.deliveryInstruction;
  c.phase='operator';c.workReason=reason;c.operatorStartedAt=at;
  if(c.postponement&&c.postponement.state!=='rejected')c.postponement={...c.postponement,state:'rejected',decidedAt:at};
  o.reworkDeadline=c.operatorBudgetMs===null?undefined:internalDeadline(at,c.operatorBudgetMs/3600000);
@@ -161,7 +163,7 @@ export function cancelCourierWork(o:Order,at:string){
 export const canEditRecalledCourierOrder=(o:Order,e:Pick<Employee,'id'|'role'|'department'>,staff:Employee[]=[])=>o.delivery==='moscow_courier'&&!o.courier&&['packing','rework'].includes(o.status)&&!!o.courierRecall?.completedAt&&!o.packingWaybillAt&&(e.role==='admin'||isOrderOperator(e,o,staff));
 export const canEditMoscowOrderDetails=(employee:Pick<Employee,'role'>,order:Pick<Order,'delivery'|'status'>)=>['admin','logistic','chief_logistic'].includes(employee.role)&&order.delivery==='moscow_courier'&&!['redeemed','returned','refused'].includes(order.status);
 export const canEditCourierOrder=(o:Order,e:Pick<Employee,'id'|'role'|'department'>,staff:Employee[]=[])=>o.delivery==='moscow_courier'&&o.courier?.phase==='operator'&&o.status==='rework'&&(e.role==='admin'||isOrderOperator(e,o,staff));
-export type CourierCommand={action:'courierAccept'|'courierWorkflow';operation?:'handoverMoney'|'confirm'|'toOperator'|'resume'|'recall'|'returnRecall'|'receiveRecall'|'requestRepack'|'doorRefusal'|'claimDoor'|'resolveDoor';reason?:string;confirmed?:boolean;result?:'deliver'|'return'};
+export type CourierCommand={action:'courierAccept'|'courierWorkflow';operation?:'handoverMoney'|'confirm'|'toOperator'|'resume'|'recall'|'returnRecall'|'receiveRecall'|'requestRepack'|'doorRefusal'|'claimDoor'|'resolveDoor';deliveryInstruction?:CourierAssignment['deliveryInstruction'];reason?:string;confirmed?:boolean;result?:'deliver'|'return'};
 // Shared by the API and tests; ordinary shipping cannot bypass this workflow.
 export function applyCourierCommand(order:Order,p:CourierCommand,e:Pick<Employee,'id'|'role'|'name'|'department'>,policy:OrderPolicy,at:string,staff:Employee[]=[]){
  if(p.operation==='handoverMoney'){
@@ -231,8 +233,14 @@ export function applyCourierCommand(order:Order,p:CourierCommand,e:Pick<Employee
   require(courier&&phase==='confirmation'||operator&&phase==='operator');
   require(!o.courierRepackRequest||!!o.courierRepackRequest.completedAt,'Ожидается пересборка: сначала логист должен принять посылку, затем нужно сохранить исправленный заказ');
   const by=phase==='operator'?'operator':'courier';
+  if(by==='operator'){
+   const instruction=p.deliveryInstruction;
+   if(!instruction?.day)throw Error('Укажите дату доставки для курьера');
+   c.deliveryInstruction={day:instruction.day,details:instruction.details.trim()};
+  }
   sendToDelivery(by,by!=='courier');o.round+=by==='operator'?1:0;
   text=by==='courier'?'Курьер подтвердил заказ · можно доставлять':e.role==='department_head'?'Подтверждено руководителем · клиент готов выкупить заказ':'Подтверждено оператором · клиент готов выкупить заказ';
+  if(by==='operator'&&c.deliveryInstruction)text+=' · Доставить '+c.deliveryInstruction.day.split('-').reverse().join('.')+(c.deliveryInstruction.details?' · '+c.deliveryInstruction.details:'');
  }else if(p.operation==='toOperator'||p.operation==='doorRefusal'){
   require(courier&&['confirmation','delivery'].includes(phase||''));
   c.atDoor=p.operation==='doorRefusal';
