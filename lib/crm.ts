@@ -286,10 +286,6 @@ export const confirmationStage=(order:Order,now=Date.now(),policy:OrderPolicy=de
  if(order.clientWaiting&&waitingForLogistic(order))return order.status==="extra"?"repeat":"new";
  // A client-requested first call is separate from the logistic's own call results.
  if(pendingConfirmationRequest(order))return Date.parse(order.confirmationRequest!.at)-now>5*60000?"callback":"new";
- if(order.contact==='missed'&&Number.isFinite(Date.parse(order.due))){
-  const ready=Date.parse(order.due)<=now;
-  return order.status==='extra'?(ready?'repeat':'repeat_missed'):(ready?'new':'missed');
- }
  const autoCallback=order.status==='extra'&&order.contact==='callback'&&!!order.extraCallbackAt&&order.due===order.extraCallbackAt;
  if(autoCallback&&Date.parse(order.due)>now)return 'repeat_callback';
  const deadline=confirmationDeadline(order);
