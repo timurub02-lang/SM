@@ -40,7 +40,7 @@ assert.throws(()=>applyCourierCommand(courierOrder,{action:'courierWorkflow',ope
 assert.equal(usesOrderLease(head,courierOrder),false);assert.equal(employeeTasks(state(courierOrder),head).length,0);
 const returned={...courierOrder,status:'rework',reworkDeadline:due,courier:{...c,phase:'operator',operatorStartedAt:at,operatorBudgetMs:3600000}};
 const nextAt=new Date(Date.parse(at)+60000).toISOString();
-const result=applyCourierCommand(returned,{action:'courierWorkflow',operation:'confirm'},head,defaultOrderPolicy,nextAt,employees);
+const result=applyCourierCommand(returned,{action:'courierWorkflow',operation:'confirm',deliveryInstruction:{day:'2026-12-14',details:''}},head,defaultOrderPolicy,nextAt,employees);
 assert.equal(result.order.status,'shipping');assert.equal(result.order.courier.phase,'resume');assert.equal(result.order.courier.confirmedBy,'department_head');
 assert.equal(result.order.courier.operatorBudgetMs,3540000);assert.equal(result.order.courier.acceptedAt,c.acceptedAt);assert.equal(result.order.courier.amount,100);
 assert.match(courierLabel(result.order),/Подтверждено руководителем/);

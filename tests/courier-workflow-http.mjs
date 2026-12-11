@@ -142,17 +142,21 @@ try{
   await act(id,employee,{action:'courierWorkflow',operation:'confirm'},400);
   assert.ok(!(await call(employee)).data.reminders.some(r=>r.kind==='call'&&r.orderId===id&&!r.resolved));
  }
- await act(id,'operator',{action:'courierWorkflow',operation:'confirm'});assert.equal(order(id).courier.phase,'resume');assert.ok(!(await call('operator')).data.tasks.some(t=>t.orderId===id),'Handoff completes the operator task');
+ await act(id,'operator',{action:'courierWorkflow',operation:'confirm'},400);
+ await act(id,'operator',{action:'courierWorkflow',operation:'confirm',deliveryInstruction:{day:'2026-02-31',details:''}},400);
+ await act(id,'operator',{action:'courierWorkflow',operation:'confirm',deliveryInstruction:{day:'2026-12-14',details:'Позвонить за час'}});assert.equal(order(id).courier.phase,'resume');assert.ok(!(await call('operator')).data.tasks.some(t=>t.orderId===id),'Handoff completes the operator task');
+ assert.deepEqual((await call('courier')).data.orders.find(o=>o.id===id).courier.deliveryInstruction,{day:'2026-12-14',details:'Позвонить за час'});
+
  await act(id,'courier',{action:'courierAccept',confirmed:true},400);
  await act(id,'courier',{action:'courierWorkflow',operation:'resume'});
  await act(id,'courier',{action:'courierWorkflow',operation:'toOperator',reason:'Questions during delivery'});assert.equal(order(id).status,'rework');assert.equal(order(id).courier.atDoor,false);
  assert.ok((await call('operator')).data.reminders.some(r=>r.orderId===id&&r.title.includes('Возврат с доставки')));
  const working=order(id);working.courier.operatorStartedAt=addWeekdayMilliseconds(Date.now(),-2*3600000);working.reworkDeadline=hours(94);db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify(working),id);
- await act(id,'operator',{action:'courierWorkflow',operation:'confirm'});assert.ok(Math.abs(order(id).courier.operatorBudgetMs-94*3600000)<10000);
+ await act(id,'operator',{action:'courierWorkflow',operation:'confirm',deliveryInstruction:{day:'2026-12-14',details:'Позвонить за час'}});assert.ok(Math.abs(order(id).courier.operatorBudgetMs-94*3600000)<10000);
  const remaining=order(id).courier.operatorBudgetMs;
  await act(id,'courier',{action:'courierWorkflow',operation:'resume'});
  await act(id,'courier',{action:'courierWorkflow',operation:'toOperator',reason:'One more question'});assert.equal(order(id).courier.operatorBudgetMs,remaining);
- await act(id,'operator',{action:'courierWorkflow',operation:'confirm'});await act(id,'courier',{action:'courierWorkflow',operation:'resume'});
+ await act(id,'operator',{action:'courierWorkflow',operation:'confirm',deliveryInstruction:{day:'2026-12-14',details:'Позвонить за час'}});await act(id,'courier',{action:'courierWorkflow',operation:'resume'});
  await act(id,'courier',{action:'courierOutcome',to:'redeemed',confirmed:true});assert.equal(stock(),before);
  const paidAssignment=order(id).courier;
  await act(id,'courier',{...addressChange,address:corrected.replace('кв. 2','кв. 3'),addressParts:{...addressChange.addressParts,flat:'кв. 3'}});
@@ -327,7 +331,7 @@ try{
    await act(headId,'head',{action:'transition',to:'refused',reason:'Client refused'});assert.equal(order(headId).cancellationAuthor.id,'head');assert.equal(order(headId).shippedAt,undefined);const physicalDay=shipmentDay(order(headId));assert.ok(physicalDay);const countPhysical=()=>shipmentStats({employees:[{id:'operator',role:'operator',login:'operator'}],orders:[order(headId)]},{role:'admin'},physicalDay,physicalDay)[0];assert.equal(countPhysical().sentMoscow,1);assert.equal(countPhysical().returned,0);assert.equal(stock(),reserve);assert.equal(order(headId).courier.acceptedAt,acceptedAt);
    await act(headId,'head',{action:'returnToWarehouse'},400);await act(headId,'logistic',{action:'returnToWarehouse'});assert.equal(order(headId).status,'returned');assert.equal(order(headId).returnedAt,order(headId).warehouseReturnedAt);assert.equal(countPhysical().sentMoscow,1);assert.equal(countPhysical().returned,1);assert.equal(stock(),reserve+1);
   }else{
-   await act(headId,'head',{action:'courierWorkflow',operation:'confirm'});assert.equal(order(headId).courier.phase,'resume');assert.equal(order(headId).courier.confirmedBy,'department_head');assert.equal(order(headId).deliveryConfirmationAuthor.id,'head');assert.equal(order(headId).confirmationAuthor.id,'head');assert.equal(order(headId).courier.acceptedAt,acceptedAt);assert.equal(stock(),reserve);assert.ok(order(headId).courier.operatorBudgetMs<=budget);
+   await act(headId,'head',{action:'courierWorkflow',operation:'confirm',deliveryInstruction:{day:'2026-12-14',details:'Позвонить за час'}});assert.equal(order(headId).courier.phase,'resume');assert.equal(order(headId).courier.confirmedBy,'department_head');assert.equal(order(headId).deliveryConfirmationAuthor.id,'head');assert.equal(order(headId).confirmationAuthor.id,'head');assert.equal(order(headId).courier.acceptedAt,acceptedAt);assert.equal(stock(),reserve);assert.ok(order(headId).courier.operatorBudgetMs<=budget);
    await act(headId,'courier',{action:'courierAccept',confirmed:true},400);await act(headId,'courier',{action:'courierWorkflow',operation:'resume'});
   }
  }
@@ -340,7 +344,7 @@ try{
  assert.equal(migrated.status,'rework');assert.equal(migrated.courier.phase,'operator');assert.equal(migrated.courier.postponement.state,'rejected');assert.equal(migrated.courier.operatorBudgetMs,4*3600000);assert.equal(stock(),legacyStock);
  assert.ok(migratedState.reminders.some(r=>r.orderId===legacyId&&r.title.includes('Заказ передан оператору')));
  await call('operator');assert.equal(order(legacyId).version,migrated.version);
- await act(legacyId,'operator',{action:'courierWorkflow',operation:'confirm'});await act(legacyId,'courier',{action:'courierWorkflow',operation:'resume'});
+ await act(legacyId,'operator',{action:'courierWorkflow',operation:'confirm',deliveryInstruction:{day:'2026-12-14',details:'Позвонить за час'}});await act(legacyId,'courier',{action:'courierWorkflow',operation:'resume'});
  // Expired confirmation returns work, expired shared budget cancels sale but keeps the parcel reserved.
  const returnedId=await create();await assembled(returnedId);await act(returnedId,'courier',{action:'courierAccept',confirmed:true});
  const accepted=order(returnedId);accepted.courier.workStartedAt=addWeekdayMilliseconds(Date.now(),-49*3600000);db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify(accepted),returnedId);await call('operator');assert.equal(order(returnedId).status,'rework');

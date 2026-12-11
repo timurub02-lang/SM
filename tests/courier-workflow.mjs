@@ -46,7 +46,9 @@ let work=run(sent,courier,'toOperator',102,{reason:'Questions'});assert.equal(wo
 assert.equal(courierBalance([work],courier.id).parcels,10000);assert.equal(applyRetention(client,[work],time).owner,operator.id);
 assert.deepEqual(allowedOrderTransitions(work,'operator'),['refused']);assert.deepEqual(allowedOrderTransitions(work,'logistic'),[]);
 assert.throws(()=>run(work,courier,'confirm',103));
-let resume=run(work,operator,'confirm',104);assert.equal(resume.courier.operatorBudgetMs,94*hour);assert.equal(resume.courier.operatorStartedAt,undefined);assert.equal(courierStage(resume),'pending');assert.equal(resume.courier.acceptedAt,accepted.courier.acceptedAt);assert.equal(courierBalance([resume],courier.id).total,10000);
+assert.throws(()=>run(work,operator,'confirm',104),/дату доставки/);
+const deliveryInstruction={day:'2026-12-14',details:'После 16:00'};
+let resume=run(work,operator,'confirm',104,{deliveryInstruction});assert.deepEqual(resume.courier.deliveryInstruction,deliveryInstruction);assert.equal(resume.courier.operatorBudgetMs,94*hour);assert.equal(resume.courier.operatorStartedAt,undefined);assert.equal(courierStage(resume),'pending');assert.equal(resume.courier.acceptedAt,accepted.courier.acceptedAt);assert.equal(courierBalance([resume],courier.id).total,10000);
 sent=run(resume,courier,'resume',150);work=run(sent,courier,'toOperator',151,{reason:'Again'});assert.equal(work.reworkDeadline,internalDeadline(later(151),94));assert.equal(work.courier.operatorBudgetMs,94*hour);
 // Retired actions cannot be replayed by an older mobile page.
 for(const operation of ['toLogistic','requestPostpone','approvePostpone','rejectPostpone'])assert.throws(()=>run(accepted,courier,operation,101,{reason:'Test',at:later(250)}));
@@ -59,7 +61,8 @@ for(const staff of [logistic,{...logistic,role:'chief_logistic'}]){
  assert.throws(()=>run(returned,staff,'confirm',102));
 }
 assert.throws(()=>run(returned,{...operator,id:'other'},'confirm',102));
-resume=run(returned,operator,'confirm',102);
+assert.equal(work.courier.deliveryInstruction,undefined);
+resume=run(returned,operator,'confirm',102,{deliveryInstruction});
 assert.equal(resume.courier.confirmedBy,'operator');assert.equal(courierStage(resume),'pending');
 assert.equal(run(resume,courier,'resume',103).courier.phase,'delivery');
 assert.equal(courierReminderNeedsAction({...notice,at:later(102)},resume),true);
