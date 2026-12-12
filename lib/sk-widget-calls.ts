@@ -1,10 +1,11 @@
+import {isEmil} from './partner-privacy.ts';
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
 import {readFile} from 'node:fs/promises';
 import {createHmac} from 'node:crypto';
 
 export type WidgetTarget={mode:'client';clientId:string}|{mode:'order';orderId:string};
-type CardEmployee=Pick<Employee,'id'|'role'|'impersonation'>;
+type CardEmployee=Pick<Employee,'id'|'role'|'login'|'impersonation'>;
 type WidgetSettings={origin?:string;cardCalls?:boolean;cardUsers?:Record<string,unknown>};
 
 export function skLoginScope(session:string,actor:string,config:{origin:string;skUserId:string},secret=process.env.CRM_PHONE_RESULT_KEY){
@@ -13,7 +14,7 @@ export function skLoginScope(session:string,actor:string,config:{origin:string;s
 }
 
 export function skWidgetConfig(employee:CardEmployee,crmOrigin:string,config:WidgetSettings,activityUsers:Record<string,unknown>={}){
-  if(config.cardCalls!==true||employee.impersonation||!['operator','department_head','admin','redemption','logistic','chief_logistic'].includes(employee.role))return null;
+  if(config.cardCalls!==true||isEmil(employee)||employee.impersonation||!['operator','department_head','admin','redemption','logistic','chief_logistic'].includes(employee.role))return null;
   try{
     const origin=new URL(config.origin||'');
     if(origin.protocol!=='https:'||origin.origin!==config.origin||[crmOrigin,'https://smcrm.ru','https://crm.smanalytics.ru'].includes(origin.origin))return null;
