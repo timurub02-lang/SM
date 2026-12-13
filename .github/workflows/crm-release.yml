@@ -51,6 +51,7 @@ jobs:
         run: |
           python3 tests/cmcalls-diagnostic.py
           python3 tests/cmcalls-worker.py
+          python3 tests/baza-dispatch-receipts.py
           node tests/run-units.mjs
           node --experimental-strip-types tests/skorozvon-report-http.mjs
           node --experimental-strip-types tests/client-merge-http.mjs
