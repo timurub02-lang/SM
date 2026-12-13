@@ -89,6 +89,6 @@
       "minimatch": "11.0.10"
     },
     "picomatch": "$picomatch",
-    "unzipper": "0.12.4"
+    "unzipper": "0.12.5"
   }
 }
