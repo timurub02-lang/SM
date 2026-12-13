@@ -84,6 +84,8 @@ class Receipts(unittest.TestCase):
         db.execute("UPDATE jobs SET state='done'")
         db.commit()
         self.assertEqual(bridge.export_receipt(path, '', set())['count'], 1)
+        self.assertIsNone(bridge.export_receipt(path, '', set(), [['Ж3', '999']]))
+        self.assertEqual(bridge.export_receipt(path, '', set(), [['Ж3', '123']])['count'], 1)
         self.assertIsNone(bridge.export_receipt(path, '', {job['id']}))
         job['import_receipt']['inserted_count'] = 2
         db.execute('UPDATE jobs SET value=?', (json.dumps(job),))

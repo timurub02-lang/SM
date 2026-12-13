@@ -26,12 +26,14 @@ def normalized(value):
     return value
 
 
-def export_receipt(path, since, completed):
+def export_receipt(path, since, completed, destinations=None):
     db = sqlite3.connect('file:' + path + '?mode=ro', uri=True)
     candidates = []
     for (raw,) in db.execute("SELECT value FROM jobs WHERE state IN ('done','verified')"):
         job = json.loads(raw)
         if job.get('kind') != 'export' or job.get('created', '') < since or job['id'] in completed:
+            continue
+        if destinations is not None and [job.get('rule', {}).get('sheet'), str(job.get('rule', {}).get('project_id'))] not in destinations:
             continue
         receipt = job.get('import_receipt', {})
         accepted = job.get('accepted', [])
@@ -161,12 +163,17 @@ def main():
     p.add_argument('--lock', default='/run/lock/baza-dispatch-receipts.lock')
     args = p.parse_args()
     if args.mode == 'export':
-        result = export_receipt(args.db, args.since, set(json.load(sys.stdin)))
+        request = json.load(sys.stdin)
+        result = export_receipt(args.db, args.since, set(request['completed']), request['destinations'])
     elif args.mode == 'import':
         result = import_receipt(args.db, json.load(sys.stdin))
     elif args.mode == 'completed':
         db = sqlite3.connect('file:' + args.db + '?mode=ro', uri=True)
-        result = [row[0].removeprefix('baza-dispatch-receipt-') for row in db.execute("SELECT id FROM settings WHERE id LIKE 'baza-dispatch-receipt-%'")]
+        completed = [row[0].removeprefix('baza-dispatch-receipt-') for row in db.execute("SELECT id FROM settings WHERE id LIKE 'baza-dispatch-receipt-%'")]
+        row = db.execute("SELECT data FROM settings WHERE id='base-settings'").fetchone()
+        config = json.loads(row[0])['config'] if row else {}
+        destinations = [[s['name'], str(s.get('projectId'))] for base in ('M', 'J') for s in config.get(base, {}).get('sheets', []) if s.get('projectId') and s['name'] not in ('К', 'ЧС', 'ПВ')]
+        result = dict(completed=completed, destinations=destinations)
     else:
         with open(args.lock, 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
