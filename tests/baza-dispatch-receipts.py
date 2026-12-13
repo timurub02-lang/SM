@@ -38,8 +38,17 @@ class Receipts(unittest.TestCase):
         result = bridge.import_receipt(self.path, self.receipt)
         self.assertEqual((result['matched'], result['unmatched']), (1, 1))
         self.assertEqual(self.db.execute('SELECT state FROM base_dispatch_items').fetchall(), [('sent',)])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM baza_dispatch_receipts').fetchone()[0], 2)
         self.assertEqual(self.db.execute('SELECT data FROM clients').fetchone(), before)
         self.assertTrue(bridge.import_receipt(self.path, self.receipt)['replayed'])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM base_dispatch_items').fetchone()[0], 1)
+
+    def test_existing_receipt_backfills_unmatched_phone_evidence(self):
+        bridge.import_receipt(self.path, self.receipt)
+        self.db.execute('DROP TABLE baza_dispatch_receipts')
+        self.db.commit()
+        bridge.import_receipt(self.path, self.receipt)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM baza_dispatch_receipts').fetchone()[0], 2)
         self.assertEqual(self.db.execute('SELECT count(*) FROM base_dispatch_items').fetchone()[0], 1)
 
     def test_conflicting_replay(self):

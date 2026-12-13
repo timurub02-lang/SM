@@ -70,13 +70,19 @@ def import_receipt(path, receipt):
     db = sqlite3.connect(path, timeout=30)
     try:
         db.execute('BEGIN IMMEDIATE')
+        db.execute('''CREATE TABLE IF NOT EXISTS baza_dispatch_receipts(
+            source_job_id TEXT NOT NULL,phone TEXT NOT NULL,base TEXT NOT NULL,
+            sheet TEXT NOT NULL,project TEXT NOT NULL,upload_id TEXT NOT NULL,
+            verified_at TEXT NOT NULL,PRIMARY KEY(source_job_id,phone))''')
+        db.execute('CREATE INDEX IF NOT EXISTS baza_dispatch_receipt_phone ON baza_dispatch_receipts(phone)')
         prior = db.execute('SELECT data FROM settings WHERE id=?', (marker,)).fetchone()
         if prior:
             previous = json.loads(prior[0])
             if previous.get('fingerprint') != fingerprint:
                 raise ValueError('Conflicting receipt replay')
-            db.rollback()
-            return {'id': receipt['id'], 'replayed': True, 'matched': previous['matched']}
+            if db.execute('SELECT count(*) FROM baza_dispatch_receipts WHERE source_job_id=?', (receipt['id'],)).fetchone()[0] == len(phones):
+                db.rollback()
+                return {'id': receipt['id'], 'replayed': True, 'matched': previous['matched']}
         settings = db.execute("SELECT data FROM settings WHERE id='base-settings'").fetchone()
         config = json.loads(settings[0])['config'] if settings else {}
         targets = [(base, sheet['name']) for base in ('M', 'J')
@@ -97,11 +103,13 @@ def import_receipt(path, receipt):
                 matched.append(row[0])
                 matched_phones.add(phone)
         ids = sorted(set(matched))
-        db.execute('INSERT INTO base_dispatch_jobs(id,base,sheet,project,distribution_date,created_at,automatic_key) VALUES(?,?,?,?,?,?,NULL)',
+        db.execute('INSERT OR IGNORE INTO base_dispatch_jobs(id,base,sheet,project,distribution_date,created_at,automatic_key) VALUES(?,?,?,?,?,?,NULL)',
                    (job_id, base, sheet, receipt['project'], receipt['date'], receipt['created']))
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        db.executemany("INSERT INTO base_dispatch_items(job_id,client_id,state,error,updated_at) VALUES(?,?,'sent','',?)",
+        db.executemany("INSERT OR IGNORE INTO base_dispatch_items(job_id,client_id,state,error,updated_at) VALUES(?,?,'sent','',?)",
                        [(job_id, client_id, now) for client_id in ids])
+        db.executemany('INSERT OR IGNORE INTO baza_dispatch_receipts VALUES(?,?,?,?,?,?,?)',
+                       [(receipt['id'], p, base, sheet, receipt['project'], receipt['upload_id'], now) for p in phones])
         refreshed = 0
         has_transfers = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sk_order_transfers'").fetchone()
         if has_transfers:
@@ -113,7 +121,7 @@ def import_receipt(path, receipt):
                     number = normalized(data.get('phone'))
                 except ValueError:
                     continue
-                if number not in matched_phones:
+                if number not in set(phones):
                     continue
                 data.update(dispatchVerified=True, projectCheckedAt=now,
                             projectMembership=dict(projectId=receipt['project'], leadId=str(data['leadId']), jobId=job_id, checkedAt=now))
@@ -126,7 +134,7 @@ def import_receipt(path, receipt):
                      uploadId=receipt['upload_id'], projectId=receipt['project'], count=len(phones),
                      matched=len(ids), unmatched=len(phones)-len(matched), importedAt=now)
         audit['refreshedTransfers'] = refreshed
-        db.execute('INSERT INTO settings(id,data) VALUES(?,?)', (marker, json.dumps(audit)))
+        db.execute('INSERT INTO settings(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data', (marker, json.dumps(audit)))
         db.commit()
         return {'id': receipt['id'], 'matched': len(ids), 'unmatched': audit['unmatched'], 'refreshedTransfers': refreshed}
     except Exception:
@@ -169,7 +177,8 @@ def main():
         result = import_receipt(args.db, json.load(sys.stdin))
     elif args.mode == 'completed':
         db = sqlite3.connect('file:' + args.db + '?mode=ro', uri=True)
-        completed = [row[0].removeprefix('baza-dispatch-receipt-') for row in db.execute("SELECT id FROM settings WHERE id LIKE 'baza-dispatch-receipt-%'")]
+        has_receipts = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='baza_dispatch_receipts'").fetchone()
+        completed = [row[0].removeprefix('baza-dispatch-receipt-') for row in db.execute("SELECT s.id FROM settings s WHERE id LIKE 'baza-dispatch-receipt-%' AND json_extract(s.data,'$.count')=(SELECT count(*) FROM baza_dispatch_receipts r WHERE r.source_job_id=json_extract(s.data,'$.sourceJobId'))")] if has_receipts else []
         row = db.execute("SELECT data FROM settings WHERE id='base-settings'").fetchone()
         config = json.loads(row[0])['config'] if row else {}
         destinations = [[s['name'], str(s.get('projectId'))] for base in ('M', 'J') for s in config.get(base, {}).get('sheets', []) if s.get('projectId') and s['name'] not in ('К', 'ЧС', 'ПВ')]

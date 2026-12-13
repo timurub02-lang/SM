@@ -18,3 +18,5 @@ python3 tests/baza-dispatch-receipts.py
 ```
 
 Rollback: disable the relay timer and retain imported receipt evidence and audit rows. Do not delete dispatch history or restore the shared CRM database to undo code. A project ID change naturally excludes old-cycle receipt jobs from the existing project-membership check.
+
+The additive `baza_dispatch_receipts` table also retains verified phone evidence for clients with no matching CRM card. The normal project-membership check can consult it for the same active base/sheet/project. This avoids making a pre-existing CRM card a prerequisite for a legitimate external dispatch. Existing audit markers are replayed once to backfill this evidence without duplicating ledger items. Installing the relay before the runtime is safe; older releases ignore the new table.
