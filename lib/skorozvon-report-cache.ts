@@ -9,12 +9,16 @@ export async function savedReportCalls(d:ActivityDb,key:string):Promise<ReportSn
  return JSON.parse(row.data);
 }
 const freshness=5*60000,leaseMs=90000,maxBytes=16*1024*1024;
-export async function cachedReportCalls(d:ActivityDb,key:string,load:(renew:()=>Promise<void>)=>Promise<ReportSnapshot>,onCached:((value:ReportSnapshot)=>Promise<void>)|undefined,signal?:AbortSignal,clock=Date.now,pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms))):Promise<ReportSnapshot>{
+export async function cachedReportCalls(d:ActivityDb,key:string,load:(renew:()=>Promise<void>)=>Promise<ReportSnapshot>,onCached:((value:ReportSnapshot)=>Promise<void>)|undefined,signal?:AbortSignal,clock=Date.now,pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms)),auto=false):Promise<ReportSnapshot>{
  signal?.throwIfAborted();
  await d.prepare("CREATE TABLE IF NOT EXISTS sk_report_snapshots(cache_key TEXT PRIMARY KEY,data TEXT,updated_at INTEGER NOT NULL DEFAULT 0,lease_token TEXT NOT NULL DEFAULT '',lease_until INTEGER NOT NULL DEFAULT 0)").run();
  const read=()=>d.prepare('SELECT data,updated_at,lease_token,lease_until FROM sk_report_snapshots WHERE cache_key=?').bind(key).first();
  let row=await read();
- if(row?.data&&clock()-row.updated_at<freshness)return JSON.parse(row.data);
+ if(row?.data){
+  const saved=JSON.parse(row.data);
+  // through is one minute behind the start of the provider request.
+  if(auto?clock()-saved.through<660000:clock()-row.updated_at<freshness)return saved;
+ }
  if(row?.data&&onCached)await onCached(JSON.parse(row.data));
  signal?.throwIfAborted();
  await d.prepare('INSERT OR IGNORE INTO sk_report_snapshots(cache_key) VALUES(?)').bind(key).run();
