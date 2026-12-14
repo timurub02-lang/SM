@@ -12,7 +12,10 @@ const handle=(refresh:boolean)=>authenticated(async req=>{
  if(!validDate(from)||!validDate(to)||from>to)return Response.json({error:'Проверьте период'},{status:400});
  if(!refresh)return Response.json(await readCostReport(db(),from,to),{headers:{'Cache-Control':'no-store'}});
  const offset=Number(q.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0)return Response.json({error:'Неверная позиция загрузки'},{status:400});
- const inputs=await costInputs(db(),from,to),batch=inputs.slice(offset,offset+3),result=await refreshCosts(db(),batch);
+ const department=q.get('department')||'',operator=q.get('operator')||'';
+ const staff=(await db().prepare('SELECT id,data FROM employees').all()).results as {id:string;data:string}[];
+ const departments=new Map(staff.map(r=>[r.id,JSON.parse(r.data).department||'__none']));
+ const inputs=(await costInputs(db(),from,to)).filter(i=>(!department||(departments.get(i.order.manager)||'__none')===department)&&(!operator||i.order.manager===operator)),batch=inputs.slice(offset,offset+3),result=await refreshCosts(db(),batch);
  return Response.json({...result,next:offset+batch.length,total:inputs.length},{headers:{'Cache-Control':'no-store'}});
 });
 export const GET=handle(false);

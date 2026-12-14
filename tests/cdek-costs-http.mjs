@@ -30,6 +30,8 @@ try{
  assert.equal((await post('a',query,'https://evil.test')).status,403);
  assert.equal((await post('a',query+'&offset=-1')).status,400);
  const empty=await post('a',query+'&offset=100');assert.equal(empty.status,200);assert.equal((await empty.json()).total,1);
+ assert.equal((await (await post('a',query+'&operator=not-in-period')).json()).total,0);
+ assert.equal((await (await post('a',query+'&department=MNV_')).json()).total,0);
  assert.deepEqual(d.prepare('SELECT * FROM orders').all(),before);
  console.log('CDEK cost HTTP: admin-only, spoof/CSRF, dates, late registry cohort, missing evidence, no secrets and unchanged orders passed');
 }catch(error){console.error(logs);throw error;}finally{if(server&&server.exitCode===null){server.kill();await once(server,'exit');}d.close();rmSync(dir,{recursive:true,force:true});}

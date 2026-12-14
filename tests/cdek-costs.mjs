@@ -25,3 +25,10 @@ const before=sql.prepare('SELECT * FROM orders ORDER BY id').all();const refresh
 assert(!sql.prepare('SELECT data FROM settings WHERE id=?').get(costKey(1,'123456789')).data.includes('secret-token'));
 const failure=await refreshCosts(db,[input('one')],async()=>{throw Error('PRIVATE_SECRET')});assert.equal(failure.errors.length,1);assert(!JSON.stringify(failure).includes('PRIVATE_SECRET'));assert.equal(sql.prepare('SELECT COUNT(*) n FROM settings WHERE id LIKE ?').get('cdek-cost:%').n,2,'failure preserves evidence');
 sql.close();console.log('CDEK costs: VAT/discount, storage, reverse waybill, late registry, cents, refunds, commission, unknown service, identity collisions, cache safety and read-only orders passed');
+
+const {selectCostReport}=await import('../lib/cdek-cost-selection.ts');
+const selectedReport=costReport([input('one'),{...input('two',2),order:{...input('two',2).order,manager:'other'}}],[{id:'op',name:'First',department:'1'},{id:'other',name:'Other',department:'MNV_'}],registries,[a,b]);
+assert.equal(selectCostReport(selectedReport,'1').totals.sent,1);assert.equal(selectCostReport(selectedReport,'1').totals.transferred,-178524);assert.equal(selectCostReport(selectedReport,'','other').totals.sent,1);assert.equal(selectCostReport(selectedReport,'1','other').details.length,0);assert.equal(selectCostReport(selectedReport,'1','other').totals.transferred,0);assert.equal(selectCostReport(selectedReport,'MNV_').rows[0].id,'other');assert.equal(selectCostReport(selectedReport).totals.sent,2);assert.equal(selectedReport.totals.sent,2);console.log('CDEK filters: department, operator, intersected/empty selection, cash totals and unchanged source passed');
+
+const {sortCostRows}=await import('../lib/cdek-cost-selection.ts');
+assert.equal(sortCostRows(selectedReport.rows,'withheld')[0].id,'op');assert.equal(sortCostRows(selectedReport.rows,'transferred',false)[0].id,'op');assert.equal(sortCostRows(selectedReport.details,'delivery')[0].id,'one');assert.equal(selectedReport.details[0].id,'one');console.log('CDEK numeric sorting: descending, ascending, missing last and immutable input passed');
