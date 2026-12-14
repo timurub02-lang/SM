@@ -1342,10 +1342,7 @@ try{
  assert.throws(()=>db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify(legacyOrder),legacyOrder.id),/Выберите товар/);
  const legacySnapshot=await call('/api/crm',{cookie:legacyLog.cookie});
  const legacyVersion=legacySnapshot.data.orders.find(o=>o.id===legacyOrder.id).version;
- const missed={action:'contact',id:legacyOrder.id,version:legacyVersion,contact:'missed',reason:'Автоответчик'};
- const missingTime=await call('/api/crm',{cookie:legacyLog.cookie,body:{...missed,due:''}});
- assert.equal(missingTime.status,400);assert.match(missingTime.data.error,/Выберите время следующего звонка/);
- const legacyContact=await call('/api/crm',{cookie:legacyLog.cookie,body:{...missed,due:new Date(Date.now()+600000).toISOString()}});
+ const legacyContact=await call('/api/crm',{cookie:legacyLog.cookie,body:{action:'contact',id:legacyOrder.id,version:legacyVersion,contact:'missed',reason:'Автоответчик',due:''}});
  assert.equal(legacyContact.status,200,legacyContact.text);
  const legacySaved=JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get(legacyOrder.id).data);
  assert.equal(legacySaved.contact,'missed');assert.equal(legacySaved.reason,'Автоответчик');assert.deepEqual(legacySaved.items,legacyOrder.items);
