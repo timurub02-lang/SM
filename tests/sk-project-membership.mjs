@@ -29,6 +29,15 @@ try{
   assert.equal((await checkSkProjectMembership(d,{...target,phone},5000)).status,'not-found');
  }
  assert.equal((await checkSkProjectMembership(d,{...target,phone:'+79990000999'},5000)).status,'not-found');
+ await d.prepare('CREATE TABLE baza_dispatch_receipts(source_job_id TEXT,phone TEXT,base TEXT,sheet TEXT,project TEXT,upload_id TEXT,verified_at TEXT,PRIMARY KEY(source_job_id,phone))').run();
+ const external={...target,phone:'+79990000888'};
+ await d.prepare("INSERT INTO baza_dispatch_receipts VALUES('external','79990000888','M','Т1','123','999','2026-11-16')").run();
+ assert.equal(await d.prepare("SELECT id FROM clients WHERE phone=?").bind(external.phone).first(),null);
+ const receipt=await checkSkProjectMembership(d,external,5000);
+ assert.equal(receipt.status,'found');assert.equal(receipt.membership.jobId,'BD-BAZA-external');
+ config.M.sheets.find(s=>s.name==='Т1').projectId='456';await save();
+ assert.equal((await checkSkProjectMembership(d,external,5000)).status,'not-found');
+ config.M.sheets.find(s=>s.name==='Т1').projectId='123';await save();
  const sender={id:'op',name:'Operator',login:'op',skLogin:'Operator',role:'operator',department:'1',version:1};
  await d.prepare('INSERT INTO employees(id,data) VALUES(?,?)').bind(sender.id,JSON.stringify(sender)).run();
  const input={...target,projectId:null,dispatchVerified:true,projectMembership:found.membership,email:'',userName:'Operator',userNameUnique:true,address:'',city:'',comment:''};
