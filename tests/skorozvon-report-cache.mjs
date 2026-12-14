@@ -17,4 +17,8 @@ const abort=new AbortController();await assert.rejects(run('cancelled',async()=>
 let independent=0;await run('other-account',async()=>{independent++;return old;});assert.equal(independent,1);
 for(let i=0;i<12;i++){now++;await run('range-'+i,async()=>old);}
 assert.ok((await d.prepare('SELECT count(*) n FROM sk_report_snapshots').first()).n<=8);
+let refreshes=0;
+const auto=()=>cachedReportCalls(d,'auto',async()=>{refreshes++;return {calls:[],through:now-60000};},undefined,undefined,clock,()=>new Promise(r=>setTimeout(r,1)),true);
+await auto();now+=599999;await auto();assert.equal(refreshes,1);
+now++;await Promise.all([auto(),auto()]);assert.equal(refreshes,2,'two viewers share one refresh at ten minutes');
 d.close();console.log('Report snapshots: warm reads, stale-first delivery, single flight, cancellation, failed refresh preservation, isolated keys and bounded retention passed');

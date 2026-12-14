@@ -14,15 +14,32 @@ export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:
  const [data,setData]=useState<SkEmployeeReport|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const controller=useRef<AbortController|null>(null);
  useEffect(()=>()=>controller.current?.abort(),[]);
- useEffect(()=>{controller.current?.abort();setData(null);setError('');setBusy(false);setDepartment('');},[actorId]);
- const clear=()=>{controller.current?.abort();setBusy(false);setData(null);setError('');};
- async function load(){controller.current?.abort();const abort=new AbortController();controller.current=abort;setBusy(true);setError('');setData(null);
+ useEffect(()=>{controller.current?.abort();setWatch(false);setData(null);setError('');setBusy(false);setDepartment('');},[actorId]);
+ const clear=()=>{setWatch(false);controller.current?.abort();setBusy(false);setData(null);setError('');};
+ const [watch,setWatch]=useState(false);
+ const lastStart=useRef(0);
+ useEffect(()=>{
+  if(!watch||busy)return;
+  const refresh=()=>{
+   if(document.hidden||to<today()||from>today()||Date.now()-lastStart.current<600000)return;
+   void load(true);
+  };
+  const timer=setInterval(refresh,15000);
+  document.addEventListener('visibilitychange',refresh);
+  return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
+ },[watch,busy,actorId,from,to,project]);
+ async function load(auto=false){
+  lastStart.current=Date.now();
+  setWatch(from<=today()&&to>=today());
+  controller.current?.abort();const abort=new AbortController();controller.current=abort;setBusy(true);setError('');if(!auto)setData(null);
   try{
    const query=new URLSearchParams({actorId,from,to,project});
    // A completed JSON response makes saved data visible even when intermediaries buffer streams.
+   if(!auto){
    const saved=await fetch('/api/skorozvon-report?'+new URLSearchParams({...Object.fromEntries(query),part:'saved'}),{signal:abort.signal,cache:'no-store'});
    if(saved.ok&&saved.status!==204){const value=await saved.json() as SkEmployeeReport;if(!abort.signal.aborted)setData(value);}
-   const response=await fetch('/api/skorozvon-report?'+new URLSearchParams({actorId,from,to,project,stream:'1'}),{signal:abort.signal,cache:'no-store'});if(!response.ok){const failure=await response.json() as {error?:string};throw Error(failure.error||'Не удалось загрузить отчёт');}const result=await parseReportStream(response,value=>{if(!abort.signal.aborted)setData(value);});if(!abort.signal.aborted)setData(result);}
+   }
+   const response=await fetch('/api/skorozvon-report?'+new URLSearchParams({actorId,from,to,project,auto:auto?'1':'0',stream:'1'}),{signal:abort.signal,cache:'no-store'});if(!response.ok){const failure=await response.json() as {error?:string};throw Error(failure.error||'Не удалось загрузить отчёт');}const result=await parseReportStream(response,value=>{if(!abort.signal.aborted)setData(value);});if(!abort.signal.aborted)setData(result);}
   catch(e){if(!abort.signal.aborted)setError(e instanceof Error?e.message:'Не удалось загрузить отчёт');}
   finally{if(!abort.signal.aborted)setBusy(false);}
  }
@@ -50,6 +67,7 @@ export function SkorozvonReport({actorId,isAdmin,initialProject='all'}:{actorId:
    <label className="field"><span>Проект</span><select className="pick" disabled={projectsBusy} aria-busy={projectsBusy} value={project} onChange={e=>{clear();setProject(e.target.value);}}><option value="all">{projectsBusy?'Загрузка проектов…':isAdmin?'Все проекты':'Все доступные проекты'}</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
    <button className="secondary" type="submit" disabled={busy}>{busy?(data?'Обновление…':'Загрузка…'):'Показать отчёт'}</button>
   </form>
+  {watch&&to>=today()&&<small>Открытый отчёт обновляется каждые 10 минут. При возвращении во вкладку проверяем, пора ли обновить данные.</small>}
   {Object.keys(departmentOptions).length>0&&<div className="stats-departments" role="group" aria-label="Отделы Скорозвона"><button className="secondary" type="button" aria-pressed={!department} onClick={()=>setDepartment('')}>{isAdmin?'Все отделы':'Мой отдел'}</button>{Object.entries(departmentOptions).map(([id,name])=><button className="secondary" type="button" key={id} aria-pressed={department===id} onClick={()=>setDepartment(id)}>{name}</button>)}</div>}
   {projectsError&&<p role="alert" className="notice amber">{projectsError} <button type="button" onClick={()=>setProjectsAttempt(n=>n+1)}>Повторить загрузку проектов</button></p>}
   {busy&&<p className="sk-report-loading" role="status">{data?'Обновляем звонки. Пока показан предыдущий срез: звонки и заказы до одного времени.':'Подготавливаем отчёт за этот период. При первой загрузке нужно получить данные из Скорозвона; повторное открытие будет быстрее.'}</p>}

@@ -8,7 +8,7 @@ import {skProviderRequest} from './sk-provider-request.ts';
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
 import {aggregateReport,buyoutProjectIds,isBuyoutTitle,reportCalls,reportRange,skId,type SkReportCall,type SkEmployeeReport} from './skorozvon-report.ts';
-export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:string,to:string,project:string,request:typeof fetch=fetch,signal?:AbortSignal,onCached?:((report:SkEmployeeReport)=>Promise<void>),savedOnly=false):Promise<SkEmployeeReport>{
+export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:string,to:string,project:string,request:typeof fetch=fetch,signal?:AbortSignal,onCached?:((report:SkEmployeeReport)=>Promise<void>),savedOnly=false,auto=false):Promise<SkEmployeeReport>{
  const {start,end}=reportRange(from,to);
  const through=Math.min(end-1,Date.now()-60000);
  const setting=async(id:string)=>{const r=await d.prepare('SELECT data FROM settings WHERE id=?').bind(id).first();return r?JSON.parse(r.data):null;};
@@ -16,7 +16,7 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
  const mapping=await setting('activity-sk-map')||{};
  const staff=(await d.prepare('SELECT data FROM employees').all()).results.map((r:{data:string})=>JSON.parse(r.data)) as Employee[];
  const limited:typeof fetch=(url,init)=>{signal?.throwIfAborted();return skProviderRequest(d,request,String(url),{...init,signal:signal?AbortSignal.any([signal,init?.signal||AbortSignal.timeout(30000)]):init?.signal},Date.now,ms=>new Promise(resolve=>setTimeout(resolve,ms)));};
- const {projects,restricted}=await reportProjectCatalog(d,config,limited);
+ const {projects,restricted}=await reportProjectCatalog(d,config,limited,auto);
  reportCalls([],actor,staff,mapping,projects,restricted,project,start,end);
  const projectSnapshot=async({calls,through}:ReportSnapshot):Promise<SkEmployeeReport>=>{
  const resolved=reportEmployeeMapping(calls,staff,mapping),coverageEnd=reportCoverageEnd(start,end,through);
@@ -54,12 +54,20 @@ export async function readSkEmployeeReport(d:ActivityDb,actor:Employee,from:stri
   }
  }
  return {calls,through};
- },onCached?async value=>onCached(await projectSnapshot(value)):undefined,signal);
+ },onCached?async value=>onCached(await projectSnapshot(value)):undefined,signal,Date.now,undefined,auto);
  return projectSnapshot(snapshot);
 }
 
-async function reportProjectCatalog(d:ActivityDb,config:SkCredentials,limited:typeof fetch){
- const projects=await readSkorozvonProjects(config,limited);
+// Share only raw project names. Resolve permissions and remembered restrictions on every read.
+let catalog: {key:string;expires:number;value:ReturnType<typeof readSkorozvonProjects>}|undefined;
+async function reportProjectCatalog(d:ActivityDb,config:SkCredentials,limited:typeof fetch,auto=false){
+ const key=createHash('sha256').update(JSON.stringify(config)).digest('hex');
+ if(!auto||!catalog||catalog.key!==key||catalog.expires<=Date.now()){
+  const entry={key,expires:Date.now()+600000,value:readSkorozvonProjects(config,limited)};
+  catalog=entry;
+  void entry.value.catch(()=>{if(catalog===entry)catalog=undefined;});
+ }
+ const projects=await catalog.value;
  await d.prepare('CREATE TABLE IF NOT EXISTS sk_report_restricted_projects(id TEXT PRIMARY KEY)').run();
  const remembered=(await d.prepare('SELECT id FROM sk_report_restricted_projects').all()).results.map((r:{id:string})=>r.id);
  const restricted=new Set<string>([...remembered,...buyoutProjectIds]);
