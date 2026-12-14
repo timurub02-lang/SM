@@ -137,3 +137,7 @@
 @media (max-width: 390px) { .crm-mobile-check .order-current-status > span { display: none; } }
 .client-detail-dialog.crm-mobile-check.has-header-call > [data-slot="dialog-header"] { padding-right: 18px; }
 .crm-mobile-check > [data-slot="dialog-header"] > :is([data-slot="dialog-title"],.order-header-client) { padding-right: 40px; }
+
+.mobile-review-tabs { display: flex; gap: 6px; }
+.mobile-review-tabs button { flex: 1; min-height: 32px; padding: 4px 10px; border: 1px solid #335c9e30; border-radius: 9px; background: #ffffff80; color: #34445c; font-size: 13px; }
+.mobile-review-tabs button[aria-pressed="true"] { background: #335c9e; color: white; font-weight: 600; }
