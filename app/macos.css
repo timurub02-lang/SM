@@ -1103,3 +1103,20 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 .cdek-cost-dialog .cdek-cost-table th:first-child,.cdek-cost-dialog .cdek-cost-table td:first-child {min-width:250px;max-width:280px;text-align:left}
 .cdek-cost-dialog .stats-table-wrap {overflow:auto;max-height:65dvh}
 .cdek-cost-dialog details {min-width:280px;text-align:left}
+
+.cdek-cost-filters{display:flex;align-items:flex-end;gap:20px;flex-wrap:wrap;padding:16px 18px;margin:12px 0;border:1px solid var(--border);border-radius:18px;background:var(--muted)}
+.cdek-cost-departments{flex:1;min-width:280px;align-self:center}.cdek-cost-filter-label{display:block;font-size:13px;color:var(--muted-foreground);margin-bottom:9px;font-weight:600}
+.cdek-cost-department-buttons{display:flex;flex-wrap:wrap;gap:7px}.cdek-cost-department-buttons button{min-height:38px;padding:8px 14px}.cdek-cost-department-buttons button[aria-pressed=true]{background:light-dark(#e2edff,#233958);border-color:light-dark(#8fb4ff,#5276ae);color:light-dark(#2556a3,#c3d9ff)}
+.cdek-cost-filters .operator-select{width:min(100%,360px);margin:0;gap:6px}.cdek-cost-filters .operator-select input,.cdek-cost-filters .operator-select select{width:100%;min-height:40px}.cdek-cost-reset{margin-bottom:10px}
+.cdek-cost-summary{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:16px;margin:12px 0 18px;padding:20px;border:1px solid var(--border);border-radius:20px;background:light-dark(#edf4ff,#1f2e44)}
+.cdek-cost-summary>div{display:flex;flex-direction:column;gap:8px}.cdek-cost-summary span,.cdek-cost-summary small{font-size:13px;color:var(--muted-foreground)}.cdek-cost-summary strong{font-size:22px;letter-spacing:-.4px;font-variant-numeric:tabular-nums}.cdek-cost-summary .cdek-cost-net strong{font-size:28px;color:light-dark(#2556a3,#bad4ff)}.cdek-cost-summary>p{grid-column:1/-1;margin:0;font-size:12px;color:var(--muted-foreground)}
+@media(max-width:700px){.cdek-cost-summary{grid-template-columns:1fr 1fr}.cdek-cost-summary .cdek-cost-net{grid-column:1/-1}.cdek-cost-filters .operator-select{width:100%}}
+
+.cdek-cost-info{vertical-align:middle;margin-left:6px;color:var(--muted-foreground)}.cdek-cost-info:hover{color:light-dark(#2556a3,#bad4ff);background:light-dark(#e2edff,#233958)}
+.cdek-cost-help-dialog dl{overflow:auto;min-height:0;margin:0;padding-right:8px}.cdek-cost-help-dialog dl>div{padding:13px 0;border-bottom:1px solid var(--border)}.cdek-cost-help-dialog dt{font-weight:650;margin-bottom:6px}.cdek-cost-help-dialog dd{margin:0;line-height:1.6;color:var(--muted-foreground);font-size:14px}
+.cdek-cost-dialog .cdek-cost-sort{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;background:none;border:0;padding:3px 0;width:100%;font:inherit;color:inherit;text-align:inherit;cursor:pointer}.cdek-cost-dialog .cdek-cost-sort:hover{color:light-dark(#2556a3,#bad4ff)}.cdek-cost-dialog .cdek-cost-sort span{white-space:nowrap}
+/* Wide financial data uses the viewport, including the desktop density scale. */
+.operator-stats-dialog.cdek-cost-dialog:not(.handoff-order-list-dialog){width:calc((100vw - 24px) / var(--crm-desktop-scale,1))!important;max-width:none!important;height:calc((100dvh - 24px) / var(--crm-desktop-scale,1))!important;max-height:calc((100dvh - 24px) / var(--crm-desktop-scale,1))!important;top:calc(12px / var(--crm-desktop-scale,1))!important;display:flex;flex-direction:column;overflow:auto}
+.operator-stats-dialog.cdek-cost-dialog:not(.handoff-order-list-dialog)>.stats-table-wrap{flex:1;min-height:160px;max-height:none}
+.operator-stats-dialog.cdek-cost-dialog.handoff-order-list-dialog{width:calc((100vw - 40px) / var(--crm-desktop-scale,1))!important;max-width:none!important;max-height:calc((100dvh - 40px) / var(--crm-desktop-scale,1))!important}
+.operator-stats-dialog.cdek-cost-help-dialog{width:min(900px,calc(100vw - 40px))!important;max-width:900px!important}
