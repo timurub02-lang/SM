@@ -1097,3 +1097,9 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 .operator-stats-dialog.handoff-order-list-dialog .stats-table{min-width:650px}
 .handoff-order-list-actions{display:flex;justify-content:flex-end;flex-shrink:0}
 @media(max-width:600px){.operator-stats-dialog.handoff-order-list-dialog{padding:16px!important;max-height:calc(100dvh - 24px);width:calc(100vw - 24px)!important}}
+
+.cdek-cost-dialog .cdek-cost-table {width:max-content;min-width:100%;table-layout:auto}
+.cdek-cost-dialog .cdek-cost-table th,.cdek-cost-dialog .cdek-cost-table td {min-width:150px;max-width:360px;white-space:normal;overflow:visible}
+.cdek-cost-dialog .cdek-cost-table th:first-child,.cdek-cost-dialog .cdek-cost-table td:first-child {min-width:250px;max-width:280px;text-align:left}
+.cdek-cost-dialog .stats-table-wrap {overflow:auto;max-height:65dvh}
+.cdek-cost-dialog details {min-width:280px;text-align:left}

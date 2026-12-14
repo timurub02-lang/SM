@@ -66,6 +66,8 @@ jobs:
           node tests/exports-http.mjs
           node tests/cdek-unmatched-http.mjs
           node tests/cdek-phone-history-http.mjs
+          node --experimental-strip-types tests/cdek-costs.mjs
+          node --experimental-strip-types tests/cdek-costs-http.mjs
           node tests/cdek-finance.mjs
           node tests/cdek-finance-http.mjs
           node --experimental-strip-types tests/crm-events-http.mjs

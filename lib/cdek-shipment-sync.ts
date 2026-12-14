@@ -1,3 +1,4 @@
+import {costEvidence,saveCostEvidence} from './cdek-costs.ts';
 import {initRedemption} from './redemption.ts';
 import {withOrderChanges} from './order-change-history.ts';
 import {cancelledOrderNotices} from './client-lifecycle-notice.ts';
@@ -34,6 +35,7 @@ export async function applyCdekShipment(d:Db,order:Order,stored:Shipment,previou
  if(patch)statements.push(...await paidOrderNoticeStatements(d,order,{...order,...patch},mutation,at));
  const result=await d.batch(statements);
  if(!result[0].meta.changes)throw Error('Заказ или отправление изменились. Повторите проверку статуса');
+ try{if(shipment.number)await saveCostEvidence(d,costEvidence(data,shipment.slot,String(shipment.number)));}catch{/* Missing financial detail must not block carrier status synchronization. */}
  return {shipment,changed:!!patch};
 }
 
