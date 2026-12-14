@@ -7,7 +7,7 @@
 }
 .crm-mobile .mobile-crm-brand { min-height: 44px; padding-inline: .25rem; font-weight: 700; }
 .crm-mobile nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; margin-block: 1rem; }
-.crm-mobile nav button, .crm-mobile-order, .crm-mobile-row {
+.crm-mobile nav button, .mobile-review-tabs button, .crm-mobile-order, .crm-mobile-row {
  min-height: 44px; padding: .65rem .85rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); color: var(--foreground);
 }
 .crm-mobile nav[aria-label="Разделы мобильной CRM"] button {
@@ -26,7 +26,7 @@
 }
 .crm-mobile .mobile-dispatch-button,
 .mobile-base-choice button { min-height: 52px; border-radius: 12px; font-size: 1rem; }
-.crm-mobile nav button[aria-current="page"] {
+.crm-mobile nav button[aria-current="page"], .mobile-review-tabs button[aria-pressed="true"] {
  background: #245caa; border-color: #245caa; color: white; font-weight: 700;
 }
 .mobile-base-choice button[aria-pressed="true"] { font-weight: 700; }
@@ -137,3 +137,6 @@
 @media (max-width: 390px) { .crm-mobile-check .order-current-status > span { display: none; } }
 .client-detail-dialog.crm-mobile-check.has-header-call > [data-slot="dialog-header"] { padding-right: 18px; }
 .crm-mobile-check > [data-slot="dialog-header"] > :is([data-slot="dialog-title"],.order-header-client) { padding-right: 40px; }
+
+.mobile-review-tabs { display: flex; gap: .5rem; }
+.mobile-review-tabs button { flex: 1; min-height: 32px; padding: 4px 10px; border-radius: 9px; font-size: 13px; }
