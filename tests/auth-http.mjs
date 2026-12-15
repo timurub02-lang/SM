@@ -1499,8 +1499,38 @@ try{
   assert.deepEqual([headRow.salary,headRow.input.official,headRow.commission,headRow.payout],[5000,1000,500,4500]);
   assert.equal(check.payroll.find(row=>row.employeeId===operator.e.id).salary,2500);
   assert.deepEqual(check.lifecycle.signedIds,['head']);
+  const ledgerData=()=>db.prepare("SELECT data FROM settings WHERE id='premium-ledger'").get().data;
+  const beforeSign=ledgerData();
+  const actMnv=(patch={},cookie=viewer.cookie)=>call('/api/premium/lifecycle',{cookie,body:{action:'sign',period,department:'MNV_',revision:check.lifecycle.revision,...patch}});
+  for(const patch of [{action:'pay'},{action:'freeze'},{action:'reopen'},{department:'1'},{actorId:head.e.id}]){
+   assert.equal((await actMnv(patch)).status,403);
+  }
+  assert.equal((await actMnv({},buyer.cookie)).status,403);
+  assert.equal((await actMnv({revision:'stale'})).status,409);
+  assert.equal(ledgerData(),beforeSign);
+  const delegatedSign=await actMnv();
+  assert.equal(delegatedSign.status,200,delegatedSign.text);
+  const afterSign=ledgerData(),byDelegate=JSON.parse(afterSign).periods[period];
+  assert.deepEqual(byDelegate.signers,frozen.signers);
+  assert.equal(byDelegate.signatures[head.e.id].by,viewer.e.id);
+  assert.deepEqual(byDelegate.signatures.head,frozen.signatures.head);
+  assert.equal(byDelegate.signatures[viewer.e.id],undefined);
+  const approval=(await call(premiumPath,{cookie:viewer.cookie})).data.lifecycle;
+  assert.equal(approval.allSigned,true);
+  assert.equal(approval.signers[0].delegateName,viewer.e.name||viewer.e.login);
+  assert.deepEqual(approval.administrativeIds,[]);
+  assert.equal((await delegatedEdit({...revise,revision:check.adjustments[operator.e.id].revision})).status,409);
+  assert.equal((await actMnv({action:'reopen',revision:approval.revision})).status,403);
+  assert.equal((await actMnv({},head.cookie)).status,409);
+  assert.equal((await actMnv({revision:approval.revision},head.cookie)).status,200);
+  assert.equal(ledgerData(),afterSign);
+  setLedger.run(beforeSign);
   const sign=await call('/api/premium/lifecycle',{cookie:head.cookie,body:{action:'sign',period,revision:check.lifecycle.revision}});
   assert.equal(sign.status,200,sign.text);
+  const byHead=ledgerData();
+  assert.equal((await actMnv({revision:JSON.parse(byHead).revision})).status,200);
+  assert.equal(ledgerData(),byHead);
+  assert.equal(JSON.parse(byHead).periods[period].signatures[head.e.id].by,head.e.id);
   const lockedHead={...payHead,employeeVersion:3,revision:check.adjustments[head.e.id].revision,leaderRates:[{operatorId:operator.e.id,rate:null}]};
   assert.equal((await delegatedEdit(lockedHead)).status,409);
   assert.equal(readEmployee(head.e.id).leaderPremium.links[0].rate,5);

@@ -2,7 +2,7 @@ import {hasMnvFinanceAccess,financeReader,canEditMnvHeadPay} from '@/lib/mnv-fin
 import {editMnvLeaderRates,leaderRatesSchema} from '@/lib/leader-premium-edit';
 import {financeOrderRows} from '@/lib/finance-order-rows';
 import {readWorkspaceState} from '@/lib/crm-workspace-read';
-import {payrollSigners} from '@/lib/premium-ledger';
+import {payrollApproval,payrollSigners} from '@/lib/premium-ledger';
 import {readPreparedFinancialPeriod} from '@/lib/crm-financial-projection';
 import {readPremiumState} from '@/lib/premium-store';
 import {rowFromCalculation,departmentSigned,ledgerRows,periodOrders,payrollVisible,ledgerKey,type PremiumLedger} from '@/lib/premium-ledger';
@@ -93,7 +93,7 @@ async function handle(req:Request){
   const fresh=await readPremiumState(period),p=fresh.ledger?.periods[period];
   const payroll=p?ledgerRows(fresh.ledger!,period,fresh.orders,fresh.employees,fresh.adjustments).filter(r=>payrollVisible(actor,r)):null;
   const requiredSigners=p?.status==='open'?payrollSigners([...new Set(ledgerRows(fresh.ledger!,period,fresh.orders,fresh.employees,fresh.adjustments).map(r=>r.department))],fresh.employees):p?.signers||[];
-  const lifecycle=p?{status:p.status,revision:fresh.ledger!.revision,activePeriod:fresh.ledger!.activePeriod,source:p.source,signers:requiredSigners.filter(e=>actor.role==='admin'||e.department===actor.department),signedIds:Object.keys(p.signatures),administrativeIds:Object.entries(p.signatures).filter(([id,signature])=>signature.by!==id).map(([id])=>id),allSigned:!!p.signers?.length&&p.signers.every(e=>!!p.signatures[e.id]),frozenAt:p.frozenAt,paidAt:p.paidAt}:null;
+  const lifecycle=p?{status:p.status,revision:fresh.ledger!.revision,activePeriod:fresh.ledger!.activePeriod,source:p.source,...payrollApproval(p,requiredSigners.filter(e=>actor.role==='admin'||e.department===actor.department)),frozenAt:p.frozenAt,paidAt:p.paidAt}:null;
   const periodCounts=Object.fromEntries(Object.keys(fresh.ledger?.periods||{}).map(id=>[id,periodOrders(fresh.ledger!,id,fresh.orders,fresh.employees).filter(r=>!r.historyOnly&&payrollVisible(actor,r)).length]));
   const departmentCounts:Record<string,number>={};for(const r of fresh.ledger?periodOrders(fresh.ledger,period,fresh.orders,fresh.employees):[]){if(!r.historyOnly&&payrollVisible(actor,r))departmentCounts[r.department]=(departmentCounts[r.department]||0)+1;}
   return Response.json({...editorInfo,rounding:fresh.ledger?.rounding??defaultPremiumRounding,adjustments,payroll,...(hasMnvFinanceAccess(requester)&&!payroll?{calculatedPayroll:premiumCalculation(fresh.orders,actor,fresh.employees,period,fresh.adjustments,fresh.ledger?.rounding).rows.map(rowFromCalculation)}:{}),lifecycle,periodCounts,departmentCounts,activePeriod:fresh.ledger?.activePeriod,periods:Object.keys(fresh.ledger?.periods||{}),missingOrders:(p?.orders||[]).filter(r=>!r.id&&payrollVisible(actor,r))},{headers:{'Cache-Control':'no-store'}});

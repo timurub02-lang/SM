@@ -3,11 +3,11 @@ import type {Employee,Order} from './crm.ts';
 import {premiumCalculation,defaultPremiumRounding,roundsPremium,roundPremium,type PremiumRounding,type PremiumAdjustment,type PremiumSaved} from './premium-calculation.ts';
 import {premiumOrders} from './premium-orders.ts';
 import {premiumPeriods} from './premium-periods.ts';
-import {isMnvFinanceHead} from './mnv-finance.ts';
+import {hasMnvFinanceAccess,isMnvFinanceHead} from './mnv-finance.ts';
 
 export type PayrollRow={dismissedAt?:string;roundTo50?:boolean;id:string;employeeId?:string;login:string;name:string;department:string;role:'operator'|'department_head';rate:number;volume:number;commission:number;salary:number;input:PremiumAdjustment;result:number|null;payout:number|null;terms?:Employee['leaderPremium']};
 export type PayrollOrder={id?:string;externalId:string;employeeId?:string;login:string;department:string;amount:number;amountUnknown?:boolean;historyOnly?:boolean};
-export type PayrollPeriod={status:'open'|'frozen'|'paid';source?:{name:string;sha256:string;importedAt:string};rows?:PayrollRow[];orders?:PayrollOrder[];excludedOrders?:PayrollOrder[];financialOrders?:PayrollOrder[];frozenAt?:string;frozenBy?:string;paidAt?:string;paidBy?:string;signers?:{id:string;name:string;department:string}[];signatures:Record<string,{at:string;by:string;note?:string}>;knownReceipts?:string[];returns?:{at:string;by:string;rows:PayrollRow[];signatures:PayrollPeriod['signatures']}[]};
+export type PayrollPeriod={status:'open'|'frozen'|'paid';source?:{name:string;sha256:string;importedAt:string};rows?:PayrollRow[];orders?:PayrollOrder[];excludedOrders?:PayrollOrder[];financialOrders?:PayrollOrder[];frozenAt?:string;frozenBy?:string;paidAt?:string;paidBy?:string;signers?:{id:string;name:string;department:string}[];signatures:Record<string,{at:string;by:string;note?:string;delegateName?:string}>;knownReceipts?:string[];returns?:{at:string;by:string;rows:PayrollRow[];signatures:PayrollPeriod['signatures']}[]};
 export type PremiumLedger={rounding?:PremiumRounding;revision:string;activePeriod:string;initialPeriod:string;periods:Record<string,PayrollPeriod>;historyReconciled?:boolean};
 export const ledgerKey='premium-ledger';
 export const orderKey=(o:Order)=>o.legacyLv?.orderId||o.id.replace(/^LV-/, '');
@@ -114,11 +114,23 @@ export function freezePeriod(ledger:PremiumLedger,period:string,orders:Order[],e
  const frozen:PayrollPeriod={...p,status:'frozen',rows,orders:membership,financialOrders:periodOrders(ledger,period,orders,employees,true),excludedOrders:periodOrders(ledger,period,orders,employees,true).filter(o=>!membership.some(m=>m.externalId===o.externalId)),signers,signatures:{},frozenAt:at,frozenBy:actor,knownReceipts:p.knownReceipts??premiumOrders(orders,admin,employees).map(r=>orderKey(r.order))};
  return {...ledger,revision:crypto.randomUUID(),periods:{...ledger.periods,[period]:frozen}};
 }
-export function signPeriod(ledger:PremiumLedger,period:string,actor:Employee,at:string){
- const p=ledger.periods[period];if(p?.status!=='frozen'||actor.role!=='department_head'||!p.signers?.some(e=>e.id===actor.id))throw Error('Подписание недоступно');
- if(p.signatures[actor.id])return ledger;
- if(p.rows?.some(r=>r.department===actor.department&&r.result===null))throw Error('Не все суммы отдела рассчитаны');
- return {...ledger,revision:crypto.randomUUID(),periods:{...ledger.periods,[period]:{...p,signatures:{...p.signatures,[actor.id]:{at,by:actor.id}}}}};
+export function payrollApproval(p:PayrollPeriod,required:NonNullable<PayrollPeriod['signers']>){
+ const signers=required.map(s=>{
+  const delegateName=p.signatures[s.id]?.delegateName;
+  return delegateName?{...s,delegateName}:s;
+ });
+ const administrativeIds=Object.entries(p.signatures).filter(([id,s])=>s.by!==id&&!s.delegateName).map(([id])=>id);
+ return {signers,signedIds:Object.keys(p.signatures),administrativeIds,allSigned:!!p.signers?.length&&p.signers.every(e=>!!p.signatures[e.id])};
+}
+export function signPeriod(ledger:PremiumLedger,period:string,actor:Employee,at:string,head:Employee=actor){
+ const p=ledger.periods[period],delegated=actor.id!==head.id;
+ const allowed=delegated?hasMnvFinanceAccess(actor)&&isMnvFinanceHead(head):actor.role==='department_head'&&!actor.dismissedAt;
+ if(!allowed||period!==ledger.activePeriod||p?.status!=='frozen'||!p.signers?.some(s=>s.id===head.id&&s.department===head.department))throw Error('Подписание недоступно');
+ if(p.signatures[head.id])return ledger;
+ if(p.rows?.some(r=>r.department===head.department&&r.result===null))throw Error('Не все суммы отдела рассчитаны');
+ // The head remains the department's sole approval key and cash owner. Record the actual author separately.
+ const signature={at,by:actor.id,...(delegated?{delegateName:actor.name||actor.login}:{})};
+ return {...ledger,revision:crypto.randomUUID(),periods:{...ledger.periods,[period]:{...p,signatures:{...p.signatures,[head.id]:signature}}}};
 }
 export function payPeriod(ledger:PremiumLedger,period:string,actor:string,at:string){
  const p=ledger.periods[period];if(period!==ledger.activePeriod||p?.status!=='frozen')throw Error('Сначала зафиксируйте текущий период');
