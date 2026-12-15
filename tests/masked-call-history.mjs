@@ -24,7 +24,7 @@ try {
  assert.deepEqual(summary.hours[0],{total:7,long:3});assert.equal(summary.alert,false);
  for(const [range,length] of [['all',7],['short',2],['medium',3],['long',1]]){
   const page=await maskedCallHistory(d,now,{range,query:'',offset:0});
-  assert.equal(page.rows.length,length);assert.deepEqual(page.counts,{all:7,short:2,medium:3,long:1});
+  assert.equal(page.rows.length,length);assert.deepEqual(page.counts,{all:7,short:2,medium:3,long:1,stop:0});
  }
  const groups=await premiumReleaseGroups(d,stages);
  assert.deepEqual(groups['Начислено'],['a']);assert.deepEqual(groups['Выплачено'].sort(),['legacy','p']);
@@ -32,11 +32,11 @@ try {
  assert.deepEqual(await premiumReleaseGroups(d,stages),{});
  assert.equal((await d.prepare("SELECT id FROM replacement_assignments WHERE released_at IS NULL").first()).id,'regular');
  const history=await maskedCallHistory(d,now,{range:'all',query:'A',offset:0});
- assert.deepEqual(history.counts,{all:8,short:2,medium:3,long:2});
+ assert.deepEqual(history.counts,{all:8,short:2,medium:3,long:2,stop:0});
  const beyond=await maskedCallHistory(d,now,{range:'long',query:'A',offset:30});
  assert.deepEqual(beyond,{rows:[],more:false,counts:history.counts});
  const missing=await maskedCallHistory(d,now,{range:'all',query:'missing',offset:0});
- assert.deepEqual(missing.counts,{all:0,short:0,medium:0,long:0});
+ assert.deepEqual(missing.counts,{all:0,short:0,medium:0,long:0,stop:0});
  assert.equal(history.rows.length,8);assert.ok(history.rows.every(c=>c.number==='0'));assert.equal(history.rows.filter(c=>c.recording).length,7);
  // Moscow midnight must not clear a warning. Empty hours do not raise one.
  await d.prepare('DELETE FROM replacement_calls').run();

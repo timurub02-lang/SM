@@ -1,3 +1,5 @@
+import {maskedCallHistory} from '../lib/masked-call-history.ts';
+import {stopPanel,saveStopRules,recordStopHit,unblockStopNumber} from '../lib/masked-stop-words.ts';
 import assert from 'node:assert/strict';
 import {openDatabase} from '../server/sqlite.ts';
 import {initReplacement,replacementPhone,replacementRoute,replacementDecision,confirmReplacementCourier} from '../lib/phone-replacement.ts';
@@ -30,6 +32,37 @@ try{
  await confirmReplacementCourier(d,{role:'redemption',id:'buyer',name:'Выкуп'},'test-call');
  await replacementRoute(d,allocated[0].phone,'+79990000009');
  assert.equal((await replacementRoute(d,allocated[0].phone,'79990000000')).destination,'79990000005');
+ // A confirmed courier is still subject to the global stop list in both directions.
+ const initial=await stopPanel(d);
+ assert.deepEqual(initial.words,[]);
+ await saveStopRules(d,{...initial,words:[' Зелёный  чай ','зеленый чай'],block:true});
+ await assert.rejects(saveStopRules(d,initial),/изменились/);
+ const active=await stopPanel(d);
+ assert.deepEqual(active.words,['зеленый чай']);
+ const hit={callId:'test-call',phrase:'зеленый чай',revision:active.revision};
+ assert.equal((await recordStopHit(d,{...hit,phrase:'чай'})).hangup,false);
+ assert.equal((await recordStopHit(d,{...hit,revision:'old'})).hangup,false);
+ assert.equal((await recordStopHit(d,hit)).hangup,true);
+ assert.equal((await recordStopHit(d,hit)).hangup,true);
+ for(const phone of ns)assert.equal((await replacementRoute(d,phone,'89990000005')).mode,'blocked');
+ assert.equal((await replacementRoute(d,allocated[0].phone,'79990000000')).mode,'blocked');
+ assert.equal((await replacementRoute(d,allocated[0].phone,'79990000009')).mode,'connect');
+ const [entry]=(await stopPanel(d)).blocked;
+ await unblockStopNumber(d,entry.phone,entry.at,'admin');
+ assert.equal((await recordStopHit(d,hit)).hangup,false);
+ assert.equal((await replacementRoute(d,allocated[0].phone,'79990000000')).destination,'79990000005');
+ const filtered=await maskedCallHistory(d,Date.now(),{range:'stop',query:'o',offset:0});
+ assert.equal(filtered.counts.stop,1);assert.equal(filtered.rows[0].phrase,hit.phrase);
+ assert.ok(filtered.rows[0].released_at);
+ await saveStopRules(d,{...active,block:false});
+ const review={...hit,revision:(await stopPanel(d)).revision,callId:'review'};
+ await d.prepare("INSERT INTO replacement_calls(id,assignment_id,order_id,caller_number,destination,direction,claimed_at) VALUES('review',?,'o','79990000009','79990000000','to_caller',?)").bind(assignment.id,new Date().toISOString()).run();
+ await recordStopHit(d,review);
+ assert.equal((await d.prepare("SELECT COUNT(*) AS n FROM replacement_stop_hits").first()).n,1);
+ await d.prepare("UPDATE replacement_calls SET direction='to_client' WHERE id='review'").run();
+ assert.equal((await recordStopHit(d,review)).hangup,false);
+ assert.equal((await stopPanel(d)).blocked.length,0);
+ assert.equal((await maskedCallHistory(d,Date.now(),{range:'stop',query:'',offset:0})).counts.stop,2);
  // A checkbox save changes both directions immediately without touching the order.
  await d.prepare("UPDATE settings SET data=? WHERE id='phone-replacement'").bind(JSON.stringify({...config,enable:{crm:[],cdek:[]}})).run();
  for(const caller of ['79990000000','79990000006'])assert.equal((await replacementRoute(d,allocated[0].phone,caller)).mode,'wait');

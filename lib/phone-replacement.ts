@@ -1,3 +1,4 @@
+import {stopBlocked} from './masked-stop-words.ts';
 import {z} from 'zod';
 import type {ActivityDb as Db} from './activity-store.ts';
 import {initPhone,normalizeOutgoingNumber} from './phone-store.ts';
@@ -17,6 +18,9 @@ export async function initReplacement(d:Db){
   d.prepare('CREATE TABLE IF NOT EXISTS replacement_callbacks(assignment_id TEXT PRIMARY KEY REFERENCES replacement_assignments(id) ON DELETE CASCADE,phone TEXT NOT NULL,at TEXT NOT NULL)'),
   d.prepare(`CREATE TRIGGER IF NOT EXISTS replacement_callback_release AFTER UPDATE OF released_at ON replacement_assignments WHEN NEW.released_at IS NOT NULL BEGIN DELETE FROM replacement_callbacks WHERE assignment_id=NEW.id; END`),
   d.prepare('CREATE TABLE IF NOT EXISTS replacement_calls(id TEXT PRIMARY KEY,assignment_id TEXT NOT NULL,order_id TEXT NOT NULL,caller_number TEXT NOT NULL,destination TEXT NOT NULL,direction TEXT NOT NULL,claimed_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT "dialing",detail TEXT,answered_at TEXT,ended_at TEXT,duration INTEGER,bill_seconds INTEGER,recording INTEGER NOT NULL DEFAULT 0,provider_at TEXT)'),
+  d.prepare(`CREATE TABLE IF NOT EXISTS replacement_stop_hits(call_id TEXT PRIMARY KEY,phone TEXT NOT NULL,phrase TEXT NOT NULL,at TEXT NOT NULL,blocked INTEGER NOT NULL,released_at TEXT,released_by TEXT)`),
+  d.prepare('CREATE INDEX IF NOT EXISTS replacement_stop_active ON replacement_stop_hits(phone) WHERE blocked=1 AND released_at IS NULL'),
+  d.prepare("INSERT OR IGNORE INTO settings(id,data) VALUES('masked-stop-words',?)").bind(JSON.stringify({words:[],block:false,revision:crypto.randomUUID()})),
   d.prepare("CREATE INDEX IF NOT EXISTS replacement_calls_long_time ON replacement_calls(claimed_at) WHERE direction='to_client' AND bill_seconds>60"),
   d.prepare('CREATE INDEX IF NOT EXISTS replacement_calls_direction_time ON replacement_calls(direction,claimed_at)'),
   d.prepare('CREATE INDEX IF NOT EXISTS replacement_calls_order ON replacement_calls(order_id,claimed_at)'),
@@ -91,16 +95,19 @@ export async function replacementPhone(d:Db,order:Order,realPhone:string){
 export async function replacementRoute(d:Db,number:string,caller=''){
  const config=await replacementConfig(d),normalized=normalizeOutgoingNumber(number);if(!normalized)return {mode:'regular'};
  const pool=await d.prepare('SELECT number FROM replacement_numbers WHERE number=?').bind(normalized).first();if(!pool)return {mode:'regular'};
+ const calling=normalizePhone(caller).replace('+','');
+ if(await stopBlocked(d,calling))return {mode:'blocked'};
  const row=await d.prepare('SELECT a.*,c.phone,c.data client_data,o.data order_data FROM replacement_assignments a LEFT JOIN clients c ON c.id=a.client_id LEFT JOIN orders o ON o.id=a.order_id WHERE a.number=? AND a.released_at IS NULL').bind(normalized).first();
  if(!row)return {mode:'free'};
  const waiting={mode:'wait',seconds:60};
  // Check saved rules on every call: removing a checkbox takes effect without another status transition.
  if(!row.order_data||replacementDecision(config,JSON.parse(row.order_data))!=='enable')return waiting;
- const calling=normalizePhone(caller).replace('+',''),client=row.client_data?JSON.parse(row.client_data):{};
+ const client=row.client_data?JSON.parse(row.client_data):{};
  const clientPhones=[row.phone,...(Array.isArray(client.linkedPhones)?client.linkedPhones:[])].map(n=>normalizePhone(String(n||'')).replace('+','')).filter(Boolean);
  const returning=!!calling&&clientPhones.includes(calling);
  const previous=returning?await d.prepare('SELECT phone FROM replacement_couriers WHERE assignment_id=? UNION ALL SELECT phone FROM replacement_callbacks WHERE assignment_id=? LIMIT 1').bind(row.id,row.id).first():null;
  if(returning&&(!previous||clientPhones.includes(previous.phone)))return waiting;
+ if(returning&&await stopBlocked(d,previous.phone))return {mode:'blocked'};
  const destination=returning?previous.phone:normalizeOutgoingNumber(row.phone||'');if(!destination)throw Error('Нет корректного номера получателя');
  if(await d.prepare('SELECT number FROM replacement_numbers WHERE number=?').bind(destination).first())throw Error('Нельзя соединять подменные номера между собой');
  if(calling&&await d.prepare('SELECT number FROM replacement_numbers WHERE number=?').bind(calling).first())throw Error('Нельзя соединять подменные номера между собой');
@@ -126,6 +133,7 @@ export async function confirmReplacementCourier(d:Db,actor:{id:string;name:strin
  await initReplacement(d);
  const call=await d.prepare("SELECT c.*,a.released_at FROM replacement_calls c JOIN replacement_assignments a ON a.id=c.assignment_id WHERE c.id=?").bind(callId).first();
  if(!call||!normalizeOutgoingNumber(call.caller_number)||call.released_at||call.direction!=='to_client'||!call.recording||!call.answered_at)throw Error('Нужна запись входящего разговора по действующему закреплению');
+ if(await stopBlocked(d,normalizePhone(call.caller_number).slice(1)))throw Error('Номер в ЧС подмены');
  const saved=await d.prepare(`INSERT INTO replacement_couriers(assignment_id,call_id,phone,actor_id,actor_name,at) SELECT id,?,?,?,?,? FROM replacement_assignments WHERE id=? AND released_at IS NULL ON CONFLICT(assignment_id) DO UPDATE SET call_id=excluded.call_id,phone=excluded.phone,actor_id=excluded.actor_id,actor_name=excluded.actor_name,at=excluded.at`).bind(call.id,normalizePhone(call.caller_number).replace('+',''),actor.id,actor.name,new Date().toISOString(),call.assignment_id).run();
  if(!saved.meta.changes)throw Error('Номер уже освобождён');
 }

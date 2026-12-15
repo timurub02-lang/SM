@@ -13,7 +13,7 @@
 
 .client-detail-dialog{display:flex;flex-direction:column;width:calc(100vw - 32px);max-width:820px!important;max-height:calc(100dvh - 48px);padding:0;gap:0;overflow:hidden;background:#fff;border-radius:16px}
 .masked-call-history-dialog .sheet-body{container-type:inline-size}
-.masked-call-toolbar{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:18px;align-items:center}
+.masked-call-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:18px;align-items:center}
 .masked-call-filters,.masked-order-search{display:grid;gap:8px;min-width:0}
 .masked-calls-list{border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--card-foreground)}
 .masked-call-row{display:grid;grid-template-columns:minmax(6em,.8fr) minmax(8em,.85fr) minmax(9em,.95fr) minmax(17em,1.7fr) minmax(11em,1.25fr);gap:12px;align-items:center;padding:6px 12px;min-height:44px;font-size:14px}

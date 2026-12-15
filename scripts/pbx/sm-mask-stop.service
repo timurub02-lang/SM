@@ -1,0 +1,25 @@
+[Unit]
+Description=CRM delivery caller stop words
+After=asterisk.service
+
+[Service]
+User=asterisk
+Group=asterisk
+ExecStart=/opt/sm-call-analysis/bin/python /usr/local/lib/sm-crm/crm-mask-stop.py
+Restart=on-failure
+RestartSec=5
+Nice=10
+CPUQuota=100%
+MemoryMax=1G
+RuntimeDirectory=sm-mask-stop
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+[Install]
+WantedBy=multi-user.target

@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
+import {MaskedStopWords} from './masked-stop-words';
 import {Search} from 'lucide-react';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
 import {callRanges,type CallRange,type MaskedCallPage,type MaskedCallSummary} from '../lib/masked-call-history';
@@ -10,7 +11,8 @@ async function readCalls<T>(params:URLSearchParams,signal:AbortSignal):Promise<T
  if(!response.ok)throw Error('Не удалось загрузить звонки');
  return response.json();
 }
-export function MaskedCallHistory(){
+export function MaskedCallHistory({admin=false}:{admin?:boolean}){
+ const [settings,setSettings]=useState(false);
  const activeRecording=useRef<HTMLAudioElement|null>(null);
  function playRecording(next:HTMLAudioElement){
   if(next.paused)return;
@@ -46,10 +48,15 @@ export function MaskedCallHistory(){
    params.set('hour',String(selection.hour));
    if(selection.longOnly)params.set('longOnly','1');
   }
-  readCalls<MaskedCallPage>(params,controller.signal)
-   .then(result=>{if(!controller.signal.aborted)setPage(result);})
-   .catch(()=>{if(!controller.signal.aborted)setError(true);});
-  return ()=>controller.abort();
+  async function load(){
+   try{
+    const result=await readCalls<MaskedCallPage>(params,controller.signal);
+    if(!controller.signal.aborted){setPage(result);setError(false);}
+   }catch{if(!controller.signal.aborted)setError(true);}
+  }
+  void load();
+  const timer=setInterval(load,30000);
+  return ()=>{controller.abort();clearInterval(timer);};
  },[open,query,range,offset,refresh,selection,selectedSummary?.total,selectedSummary?.long]);
  const hourCounts=page?.hourCounts??selectedSummary;
  const selectedLabel=selection?.longOnly?'Дольше минуты':callRanges[range];
@@ -57,8 +64,11 @@ export function MaskedCallHistory(){
  return <><button className={counts?.alert?'secondary masked-call-alert':'secondary'} title={counts?.alert?warning:'За сегодня по Москве. Все звонки к клиентам / разговоры дольше 60 секунд'} onClick={()=>setOpen(true)}>
   {counts?.alert&&<span aria-label={warning}>⚠</span>} Подмена {counts?`${counts.total} / ${counts.long}`:'— / —'}
  </button><Dialog open={open} onOpenChange={setOpen}><DialogContent className="client-detail-dialog masked-call-history-dialog"><DialogHeader>
-  <DialogTitle>Подмена</DialogTitle><DialogDescription>Сегодня по Москве. По часам показаны все вызовы к клиентам / разговоры дольше минуты после ответа.</DialogDescription>
+  <div className="mask-heading"><DialogTitle>Подмена</DialogTitle>
+   {admin&&<button className="secondary" aria-expanded={settings} onClick={()=>setSettings(v=>!v)}>Стоп-слова и ЧС</button>}
+  </div><DialogDescription>Сегодня по Москве. По часам показаны все вызовы к клиентам / разговоры дольше минуты после ответа.</DialogDescription>
  </DialogHeader><div className="sheet-body stack">
+  {admin&&settings&&<MaskedStopWords refresh={()=>setRefresh(v=>v+1)}/>}
   <div className="masked-call-toolbar"><div className="masked-call-filters">
   <label className="masked-order-search"><span>Номер заказа</span><span className="search"><Search size={17} aria-hidden="true"/><input type="search" value={input} maxLength={120} placeholder="Поиск по заказу за всё время" onChange={e=>{setSelection(null);setInput(e.target.value);}}/></span></label>
   <div className="row" style={{display:'flex',flexWrap:'wrap',gap:6}}>{(Object.keys(callRanges) as CallRange[]).map(key=><button key={key} className={!selection?.longOnly&&key===range?'primary':'secondary'} aria-pressed={!selection?.longOnly&&key===range} onClick={()=>{if(selection?.longOnly)setSelection({...selection,longOnly:false});setRange(key);setOffset(0);}}>{callRanges[key]} · {page?.counts?.[key]??'—'}</button>)}</div>
@@ -77,7 +87,7 @@ export function MaskedCallHistory(){
    ? `${String(selection.hour).padStart(2,'0')}:00 МСК · ${hourCounts?.total??'—'} / ${hourCounts?.long??'—'} · ${selectedLabel} — ${(selection.longOnly?hourCounts?.long:page?.counts?.[range])??'—'}`
    : query?'За всё время · '+query:'Сегодня, МСК'}</strong>{selection&&<button className="secondary" onClick={()=>{setSelection(null);setRange('all');setOffset(0);}}>За весь день</button>}</div>
   {error?<p role="alert">Не удалось загрузить звонки. <button className="secondary" onClick={()=>setRefresh(v=>v+1)}>Повторить</button></p>:!page?<p role="status">Загрузка…</p>:page.rows.length===0?<p>Звонков по выбранным условиям нет.</p>:<div className="masked-calls-list">{page.rows.map(call=><article key={call.id} className="masked-call-row">
-   <strong>{call.order_id}</strong>
+   <strong>{call.order_id}{call.phrase&&<small className="mask-match">«{call.phrase}» · {call.released_at?'Блокировка снята':!call.blocked?'Совпадение':call.identified?'В ЧС':'Номер скрыт'}</small>}</strong>
    <time dateTime={call.claimed_at}>{stamp(call.claimed_at,'Europe/Moscow')} МСК</time>
    <span>{call.bill_seconds==null?'Длительность пока неизвестна':call.bill_seconds+' сек после ответа'}</span>
    <span>С номера {call.caller_number||'не определён'} на {call.number?'+'+call.number:'подменный номер'}</span>

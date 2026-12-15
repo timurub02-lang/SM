@@ -1,0 +1,117 @@
+#!/opt/sm-call-analysis/bin/python
+"""Read only the caller's bridged receive track. Never pass recognized text to the CLI."""
+import audioop
+import json
+import logging
+import re
+import runpy
+import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+replacement = runpy.run_path(str(Path(__file__).with_name('crm-replacement.py')))
+ROOT = replacement['STOP_DIR']
+api = replacement['api']
+
+
+def match(words, phrases):
+    # Keep uncertain words as separators so they cannot join unrelated phrases.
+    speech = ' ' + ' '.join(
+        item['word'].lower().replace('ё', 'е') if item.get('conf', 0) >= .9 else '?'
+        for item in words
+    ) + ' '
+    return next((phrase for phrase in phrases if ' ' + phrase + ' ' in speech), None)
+
+
+def cli(command):
+    return subprocess.run(['/usr/sbin/asterisk', '-rx', command], text=True,
+                          capture_output=True, timeout=3, check=True).stdout
+
+
+def report(call_id, job, phrase):
+    payload = {'action': 'stopHit', 'callId': call_id, 'phrase': phrase,
+               'revision': job['rules']['revision']}
+    for attempt in range(3):
+        try:
+            result = api(payload)
+            break
+        except (OSError, ValueError):
+            if attempt == 2:
+                raise
+            time.sleep(.5)
+    channel = job['channel']
+    if not result.get('hangup') or not re.fullmatch(r'PJSIP/[a-zA-Z0-9_.-]+-[0-9a-fA-F]+', channel):
+        return
+    # The channel may have closed while CRM committed the block.
+    info = cli('core show channel ' + channel)
+    if 'CRM_CALL_ID=' + call_id in info.split():
+        cli('channel request hangup ' + channel)
+    elif 'CRM_CALL_ID=' in info:
+        logging.warning('Call identity mismatch for %s', call_id)
+
+
+def detect(source, recognizer, phrases):
+    last_audio = time.monotonic()
+    resample = None
+    while time.monotonic() - last_audio < 4:
+        chunk = source.read(8000)
+        if not chunk:
+            time.sleep(.15)
+            continue
+        last_audio = time.monotonic()
+        pcm, resample = audioop.ratecv(chunk, 2, 1, 8000, 16000, resample)
+        if recognizer.AcceptWaveform(pcm):
+            words = json.loads(recognizer.Result()).get('result', [])
+        else:
+            words = json.loads(recognizer.PartialResult()).get('partial_result', [])
+        phrase = match(words, phrases)
+        if phrase:
+            return phrase
+    return match(json.loads(recognizer.FinalResult()).get('result', []), phrases)
+
+
+def watch(path, model):
+    from vosk import KaldiRecognizer
+    try:
+        job = json.loads(path.read_text())
+        recognizer = KaldiRecognizer(model, 16000)
+        recognizer.SetWords(True)
+        recognizer.SetPartialWords(True)
+        with path.with_suffix('.sln').open('rb') as source:
+            phrase = detect(source, recognizer, job['rules']['words'])
+        if phrase:
+            report(path.stem, job, phrase)
+    except Exception as error:
+        logging.warning('Monitor failed for %s: %s', path.stem, type(error).__name__)
+    finally:
+        path.unlink(missing_ok=True)
+        path.with_suffix('.sln').unlink(missing_ok=True)
+
+
+def main():
+    from vosk import Model, SetLogLevel
+    SetLogLevel(-1)
+    model = Model('/opt/sm-call-analysis/models/vosk-model-small-ru-0.22')
+    running = {}
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        while True:
+            (ROOT/'ready').touch()
+            running = {p: task for p, task in running.items() if not task.done()}
+            for path in ROOT.glob('*.json'):
+                if path in running or not re.fullmatch('[a-f0-9]{32}', path.stem):
+                    continue
+                audio = path.with_suffix('.sln')
+                try:
+                    if audio.exists() and audio.stat().st_size:
+                        running[path] = pool.submit(watch, path, model)
+                    elif time.time() - path.stat().st_mtime > 90:
+                        path.unlink(missing_ok=True)
+                        audio.unlink(missing_ok=True)
+                except FileNotFoundError:
+                    continue
+            time.sleep(.25)
+
+
+if __name__ == '__main__':
+    main()
