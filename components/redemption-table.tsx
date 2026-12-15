@@ -23,6 +23,7 @@ import {Dialog,DialogContent,DialogHeader,DialogTitle} from './ui/dialog';
 const dateLabel=(s:string)=>s?s.slice(0,10).split('-').reverse().join('.'):'—';
 export function RedemptionTable({employee,settings,setSettings,operatorQueue=false,incomingRequest,onIncomingClose}:{incomingRequest?:{orderId:string;incomingId:string};onIncomingClose?:()=>void;operatorQueue?:boolean;employee:Employee;settings:boolean;setSettings:(open:boolean)=>void}){
  const [data,setData]=useState<any>(null),[search,setSearch]=useState(''),[archive,setArchive]=useState(''),[selected,setSelected]=useState<any>(null),[edit,setEdit]=useState<any>(null),[action,setAction]=useState(''),[result,setResult]=useState(''),[date,setDate]=useState(''),[comment,setComment]=useState(''),[config,setConfig]=useState<any>(null),[projects,setProjects]=useState<any[]>([]),[busy,setBusy]=useState(false),[detail,setDetail]=useState<any>(null);
+ const [fullDayStats,setFullDayStats]=useState(false);
  const [archiveRefresh,setArchiveRefresh]=useState(0);
  const nightLocked=useRedemptionReadonly(data?.serverTime);
  const mainTableOnly=['operator','department_head'].includes(employee.role);
@@ -117,6 +118,12 @@ export function RedemptionTable({employee,settings,setSettings,operatorQueue=fal
   if(['admin','redemption'].includes(employee.role))tabs.push({id:'confirm',label:`Подтвердить дату доставки · ${data.confirmationCount||0}`},{id:'returns',label:`Подтвердить возврат · ${data.returnCount||0}`});
   tabs.push({id:'all',label:'История'});
  }
+ const statField=fullDayStats?'count':'morningCount';
+ const statBadges=(role:string)=>data.stats.filter((s:any)=>s.role===role)
+  .sort((a:any,b:any)=>b[statField]-a[statField]||a.name.localeCompare(b.name,'ru'))
+  .map((s:any)=><span key={s.id} className={'redemption-stat'+(role==='redemption'?' redemption-stat-buyout':'')} title={(role==='redemption'?'Отдел выкупа':'РК')+' · '+s.name}>
+   <span>{s.departmentLabel||s.name}</span><b>{s[statField]}</b>
+  </span>);
  const trackHeading=canSelectTracks?<label className="redemption-track-mode" title="Включено — выделяются и копируются только треки"><span>Трек СДЭК</span><Switch aria-label="Выделять только треки" checked={tracksOnly} onCheckedChange={setTrackSelectionEnabled}/></label>:'Трек СДЭК';
  return <div className="stack redemption" ref={trackContainer}>{!incomingRequest&&<>
   <div className="redemption-header">
@@ -148,12 +155,16 @@ export function RedemptionTable({employee,settings,setSettings,operatorQueue=fal
    </div>
    {!operatorQueue&&data.stats?.length>0&&(!archiveOrder||employee.role==='admin')&&<div className="redemption-summary">
     <div className="tabs-line redemption-mini-stats" role="group" aria-label="Обработано заказов" title="За день каждый заказ засчитывается сотруднику один раз. НД засчитывается только первым действием дня.">
-     <span className="muted">Обработано · {dateLabel(actionDay)}</span>
-     {['department_head','redemption'].map(role=>data.stats.filter((s:any)=>(s.role||'department_head')===role).map((s:any)=>
-      <span key={s.id} className={'redemption-stat'+(role==='redemption'?' redemption-stat-buyout':'')} title={(role==='redemption'?'Отдел выкупа':'РК')+' · '+s.name}>
-       <span>{s.departmentLabel||s.name}</span><b>{s.count}</b>
-      </span>
-     ))}
+     <div className="redemption-stats-row">
+      <span className="muted">Обработано · {dateLabel(actionDay)}</span>
+      {statBadges('department_head')}
+     </div>
+     <button type="button" role="switch" aria-label="Показать обработанные заказы за весь день" aria-checked={fullDayStats}
+      className="redemption-stats-period" title="Выключено — с 08:00 до 11:00 МСК. Включено — за весь день."
+      onClick={()=>setFullDayStats(value=>!value)}>
+      <span aria-hidden="true" className="redemption-head-switch-track"/>{fullDayStats?'Весь день':'08:00–11:00'}
+     </button>
+     {data.stats.some((s:any)=>s.role==='redemption')&&<div className="redemption-stats-row redemption-stats-buyout">{statBadges('redemption')}</div>}
     </div>
     {!archiveOrder&&tab!=='archive'&&<small className="muted redemption-day-counts">За сегодня: {data.dayCounts?.total||0} · Утром: {data.dayCounts?.morning||0} · Добавилось: {data.dayCounts?.added||0} · Без автора: {data.dayCounts?.withoutAuthor||0}</small>}
    </div>}
