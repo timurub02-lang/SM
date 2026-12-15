@@ -1,3 +1,4 @@
+import {canPlayIncomingCall} from '@/lib/incoming-call-history';
 import {canReviewCalls} from '@/lib/call-review-access';
 import {canPlayMissedRecording,canReadIncomingClient} from '@/lib/incoming';
 import {open} from 'node:fs/promises';
@@ -19,7 +20,10 @@ export const GET=authenticated(async req=>{
  if(masked&&!review&&!['admin','redemption'].includes(e.role))return new Response(null,{status:403});
  await initPhone(db());const c=await db().prepare(masked?'SELECT * FROM replacement_calls WHERE id=?':'SELECT * FROM phone_calls WHERE id=?').bind(id).first<PhoneCall>();
  const missedId=new URL(req.url).searchParams.get('missedIncomingId');
- if(review){
+ const requestId=new URL(req.url).searchParams.get('requestId');
+ if(requestId!==null){
+  if(!requestId||masked||review||incomingId||missedId||!c?.recording||!await canPlayIncomingCall(db(),e,requestId,id))return new Response(null,{status:403});
+ }else if(review){
   if(!c?.recording||(!c.order_id&&!c.client_id))return new Response(null,{status:403});
  }else if(missedId&&!masked){
   if(!c?.recording||!await canPlayMissedRecording(db(),e,missedId,id))return new Response(null,{status:403});

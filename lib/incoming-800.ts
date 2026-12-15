@@ -27,6 +27,7 @@ export async function initIncoming800(d:Db){
   await d.prepare(`CREATE TABLE IF NOT EXISTS incoming_800_events(
    id TEXT PRIMARY KEY,payload TEXT NOT NULL,received_at TEXT NOT NULL,
    disposition TEXT NOT NULL DEFAULT 'pending',request_id TEXT,reason TEXT NOT NULL DEFAULT '')`).run();
+  await d.prepare('CREATE INDEX IF NOT EXISTS incoming_800_by_request ON incoming_800_events(request_id)').run();
  })();initialized.set(d,pending);pending.catch(()=>initialized.delete(d));}
  await pending;
 }

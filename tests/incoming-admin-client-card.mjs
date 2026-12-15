@@ -3,20 +3,23 @@ import {build} from 'esbuild';
 // Render the real inbox JSX with an empty client cache; child widgets are irrelevant to navigation.
 globalThis.__incomingTab='free';
 const built=await build({entryPoints:['components/incoming-inbox.tsx'],bundle:true,write:false,platform:'node',format:'esm',jsx:'automatic',logLevel:'silent',plugins:[{name:'inbox-view',setup(api){
- api.onResolve({filter:/^(react(?:\/jsx-runtime)?|lucide-react|\.\/browser-phone|\.\/ui\/dialog|\.\/incoming-client-link|\.\/incoming-order-actions|\.\/operator-select)$/},args=>({path:args.path,namespace:'view'}));
- api.onLoad({filter:/.*/,namespace:'view'},({path})=>({contents:path==='react'?'export const useRef=v=>({current:v});export const useState=v=>[v===\"known\"?globalThis.__incomingTab:v,()=>{}];':path==='react/jsx-runtime'?'export const jsx=(type,props)=>({type,props});export const jsxs=jsx;export const Fragment=\"fragment\";':'export const PhoneIncoming=()=>null,ChevronRight=()=>null,CallButton=()=>null,Dialog=()=>null,DialogContent=()=>null,DialogHeader=()=>null,DialogTitle=()=>null,DialogDescription=()=>null,IncomingClientLink=()=>null,IncomingOrderActions=()=>null,OperatorSelect=()=>null;'}));
+ api.onResolve({filter:/^(react(?:\/jsx-runtime)?|lucide-react|\.\/call-history|\.\/browser-phone|\.\/ui\/dialog|\.\/incoming-client-link|\.\/incoming-order-actions|\.\/operator-select)$/},args=>({path:args.path,namespace:'view'}));
+ api.onLoad({filter:/.*/,namespace:'view'},({path})=>({contents:path==='react'?'export const useRef=v=>({current:v});export const useState=v=>[v===\"known\"?globalThis.__incomingTab:v,()=>{}];':path==='react/jsx-runtime'?'export const jsx=(type,props)=>({type,props});export const jsxs=jsx;export const Fragment=\"fragment\";':'export const PhoneIncoming=()=>null,ChevronRight=()=>null,CallHistory=()=>null,CallButton=()=>null,Dialog=()=>null,DialogContent=()=>null,DialogHeader=()=>null,DialogTitle=()=>null,DialogDescription=()=>null,IncomingClientLink=()=>null,IncomingOrderActions=()=>null,OperatorSelect=()=>null;'}));
 }}]});
 const {IncomingInbox}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
 const item={id:'incoming-test',clientId:'client-test',clientName:'Synthetic client',at:'2026-11-14T12:00:00Z',clientOwnerId:'',hasActiveOrder:false,sharedQueue:true};
 function render(role,itemPatch={},clients=[],tab='free'){
  globalThis.__incomingTab=tab;const opened=[];
  const tree=IncomingInbox({items:[{...item,...itemPatch}],clients,employees:[],employee:{id:'actor',role},busy:false,onOpenClient:(...args)=>opened.push(args)});
- const cards=[],buttons=[],ndTabs=[],ndActions=[],callTargets=[];function walk(node){if(Array.isArray(node)){node.forEach(walk);return;}if(!node||typeof node!=='object')return;if(node.props?.target?.mode)callTargets.push(node.props.target);if(node.type==='details'&&node.props.className?.includes('incoming-card'))cards.push(node);if(node.type==='button'&&node.props.children==='Карточка клиента')buttons.push(node);if(node.type==='button'&&node.props['aria-label']?.startsWith('НД:'))ndTabs.push(node);if(node.type==='button'&&node.props.children==='Недозвон')ndActions.push(node);walk(node.props?.children);}
- walk(tree);return {buttons,opened,cards,ndTabs,ndActions,callTargets};
+ const history=[],cards=[],buttons=[],ndTabs=[],ndActions=[],callTargets=[];function walk(node){if(Array.isArray(node)){node.forEach(walk);return;}if(!node||typeof node!=='object')return;if(node.type==='button'&&node.props.children==='История звонков')history.push(node);if(node.props?.target?.mode)callTargets.push(node.props.target);if(node.type==='details'&&node.props.className?.includes('incoming-card'))cards.push(node);if(node.type==='button'&&node.props.children==='Карточка клиента')buttons.push(node);if(node.type==='button'&&node.props['aria-label']?.startsWith('НД:'))ndTabs.push(node);if(node.type==='button'&&node.props.children==='Недозвон')ndActions.push(node);walk(node.props?.children);}
+ walk(tree);return {history,buttons,opened,cards,ndTabs,ndActions,callTargets};
 }
 for(const [patch,tab] of [[{},'free'],[{clientOwnerId:'other'},'known'],[{closedAt:'2026-11-14T13:00:00Z'},'closed']]){
  const view=render('admin',patch,[],tab);assert.equal(view.buttons.length,1,'Admin card navigation must not depend on the client cache');
  view.buttons[0].props.onClick();assert.deepEqual(view.opened,[[item.clientId,patch.closedAt?undefined:item.id]]);
+}
+for(const [patch,tab] of [[{clientId:undefined},'unknown'],[{closedAt:item.at,clientId:undefined},'closed'],[{},'free'],[{hasActiveOrder:true,clientOwnerId:'owner'},'known'],[{spam:true},'spam']]){
+ assert.equal(render('admin',patch,[],tab).history.length,1,'History without ND: '+tab);
 }
 assert.equal(render('admin',{clientId:undefined},[],'unknown').buttons.length,0);
 assert.equal(render('admin',{spam:true},[],'spam').buttons.length,0);

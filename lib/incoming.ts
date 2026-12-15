@@ -30,6 +30,7 @@ async function initializeIncoming(d:Db){
  }
  await d.prepare('CREATE INDEX IF NOT EXISTS incoming_open_phone ON incoming_calls(phone,closed_at)').run();
  await initProtection(d);
+ await d.prepare('CREATE INDEX IF NOT EXISTS incoming_attempts_request ON incoming_attempts(request_id,at) WHERE request_id IS NOT NULL').run();
   await d.prepare("UPDATE incoming_calls SET assignee_id=(SELECT json_extract(c.data,'$.owner') FROM clients c WHERE c.id=incoming_calls.client_id),department_id=COALESCE((SELECT json_extract(e.data,'$.department') FROM employees e JOIN clients c ON e.id=json_extract(c.data,'$.owner') WHERE c.id=incoming_calls.client_id),''),shared_queue=0 WHERE closed_at IS NULL AND (assignee_id IS NOT (SELECT json_extract(c.data,'$.owner') FROM clients c WHERE c.id=incoming_calls.client_id) OR shared_queue<>0) AND spam=0 AND COALESCE(handoff,'')='' AND NOT EXISTS(SELECT 1 FROM employees WHERE id=incoming_calls.assignee_id AND json_extract(data,'$.role')='redemption') AND EXISTS(SELECT 1 FROM clients c JOIN employees e ON e.id=json_extract(c.data,'$.owner') JOIN auth_accounts a ON a.employee_id=e.id AND a.enabled=1 WHERE c.id=incoming_calls.client_id AND json_extract(e.data,'$.role')='operator') AND EXISTS(SELECT 1 FROM orders o WHERE o.client_id=incoming_calls.client_id AND json_extract(o.data,'$.delivery') IN ('cdek_pickup','cdek_courier') AND json_extract(o.data,'$.status') NOT IN ('redeemed','refused','returned') AND (json_extract(o.data,'$.status') IN ('shipping','pickup') OR COALESCE(json_extract(o.data,'$.shippedAt'),'')<>'' OR COALESCE(json_extract(o.data,'$.cdekTransferredAt'),'')<>''))").run();
  await initPhone(d);
  await initMissedHistory(d);
@@ -117,11 +118,14 @@ export async function incomingForAction(d:Db,id:string,e:Employee,staff:Employee
  if(clientId!==undefined&&row.client_id!==clientId)throw Error('Обращение относится к другому клиенту');
  return row;
 }
-export async function canPlayMissedRecording(d:Db,e:Employee,id:string,callId:string){
+export async function visibleIncoming(d:Db,e:Employee,id:string){
  await initIncoming(d);
  const row=await d.prepare(`SELECT i.*,a.data AS assignee FROM incoming_calls i
   LEFT JOIN employees a ON a.id=i.assignee_id WHERE i.id=?`).bind(id).first() as (Row&{assignee:string|null})|null;
- if(!row||!seesIncoming(row,e,row.assignee?[JSON.parse(row.assignee)]:[]))return false;
+ return row&&seesIncoming(row,e,row.assignee?[JSON.parse(row.assignee)]:[])?row:null;
+}
+export async function canPlayMissedRecording(d:Db,e:Employee,id:string,callId:string){
+ if(!await visibleIncoming(d,e,id))return false;
  const history=await readMissedHistory(d,[id]);
  return !!history.get(id)?.some(m=>m.recording===callId);
 }

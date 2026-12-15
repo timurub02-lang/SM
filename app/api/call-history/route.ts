@@ -1,3 +1,4 @@
+import {incomingCallHistory} from '@/lib/incoming-call-history';
 import {canReadIncomingClient} from '@/lib/incoming';
 import {employeeCallJournal} from '@/lib/employee-call-journal';
 import {authenticated} from '@/lib/api-auth';
@@ -10,9 +11,14 @@ export const GET=authenticated(async req=>{
  const e=(await getChatGPTUser())?.employee,url=new URL(req.url),clientId=url.searchParams.get('clientId')||undefined,orderId=url.searchParams.get('orderId')||undefined;
  const employeeId=url.searchParams.get('employeeId'),incomingId=url.searchParams.get('incomingId');
  if(employeeId){if(!e||e.role!=='admin')return Response.json({error:'Журнал сотрудников доступен администратору'},{status:403});return Response.json({calls:await employeeCallJournal(db(),e,employeeId)},{headers:{'Cache-Control':'no-store'}});}
+ const before=Number(url.searchParams.get('before')||Number.MAX_SAFE_INTEGER);if(!Number.isSafeInteger(before)||before<1)return Response.json({error:'Неверная страница'},{status:400});
+ const requestId=url.searchParams.get('requestId');
+ if(requestId!==null){
+  const page=e&&requestId&&!clientId&&!orderId&&!incomingId?await incomingCallHistory(db(),e,requestId,before):null;
+  return page?Response.json(page,{headers:{'Cache-Control':'no-store'}}):Response.json({error:'История звонков недоступна'},{status:403});
+ }
  if(!e||!!clientId===!!orderId||!(incomingId?!!clientId&&await canReadIncomingClient(db(),e,incomingId,clientId):await phoneScope(db(),e,{clientId,orderId})))return Response.json({error:'История звонков недоступна'},{status:403});
  await initPhone(db());
- const before=Number(url.searchParams.get('before')||Number.MAX_SAFE_INTEGER);if(!Number.isSafeInteger(before)||before<1)return Response.json({error:'Неверная страница'},{status:400});
  const rows=(await db().prepare(`SELECT c.*,EXISTS(SELECT 1 FROM sk_widget_calls w WHERE w.call_id=c.id) AS sk_widget,a.auto_kind,a.auto_reason,a.analyzed_at,a.manual_kind,a.manual_name,a.manual_at FROM phone_calls c LEFT JOIN phone_call_analysis a ON a.call_id=c.id WHERE ${orderId?'order_id':'client_id'}=? AND seq<? ORDER BY seq DESC LIMIT 51`).bind(orderId||clientId!,before).all()).results as (PhoneCall&{seq:number})[];
  const ids=rows.slice(0,50).map(c=>c.id);
  const comments=ids.length?(await db().prepare(`SELECT id,call_id,actor_name,text,at FROM phone_call_comments WHERE call_id IN (${ids.map(()=>'?').join(',')}) ORDER BY at,id`).bind(...ids).all()).results:[];

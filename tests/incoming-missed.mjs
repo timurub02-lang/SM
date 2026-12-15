@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {openDatabase} from '../server/sqlite.ts';
 import {initIncoming,markIncomingMissed,readIncoming,canPlayMissedRecording} from '../lib/incoming.ts';
+import {incomingCallHistory,canPlayIncomingCall} from '../lib/incoming-call-history.ts';
+import {createPhoneCall} from '../lib/phone-store.ts';
 import {initMissedHistory} from '../lib/incoming-missed-history.ts';
 import {incomingCounts,incomingIsMissed,isNewIncoming} from '../lib/incoming-status.ts';
 const d=openDatabase(':memory:'),now='2026-11-17T10:00:00.000Z',until='2026-11-17T11:00:00.000Z';
@@ -45,6 +47,20 @@ try{
  // The same client can call again after closure. Attempts and recordings belong to each request.
  const tomorrow='2026-11-18T10:00:00.000Z';
  await d.prepare("INSERT INTO incoming_calls(id,client_id,assignee_id,department_id,at,phone,called_number) VALUES('next','c','operator','1',?,'1','2')").bind(tomorrow).run();
+ const page=(actor,id,before=Number.MAX_SAFE_INTEGER)=>incomingCallHistory(d,actor,id,before);
+ assert.equal(await page({...e,id:'foreign'},'operator'),null);
+ assert.deepEqual((await page(e,'operator')).calls.map(c=>c.id),[recording]);
+ assert.equal(await canPlayIncomingCall(d,e,'operator',recording),true);
+ assert.equal(await canPlayIncomingCall(d,e,'next',recording),false);
+ assert.equal(await canPlayIncomingCall(d,staff[0],'operator',unrelated),false);
+ assert.equal(await page(e,'unknown'),null);
+ assert.equal(await page(staff[2],'admin'),null);
+ assert.deepEqual((await page(staff[2],'unknown')).received,[now]);
+ const cardCall={id:'4'.repeat(32),clientId:'c',orderId:'o',actor:e,echo:true,historyRequestId:'next'};
+ await assert.rejects(createPhoneCall(d,{...cardCall,clientId:'other'}),/другому клиенту/);
+ await createPhoneCall(d,cardCall);
+ assert.deepEqual((await page(staff[2],'next')).calls.map(c=>c.id),[cardCall.id]);
+ assert.equal(await canPlayIncomingCall(d,staff[2],'operator',cardCall.id),false);
  const next=async()=>(await readIncoming(d,e,staff,[])).find(i=>i.id==='next');
  assert.equal((await next()).missedHistory?.length||0,0);
  const clientCall='3'.repeat(32);
