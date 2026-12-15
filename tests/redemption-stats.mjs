@@ -19,7 +19,7 @@ try{
  await event('old','ivan','date','2026-10-15T20:59:00Z');await event('midnight','ivan','date','2026-10-15T21:00:00Z');assert.deepEqual(await get(),{ivan:3,maria:2});
  await d.prepare('INSERT INTO redemption_archives VALUES(?,?)').bind('2026-10-16','2026-10-16T16:50:00Z').run();
  await event('late','maria','work','2026-10-16T17:00:00Z');assert.deepEqual(await get(true),{ivan:3,maria:2});assert.deepEqual(await get(),{ivan:3,maria:3});
- assert.deepEqual(await redemptionStats(d,{id:'ivan',role:'department_head'},'2026-10-16'),[{id:'ivan',name:'Иван',role:'department_head',count:3}]);
+ assert.deepEqual(await redemptionStats(d,{id:'ivan',role:'department_head'},'2026-10-16'),[{id:'ivan',name:'Иван',role:'department_head',count:3,morningCount:0}]);
  assert.deepEqual(await redemptionStats(d,{id:'op',role:'operator'},'2026-10-16'),[]);
  await d.prepare('INSERT INTO employees VALUES(?,?)').bind('E-e9adef48-6ff',JSON.stringify({name:'Эмиль',role:'department_head'})).run();
  await event('emil-order','E-e9adef48-6ff','work');
@@ -39,5 +39,21 @@ try{
  await d.prepare('UPDATE employees SET data=? WHERE id=?').bind(JSON.stringify({name:'Мария',role:'department_head',department:'MNV_'}),'maria').run();
  const labels=Object.fromEntries((await redemptionStats(d,admin,'2026-10-16')).map(s=>[s.id,s.departmentLabel]));
  assert.equal(labels.ivan,'SKP');assert.equal(labels.maria,'MNV');assert.equal(labels.buyer,undefined);
+ const periods=async(actor=admin,archive=false)=>Object.fromEntries((await redemptionStats(d,actor,'2026-10-16',archive)).map(s=>[s.id,[s.morningCount,s.count]]));
+ await event('before','ivan','work','2026-10-16T04:59:59.999Z');
+ await event('start','ivan','date','2026-10-16T05:00:00.000Z');
+ await event('start','ivan','work','2026-10-16T06:00:00.000Z');
+ await event('start','ivan','work','2026-10-16T09:00:00.000Z');
+ await event('start','maria','nd','2026-10-16T06:01:00.000Z');
+ await event('last','maria','nd','2026-10-16T07:59:59.999Z');
+ await event('end','maria','date','2026-10-16T08:00:00.000Z');
+ await event('shared','op','work','2026-10-16T04:55:00.000Z');
+ await event('shared','ivan','nd','2026-10-16T05:10:00.000Z');
+ await event('buyout','buyer','work','2026-10-16T06:30:00.000Z');
+ await event('comment-only','buyer','date','2026-10-16T06:30:00.000Z','comment');
+ assert.deepEqual(await periods(),{ivan:[1,5],maria:[1,5],buyer:[1,4],other:[0,0]});
+ assert.deepEqual(await periods({role:'department_head',id:'ivan'}),{ivan:[1,5]});
+ await d.prepare('UPDATE redemption_archives SET at=?').bind('2026-10-16T06:15:00.000Z').run();
+ assert.deepEqual(await periods(admin,true),{ivan:[1,3],maria:[0,0],buyer:[0,0],other:[0,0]});
  console.log('Stats passed: independent authors, unique orders, first ND, overwrites, Moscow day, archive cutoff, role visibility');
 }finally{d.close();}
