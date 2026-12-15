@@ -9,6 +9,10 @@ try{
  await d.prepare("INSERT INTO settings VALUES('redemption-config',?)").bind(JSON.stringify({automatic:true,projectId:''})).run();
  await runRedemptionDay(d,new Date('2026-10-16T17:00:00Z'),forbidden);assert.equal(network,0);
  const base={order_id:'o',entered_at:'2026-10-15T12:00:00Z',phone:'+79990000000',track:'123',clientName:'Test',comments:[],login:'op',status:'CREATED',total:100};
+ const seller=row=>redemptionLeads([row],'2026-10-16','https://crm.example')[0].custom_fields.FIELD_50000022935;
+ assert.equal(seller({...base,sellerAlias:'  Светлана Синицына  '}),'Светлана Синицына');
+ assert.equal(seller({...base,sellerAlias:'  '}),'op');
+ assert.equal(seller(base),'op','previously prepared snapshots retain login');
  assert.equal(redemptionLeads([{...base,testOnly:true}],'2026-10-16','https://crm.example').length,0);
  assert.equal(redemptionLeads([{...base,result:'delivered'}],'2026-10-16','https://crm.example').length,0);
  assert.equal(redemptionLeads([{...base,result:'date',resultDate:'2026-10-17'}],'2026-10-16','https://crm.example').length,0);
