@@ -145,6 +145,9 @@ jobs:
           sudo unshare --net bash -ec 'ip link set lo up; exec runuser -u "$1" -- "$2" --experimental-strip-types tests/incoming-800-http.mjs --asterisk' _ "$(id -un)" "$(command -v node)"
           python3 tests/phone-analysis.py
           python3 tests/phone-replacement-pbx.py
+          python3 tests/masked-stop-words.py
+          node --experimental-strip-types tests/phone-replacement.mjs
+          node --experimental-strip-types tests/masked-call-history.mjs
       - name: Upload isolated 8-800 prerelease tooling (never installed automatically)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
