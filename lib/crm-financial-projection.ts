@@ -1,7 +1,7 @@
 import {readPaidHistory} from './premium-paid-history.ts';
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee,Order,State} from './crm.ts';
-import {ledgerKey,ledgerRows,periodOrders,payrollVisible,premiumStagesByKey,nextPremiumPreview,orderKey,rowFromCalculation,type PremiumLedger,type PayrollRow,type PayrollOrder} from './premium-ledger.ts';
+import {ledgerKey,ledgerRows,periodOrders,payrollSigners,payrollVisible,premiumStagesByKey,nextPremiumPreview,orderKey,rowFromCalculation,type PremiumLedger,type PayrollRow,type PayrollOrder} from './premium-ledger.ts';
 import {premiumCalculation,premiumStaff,defaultPremiumRounding,type PremiumRounding,type PremiumSaved} from './premium-calculation.ts';
 import {premiumPeriods} from './premium-periods.ts';
 import {premiumStatistics} from './premium-statistics.ts';
@@ -39,7 +39,7 @@ export async function buildFinancialProjection(d:ActivityDb,_now=Date.now()):Pro
  for(const id of [...new Set([...premiumPeriods.map(p=>p.id),...Object.keys(ledger?.periods||{})])]){
   const p=ledger?.periods[id],input=adjustments[id]||{};
   const payroll=p?ledgerRows(ledger!,id,orders,employees,input):null;
-  const required=p?.status==='open'?[...new Set(payroll!.map(r=>r.department))].flatMap(department=>employees.filter(e=>e.role==='department_head'&&e.department===department&&e.leaderPremium).map(e=>({id:e.id,name:e.name,department}))):p?.signers||[];
+  const required=p?.status==='open'?payrollSigners([...new Set(payroll!.map(r=>r.department))],employees):p?.signers||[];
   const lifecycle:Lifecycle|null=p?{status:p.status,revision:ledger!.revision,activePeriod:ledger!.activePeriod,source:p.source,signers:required,signedIds:Object.keys(p.signatures),administrativeIds:Object.entries(p.signatures).filter(([id,signature])=>signature.by!==id).map(([id])=>id),allSigned:!!p.signers?.length&&p.signers.every(e=>!!p.signatures[e.id]),frozenAt:p.frozenAt,paidAt:p.paidAt}:null;
   // Before a ledger exists, the legacy head preview uses only orders visible to that head.
   const calculatedHeadRows=!p?Object.fromEntries(employees.filter(e=>e.role==='department_head'&&e.leaderPremium).flatMap(e=>premiumCalculation(orders,e,employees,id,input,ledger?.rounding).rows.filter(r=>r.employee.id===e.id).map(r=>[e.id,rowFromCalculation(r)]))):undefined;

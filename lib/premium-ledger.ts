@@ -3,6 +3,7 @@ import type {Employee,Order} from './crm.ts';
 import {premiumCalculation,defaultPremiumRounding,roundsPremium,roundPremium,type PremiumRounding,type PremiumAdjustment,type PremiumSaved} from './premium-calculation.ts';
 import {premiumOrders} from './premium-orders.ts';
 import {premiumPeriods} from './premium-periods.ts';
+import {isMnvFinanceHead} from './mnv-finance.ts';
 
 export type PayrollRow={dismissedAt?:string;roundTo50?:boolean;id:string;employeeId?:string;login:string;name:string;department:string;role:'operator'|'department_head';rate:number;volume:number;commission:number;salary:number;input:PremiumAdjustment;result:number|null;payout:number|null;terms?:Employee['leaderPremium']};
 export type PayrollOrder={id?:string;externalId:string;employeeId?:string;login:string;department:string;amount:number;amountUnknown?:boolean;historyOnly?:boolean};
@@ -42,7 +43,11 @@ function financialPeriodOrders(ledger:PremiumLedger,periodId:string,orders:Order
  });
 }
 export function payrollSigners(departments:string[],employees:Employee[]){
- return departments.flatMap(department=>employees.filter(e=>e.role==='department_head'&&e.department===department&&(department==='5'?e.login==='A_Emil':!!e.leaderPremium)).map(e=>({id:e.id,name:e.name,department})));
+ return departments.flatMap(department=>employees.filter(e=>{
+  if(e.department!==department||e.role!=='department_head')return false;
+  if(department==='MNV_')return isMnvFinanceHead(e);
+  return department==='5'?e.login==='A_Emil':!!e.leaderPremium;
+ }).map(e=>({id:e.id,name:e.name,department})));
 }
 export function partnerSigner(ledger:PremiumLedger|null,employees:Employee[]){
  if(!ledger)return null;
