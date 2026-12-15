@@ -52,7 +52,7 @@ export function PremiumPayroll({orders,employee,employees,period,view,group,onGr
  const totals=departmentTotals(rows);
  const normal=rows.filter(r=>!r.input.sz).reduce((sum,r)=>sum+(r.payout||0),0),sz=rows.filter(r=>r.input.sz).reduce((sum,r)=>sum+(r.payout||0),0);
  const financialReady=!readModel||readModel.status==='ready';
- const missing=rows.some(r=>r.result===null),editable=financialReady&&(delegated||['admin','department_head'].includes(employee.role))&&(!delegated||!lifecycle||lifecycle.status==='open')&&(!lifecycle||lifecycle.status!=='paid');
+ const missing=rows.some(r=>r.result===null),editable=financialReady&&(delegated||['admin','department_head'].includes(employee.role))&&lifecycle?.status!=='paid';
  const hasEmployee=(id:string)=>delegated?editableVersions[id]!==undefined:employees.some(e=>e.id===id);
  const departmentLocked=(department:string)=>!!lifecycle?.signers.some(s=>s.department===department&&lifecycle.signedIds.includes(s.id));
  async function save(){if(!edit||busy)return;readEpoch.current++;setBusy(true);setError('');try{const data=await request({employeeId:edit.employee.id,employeeVersion:edit.employee.version,revision:edit.revision,adjustment:edit.input,...(edit.employee.role==='operator'?{rate:edit.rate}:{})});receive(data);setEdit(null);await onReload();}catch(e){setError(e instanceof Error?e.message:'Ошибка сохранения');}finally{setBusy(false);}}
