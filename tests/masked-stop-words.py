@@ -31,3 +31,14 @@ watch.report(cid, job, 'фраза')
 assert commands[-1] == 'channel request hangup ' + job['channel']
 dialplan = Path('scripts/pbx/crm-incoming-dialplan.conf').read_text()
 assert 'b${CRM_STOP_TRACK})' in dialplan and '(denied),Hangup(21)' in dialplan
+
+import tempfile
+with tempfile.TemporaryDirectory() as folder:
+    watch.ROOT = Path(folder)
+    path = watch.ROOT / (cid + '.live')
+    path.write_text(job['channel'])
+    watch.api = lambda payload: {'finished': [], 'blocked': payload['ids']}
+    commands.clear()
+    watch.check_manual()
+    assert commands[-1] == 'channel request hangup ' + job['channel']
+    assert not path.exists()

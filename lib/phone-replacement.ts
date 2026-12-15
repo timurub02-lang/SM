@@ -19,6 +19,8 @@ export async function initReplacement(d:Db){
   d.prepare(`CREATE TRIGGER IF NOT EXISTS replacement_callback_release AFTER UPDATE OF released_at ON replacement_assignments WHEN NEW.released_at IS NOT NULL BEGIN DELETE FROM replacement_callbacks WHERE assignment_id=NEW.id; END`),
   d.prepare('CREATE TABLE IF NOT EXISTS replacement_calls(id TEXT PRIMARY KEY,assignment_id TEXT NOT NULL,order_id TEXT NOT NULL,caller_number TEXT NOT NULL,destination TEXT NOT NULL,direction TEXT NOT NULL,claimed_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT "dialing",detail TEXT,answered_at TEXT,ended_at TEXT,duration INTEGER,bill_seconds INTEGER,recording INTEGER NOT NULL DEFAULT 0,provider_at TEXT)'),
   d.prepare(`CREATE TABLE IF NOT EXISTS replacement_stop_hits(call_id TEXT PRIMARY KEY,phone TEXT NOT NULL,phrase TEXT NOT NULL,at TEXT NOT NULL,blocked INTEGER NOT NULL,released_at TEXT,released_by TEXT)`),
+  d.prepare(`CREATE TABLE IF NOT EXISTS replacement_manual_blocks(id TEXT PRIMARY KEY,phone TEXT NOT NULL,call_id TEXT NOT NULL,actor_id TEXT NOT NULL,at TEXT NOT NULL,released_at TEXT,released_by TEXT)`),
+  d.prepare('CREATE UNIQUE INDEX IF NOT EXISTS replacement_manual_active ON replacement_manual_blocks(phone) WHERE released_at IS NULL'),
   d.prepare('CREATE INDEX IF NOT EXISTS replacement_stop_active ON replacement_stop_hits(phone) WHERE blocked=1 AND released_at IS NULL'),
   d.prepare("INSERT OR IGNORE INTO settings(id,data) VALUES('masked-stop-words',?)").bind(JSON.stringify({words:[],block:false,revision:crypto.randomUUID()})),
   d.prepare("CREATE INDEX IF NOT EXISTS replacement_calls_long_time ON replacement_calls(claimed_at) WHERE direction='to_client' AND bill_seconds>60"),

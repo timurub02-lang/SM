@@ -40,8 +40,12 @@ def report(call_id, job, phrase):
             if attempt == 2:
                 raise
             time.sleep(.5)
-    channel = job['channel']
-    if not result.get('hangup') or not re.fullmatch(r'PJSIP/[a-zA-Z0-9_.-]+-[0-9a-fA-F]+', channel):
+    if result.get('hangup'):
+        hangup(call_id, job['channel'])
+
+
+def hangup(call_id, channel):
+    if not re.fullmatch(r'PJSIP/[a-zA-Z0-9_.-]+-[0-9a-fA-F]+', channel):
         return
     # The channel may have closed while CRM committed the block.
     info = cli('core show channel ' + channel)
@@ -89,14 +93,40 @@ def watch(path, model):
         path.with_suffix('.sln').unlink(missing_ok=True)
 
 
+def check_manual():
+    jobs = {}
+    for path in ROOT.glob('*.live'):
+        if not re.fullmatch('[a-f0-9]{32}', path.stem):
+            continue
+        if time.time() - path.stat().st_mtime > 1860:
+            path.unlink(missing_ok=True)
+        else:
+            jobs[path.stem] = path
+    if not jobs:
+        return
+    result = api({'action': 'manualCheck', 'ids': list(jobs)[:100]})
+    for call_id in result['finished']:
+        jobs[call_id].unlink(missing_ok=True)
+    for call_id in result['blocked']:
+        hangup(call_id, jobs[call_id].read_text())
+        jobs[call_id].unlink(missing_ok=True)
+
+
 def main():
     from vosk import Model, SetLogLevel
     SetLogLevel(-1)
     model = Model('/opt/sm-call-analysis/models/vosk-model-small-ru-0.22')
     running = {}
-    with ThreadPoolExecutor(max_workers=12) as pool:
+    next_check = 0
+    check = None
+    with ThreadPoolExecutor(max_workers=13) as pool:
         while True:
             (ROOT/'ready').touch()
+            if time.monotonic() >= next_check and (check is None or check.done()):
+                if check and check.exception():
+                    logging.warning('Cannot refresh manual blocks')
+                check = pool.submit(check_manual)
+                next_check = time.monotonic() + 4
             running = {p: task for p, task in running.items() if not task.done()}
             for path in ROOT.glob('*.json'):
                 if path in running or not re.fullmatch('[a-f0-9]{32}', path.stem):

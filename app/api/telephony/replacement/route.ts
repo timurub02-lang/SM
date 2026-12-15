@@ -1,3 +1,4 @@
+import {manualCheck} from '@/lib/masked-manual-blocks';
 import {recordStopHit,stopRules} from '@/lib/masked-stop-words';
 import {readLimitedText} from '@/lib/request-body';
 import {db} from '@/lib/db';
@@ -7,7 +8,9 @@ export const dynamic='force-dynamic';
 export async function GET(req:Request){if(!trustedPbx(req))return Response.json({error:'Запрещено'},{status:401});await initReplacement(db());return Response.json({numbers:(await db().prepare('SELECT number FROM replacement_numbers ORDER BY number').all()).results.map((r:any)=>r.number)});}
 export async function POST(req:Request){
  if(!trustedPbx(req))return Response.json({error:'Запрещено'},{status:401});
- try{const raw=await readLimitedText(req,1000000);if(raw.length>250000)throw Error();const p=JSON.parse(raw);await initReplacement(db());
+ try{const raw=await readLimitedText(req,1000000);if(raw.length>250000)throw Error();const p=JSON.parse(raw);
+ if(p.action==='manualCheck')return Response.json(await manualCheck(db(),p.ids));
+ await initReplacement(db());
  if(p.action==='stopHit'){
   if(!/^[a-f0-9]{32}$/.test(p.callId)||typeof p.phrase!=='string'||typeof p.revision!=='string')throw Error();
   return Response.json(await recordStopHit(db(),p));

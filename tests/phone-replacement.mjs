@@ -1,3 +1,4 @@
+import {changeManualBlock,manualBlockList,manualCheck} from '../lib/masked-manual-blocks.ts';
 import {maskedCallHistory} from '../lib/masked-call-history.ts';
 import {stopPanel,saveStopRules,recordStopHit,unblockStopNumber} from '../lib/masked-stop-words.ts';
 import assert from 'node:assert/strict';
@@ -63,6 +64,25 @@ try{
  assert.equal((await recordStopHit(d,review)).hangup,false);
  assert.equal((await stopPanel(d)).blocked.length,0);
  assert.equal((await maskedCallHistory(d,Date.now(),{range:'stop',query:'',offset:0})).counts.stop,2);
+ const manualId='b'.repeat(32);
+ await d.prepare("UPDATE replacement_calls SET id=? WHERE id='review'").bind(manualId).run();
+ const request={action:'manualBlock',id:manualId,phone:'79990000009'};
+ await assert.rejects(changeManualBlock(d,{...request,phone:'79990000000'},'admin'));
+ await changeManualBlock(d,request,'admin');
+ await changeManualBlock(d,request,'admin');
+ const blocks=await manualBlockList(d);
+ assert.equal(blocks.length,1);assert.equal(blocks[0].call_id,manualId);
+ assert.deepEqual(await manualCheck(d,[manualId]),{blocked:[manualId],finished:[]});
+ assert.equal((await replacementRoute(d,allocated[0].phone,'89990000009')).mode,'blocked');
+ const release={action:'manualRelease',id:blocks[0].id};
+ await changeManualBlock(d,release,'admin');
+ assert.equal((await manualBlockList(d)).length,0);
+ assert.equal((await replacementRoute(d,allocated[0].phone,'89990000009')).mode,'connect');
+ await changeManualBlock(d,request,'admin');
+ await changeManualBlock(d,release,'admin');
+ const latest=(await manualBlockList(d))[0];
+ assert.notEqual(latest.id,release.id);
+ await changeManualBlock(d,{...release,id:latest.id},'admin');
  // A checkbox save changes both directions immediately without touching the order.
  await d.prepare("UPDATE settings SET data=? WHERE id='phone-replacement'").bind(JSON.stringify({...config,enable:{crm:[],cdek:[]}})).run();
  for(const caller of ['79990000000','79990000006'])assert.equal((await replacementRoute(d,allocated[0].phone,caller)).mode,'wait');

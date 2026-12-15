@@ -38,7 +38,8 @@ export async function unblockStopNumber(d:ActivityDb,phone:string,at:string,acto
 }
 
 export async function stopBlocked(d:ActivityDb,phone:string){
- return !!phone&&!!await d.prepare('SELECT 1 FROM replacement_stop_hits WHERE phone=? AND blocked=1 AND released_at IS NULL LIMIT 1').bind(phone).first();
+ return !!phone&&!!await d.prepare(`SELECT 1 FROM replacement_stop_hits WHERE phone=? AND blocked=1 AND released_at IS NULL
+  UNION ALL SELECT 1 FROM replacement_manual_blocks WHERE phone=? AND released_at IS NULL LIMIT 1`).bind(phone,phone).first();
 }
 
 export async function recordStopHit(d:ActivityDb,p:{callId:string;phrase:string;revision:string}){

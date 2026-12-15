@@ -1141,3 +1141,9 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 .mask-blocked>div{justify-content:space-between;border-top:1px solid var(--border);padding:6px}
 .mask-blocked span{flex:1;overflow-wrap:anywhere}
 .mask-match{color:#b45309;font-size:12px}
+
+.mask-caller{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;flex-wrap:wrap}
+.mask-caller button.secondary.mask-add{padding:3px 7px;min-height:26px;font-size:12px;white-space:nowrap;color:#b42318;border-color:#e6b2ac}
+.mask-caller button.mask-add:disabled{cursor:default}
+.manual-block-row small{display:block;color:var(--muted-foreground)}
+@container(min-width:821px){.manual-block-row{grid-template-columns:1fr 1.4fr 1.4fr auto 1.6fr}}

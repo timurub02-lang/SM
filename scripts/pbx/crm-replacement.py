@@ -19,10 +19,13 @@ def agi(command):
 STOP_DIR=Path('/run/sm-mask-stop')
 def watch_caller(env,call_id,result):
     rules=result.get('stopRules')
-    if result.get('direction')!='to_client' or not rules or not rules.get('words'): return
+    if result.get('direction')!='to_client': return
     try:
         if time.time()-(STOP_DIR/'ready').stat().st_mtime>10: return
         path=STOP_DIR/(call_id+'.tmp')
+        path.write_text(env['agi_channel'])
+        path.replace(path.with_suffix('.live'))
+        if not rules or not rules.get('words'): return
         path.write_text(json.dumps({'channel':env['agi_channel'],'rules':rules}))
         path.replace(path.with_suffix('.json'))
         agi('SET VARIABLE CRM_STOP_TRACK r('+str(STOP_DIR/call_id)+'.sln)')
