@@ -152,8 +152,8 @@ async function handlePOST(req:Request){
    const managerRow=await d.prepare("SELECT data FROM employees WHERE id=?").bind(c.order.manager).first<{data:string}>();
    const senderAlias=managerRow?String(JSON.parse(managerRow.data).alias||"").trim():"";
    if(!senderAlias)throw Error("Укажите псевдоним оператора в карточке сотрудника перед выгрузкой в СДЭК");
-   const payload=shipmentPayload(c.order,JSON.parse(clientRow.data) as Client,products.results.map(x=>JSON.parse(x.data)),form,senderAlias);
    const t=c.order.cdekTariff!,routing=await orderRouting(c.order);
+   const payload=shipmentPayload(c.order,JSON.parse(clientRow.data) as Client,products.results.map(x=>JSON.parse(x.data)),form,senderAlias,routing.config.shipmentComment);
    const slot=routing.choice?.slot??t.slot,account=routing.accounts.find(a=>a.slot===slot)?.name||t.account;
    if(!routing.accounts.some(a=>a.configured&&a.slot===slot))throw Error('СДЭК: пересчитайте доставку с аккаунтом этого отдела');
    const api=await apiFor(slot);
