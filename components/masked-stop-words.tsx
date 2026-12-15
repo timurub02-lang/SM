@@ -1,64 +1,53 @@
 "use client";
-import {useEffect,useState} from 'react';
-import type {StopPanel} from '../lib/masked-stop-words';
-import {stamp} from '../lib/crm';
+import {useState} from 'react';
+import type {RuleKind,StopPanel} from '../lib/masked-stop-words';
 
-async function requestPanel(payload?:object):Promise<StopPanel>{
+export async function requestPanel(payload?:object,signal?:AbortSignal):Promise<StopPanel>{
  const response=await fetch('/api/phone-replacement?stopWords=1',{
-  cache:'no-store',...(payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})
+  cache:'no-store',signal,...(payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})
  });
  const result=await response.json() as StopPanel&{error?:string};
  if(!response.ok)throw Error(result.error||'Не удалось загрузить настройки');
  return result;
 }
 
-export function MaskedStopWords({refresh}:{refresh:()=>void}){
- const [panel,setPanel]=useState<StopPanel|null>(null);
- const [text,setText]=useState(''),[block,setBlock]=useState(false);
+export const ruleLabels={stop:'Стоп-слова',required:'Нужные слова'};
+export function MaskedStopWords({kind,panel,onSaved}:{kind:RuleKind;panel:StopPanel;onSaved:(panel:StopPanel)=>void}){
+ const required=kind==='required';
+ const list=required?panel.required:panel;
+ const [revision,setRevision]=useState(panel.revision);
+ const [enabled,setEnabled]=useState(panel.mode===kind);
+ const [seconds,setSeconds]=useState(String(panel.required.seconds));
+ const [text,setText]=useState(list.words.join('\n')),[block,setBlock]=useState(list.block);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
- function display(next:StopPanel){
-  setPanel(next);setText(next.words.join('\n'));setBlock(next.block);
- }
- useEffect(()=>{
-  let active=true;
-  requestPanel().then(next=>{if(active)display(next);}).catch(()=>{if(active)setError('Не удалось загрузить настройки. Откройте их ещё раз.');});
-  return ()=>{active=false;};
- },[]);
+ const conflict=revision!==panel.revision;
  async function save(){
   setBusy(true);setError('');setMessage('');
   try{
-   const next=await requestPanel({action:'stopWords',revision:panel?.revision,words:text.split('\n').map(s=>s.trim()).filter(Boolean),block});
-   display(next);setMessage('Сохранено. Правила применятся к новым звонкам.');
+   const next=await requestPanel({action:'stopWords',kind,enabled,revision,words:text.split('\n').map(s=>s.trim()).filter(Boolean),block,
+    ...(required?{seconds:Number(seconds)}:{})});
+   setRevision(next.revision);setText((required?next.required:next).words.join('\n'));
+   setMessage('Сохранено. Настройки применятся к новым звонкам.');onSaved(next);
   }catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить');}
   finally{setBusy(false);}
  }
- async function unblock(phone:string,at:string){
-  if(!panel||!window.confirm('Разрешить звонки через подмену для +'+phone+'?'))return;
-  setBusy(true);setError('');setMessage('');
-  try{
-   const result=await requestPanel({action:'unblockStop',phone,at});
-   setPanel({...panel,blocked:result.blocked});refresh();
-  }catch{setError('Не удалось снять блокировку. Повторите попытку.');}
-  finally{setBusy(false);}
- }
- return <section className="mask-rules" aria-label="Настройки стоп-слов">
-  {error&&<p role="alert">{error}</p>}
-  {message&&<p role="status">{message}</p>}
-  {!panel?!error&&<span>Загрузка…</span>:<>
-   <div>
-    <label>Стоп-слова и фразы звонящего
-     <textarea rows={4} disabled={busy} placeholder="По одному слову или фразе в строке" value={text} onChange={e=>{setText(e.target.value);setMessage('');}}/>
-    </label>
-    <label className="mask-auto"><input type="checkbox" checked={block} disabled={busy} onChange={e=>{setBlock(e.target.checked);setMessage('');}}/> Завершать звонок и добавлять номер в ЧС</label>
-    <small>{block?'ЧС действует на все подменные номера в обе стороны. Скрытый номер заблокировать нельзя.':'Совпадения появятся в фильтре «Стоп-слова». Разговор продолжится.'}</small>
-    <button className="primary" disabled={busy} onClick={save}>Сохранить</button>
-   </div>
-   <div><strong>Чёрный список · {panel.blocked.length}</strong>
-    <div className="mask-blocked">{panel.blocked.map(entry=><div key={entry.phone}>
-     <span>+{entry.phone} · «{entry.phrase}»<small>{stamp(entry.at,'Europe/Moscow')} МСК</small></span>
-     <button className="secondary" disabled={busy} onClick={()=>unblock(entry.phone,entry.at)}>Снять блокировку</button>
-    </div>)}</div>
-   </div>
-  </>}
+ return <section className="mask-rules" aria-label={'Настройки режима «'+ruleLabels[kind]+'»'} onChange={()=>{setMessage('');setError('');}}>
+  <label>{ruleLabels[kind]} и фразы звонящего
+   <textarea rows={4} disabled={busy} placeholder="По одному слову или фразе в строке" value={text} onChange={e=>setText(e.target.value)}/>
+  </label>
+  <div>
+   <label className="mask-auto"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>setEnabled(e.target.checked)}/> Включён</label>
+   {enabled&&panel.mode!=='off'&&panel.mode!==kind&&<small>После сохранения режим «{ruleLabels[panel.mode]}» отключится.</small>}
+   {required&&<label className="mask-auto">Время после ответа, сек.
+    <input type="number" min="1" max="1800" value={seconds} disabled={busy} onChange={e=>setSeconds(e.target.value)}/>
+   </label>}
+   <label className="mask-auto"><input type="checkbox" checked={block} disabled={busy} onChange={e=>setBlock(e.target.checked)}/> Завершать звонок и добавлять номер в ЧС</label>
+   <small>{required?'Правило сработает, если за отведённое время не распознано ни одно слово или фраза из списка.':'Правило сработает при совпадении со словом или фразой из списка.'}
+    {' '}{block?'ЧС действует на все подменные номера в обе стороны. Скрытый номер заблокировать нельзя.':'Только наблюдение, без сброса и блокировки.'}</small>
+   {conflict&&<p role="alert">Настройки изменились. Откройте их заново.</p>}
+   {error&&<p role="alert">{error}</p>}
+   {message&&!conflict&&<p role="status">{message}</p>}
+   <button className="primary" disabled={busy||conflict} onClick={save}>Сохранить</button>
+  </div>
  </section>;
 }

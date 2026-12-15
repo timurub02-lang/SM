@@ -8,7 +8,7 @@ export type ManualBlock={
 
 export async function manualBlockList(d:ActivityDb):Promise<ManualBlock[]>{
  const {results}=await d.prepare(`SELECT b.id,b.phone,b.at,b.call_id,c.order_id,c.claimed_at,c.recording,c.bill_seconds,
-  EXISTS(SELECT 1 FROM replacement_stop_hits h WHERE h.phone=b.phone AND blocked=1 AND released_at IS NULL) AS automatic
+  EXISTS(SELECT 1 FROM replacement_rule_hits h WHERE h.phone=b.phone AND blocked=1 AND released_at IS NULL) AS automatic
   FROM replacement_manual_blocks b LEFT JOIN replacement_calls c ON c.id=b.call_id
   WHERE b.released_at IS NULL ORDER BY b.at DESC,b.id DESC`).all();
  return results;

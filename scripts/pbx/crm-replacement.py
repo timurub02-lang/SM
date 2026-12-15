@@ -18,7 +18,7 @@ def agi(command):
     print(command,flush=True);sys.stdin.readline()
 STOP_DIR=Path('/run/sm-mask-stop')
 def watch_caller(env,call_id,result):
-    rules=result.get('stopRules')
+    rules=result.get('requiredRules') or result.get('stopRules')
     if result.get('direction')!='to_client': return
     try:
         if time.time()-(STOP_DIR/'ready').stat().st_mtime>10: return
