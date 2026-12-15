@@ -20,10 +20,11 @@ try{
  }
  await dispatch('known',target.phone,'123');
  const found=await checkSkProjectMembership(d,target,3000);assert.equal(found.status,'found');assert.equal(found.membership.jobId,'known');
- // A new project invalidates the old cycle immediately, including on its first day.
+ // Changing the destination must preserve the original dispatch evidence.
  config.M.sheets.find(s=>s.name==='Т1').projectId='456';await save();
- assert.equal((await checkSkProjectMembership(d,target,4000)).status,'not-found');
- config.M.sheets.find(s=>s.name==='Т1').projectId='123';await save();
+ const rotated=await checkSkProjectMembership(d,target,4000);
+ assert.equal(rotated.status,'found');assert.equal(rotated.membership.projectId,'123');assert.equal(rotated.membership.jobId,'known');
+
  for(const state of ['pending','sending','unknown','failed']){
   const phone='+7999000000'+({pending:2,sending:3,unknown:4,failed:5}[state]);await dispatch(state,phone,'123',state);
   assert.equal((await checkSkProjectMembership(d,{...target,phone},5000)).status,'not-found');
@@ -35,9 +36,9 @@ try{
  assert.equal(await d.prepare("SELECT id FROM clients WHERE phone=?").bind(external.phone).first(),null);
  const receipt=await checkSkProjectMembership(d,external,5000);
  assert.equal(receipt.status,'found');assert.equal(receipt.membership.jobId,'BD-BAZA-external');
- config.M.sheets.find(s=>s.name==='Т1').projectId='456';await save();
- assert.equal((await checkSkProjectMembership(d,external,5000)).status,'not-found');
- config.M.sheets.find(s=>s.name==='Т1').projectId='123';await save();
+ config.M.sheets.find(s=>s.name==='Т1').projectId='';await save();
+ assert.deepEqual(await checkSkProjectMembership(d,external,5000),receipt);
+
  const sender={id:'op',name:'Operator',login:'op',skLogin:'Operator',role:'operator',department:'1',version:1};
  await d.prepare('INSERT INTO employees(id,data) VALUES(?,?)').bind(sender.id,JSON.stringify(sender)).run();
  const input={...target,projectId:null,dispatchVerified:true,projectMembership:found.membership,email:'',userName:'Operator',userNameUnique:true,address:'',city:'',comment:''};
@@ -50,6 +51,18 @@ try{
  assert.equal((await acceptSkOrder(d,{...input,callId:'104'},undefined,'2030-01-01T01:00:00Z')).state,'pending');
  assert.match((await d.prepare("SELECT reason FROM sk_order_transfers WHERE id='104'").first()).reason,/другому оператору/);
  assert.doesNotMatch((await d.prepare("SELECT reason FROM sk_order_transfers WHERE id='104'").first()).reason,/не из Проекта/);
+ for(const [sheet,callId] of [['ЧС','701'],['ПВ','702']]){
+  const phone='+79990000'+callId;
+  await dispatch(callId,phone,'123');
+  await d.prepare("UPDATE clients SET data=json_set(data,'$.sheet',?) WHERE id=?").bind(sheet,callId).run();
+  const check=await checkSkProjectMembership(d,{...target,phone},5000);
+  assert.equal(check.status,'found');
+  const review=await acceptSkOrder(d,{...input,phone,callId,leadId:callId,projectMembership:check.membership});
+  assert.equal(review.state,'pending');
+  assert.ok(review.reason.startsWith('Клиент находится на листе '+sheet));
+  assert.doesNotMatch(review.reason,/не из Проекта/);
+  assert.equal(await d.prepare('SELECT id FROM orders WHERE client_id=?').bind(callId).first(),null);
+ }
  // The report consumer must not enumerate SK projects or their clients.
  await dispatch('callback','+79990000500','123');
  const now=Date.parse('2026-11-16T10:00:00Z');
