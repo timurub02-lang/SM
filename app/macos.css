@@ -1131,6 +1131,7 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 .mask-heading{padding-right:36px}
 .mask-heading [data-slot=dialog-title]{padding:0;margin:0}
 .mask-heading .secondary,.masked-call-filters .row button,.mask-blocked button.secondary{font-size:13px;min-height:34px;padding:6px 12px;white-space:nowrap}
+.masked-call-filters .row button{font-size:12px;padding-inline:8px}
 .mask-rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;padding:16px;border:1px solid var(--border);background:var(--card);border-radius:14px}
 .mask-rules>p{grid-column:1/-1;margin:0}
 .mask-rules [role=alert]{color:#bc3636}
