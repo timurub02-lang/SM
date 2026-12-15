@@ -117,7 +117,7 @@ export function SkCallPanel({config,request,savedLogin,onFinished,close}:{config
     if(attempt.current||!ready||!key||!frame.current?.contentWindow)return;
     const id=crypto.randomUUID();attempt.current=id;setPhase('preparing');setError('');setStatus('Готовим вызов…');
     try{
-      const r=await fetch('/api/telephony',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request.target,phoneKey:key,action:'skCardDial',skUserId:config.skUserId,attemptId:id}),signal:AbortSignal.timeout(15000)});
+      const r=await fetch('/api/telephony',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...request.target,historyRequestId:request.incomingId,phoneKey:key,action:'skCardDial',skUserId:config.skUserId,attemptId:id}),signal:AbortSignal.timeout(15000)});
       const data=await r.json() as {id:string;number:string;error?:string};
       if(!r.ok||data.id!==id.replaceAll('-','')||!/^\+7\d{10}$/.test(data.number))throw Error(data.error||'Не удалось подготовить звонок.');
       if(!alive.current||!frame.current?.contentWindow){await record(data.id,'unknown');return;}

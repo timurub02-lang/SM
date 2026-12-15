@@ -18,6 +18,9 @@ export async function initPhone(d:ActivityDb,caller=''){
   d.prepare('CREATE INDEX IF NOT EXISTS phone_calls_client ON phone_calls(client_id,seq)'),d.prepare('CREATE INDEX IF NOT EXISTS phone_calls_order ON phone_calls(order_id,seq)'),
   d.prepare(`CREATE TABLE IF NOT EXISTS phone_call_targets(call_id TEXT PRIMARY KEY REFERENCES phone_calls(id) ON DELETE CASCADE,destination TEXT NOT NULL,sip_user TEXT NOT NULL)`),
   d.prepare(`CREATE TABLE IF NOT EXISTS phone_call_incoming(call_id TEXT PRIMARY KEY REFERENCES phone_calls(id) ON DELETE CASCADE,incoming_id TEXT NOT NULL)`),
+  // Card calls keep their own dialing permissions. phone_call_incoming is also used for PBX routing.
+  d.prepare('CREATE TABLE IF NOT EXISTS incoming_card_calls(call_id TEXT PRIMARY KEY REFERENCES phone_calls(id) ON DELETE CASCADE,incoming_id TEXT NOT NULL)'),
+  d.prepare('CREATE INDEX IF NOT EXISTS incoming_card_calls_request ON incoming_card_calls(incoming_id)'),
   d.prepare('CREATE TABLE IF NOT EXISTS sk_widget_calls(call_id TEXT PRIMARY KEY REFERENCES phone_calls(id) ON DELETE CASCADE)'),
   d.prepare(`CREATE TABLE IF NOT EXISTS phone_call_comments(id TEXT PRIMARY KEY,call_id TEXT NOT NULL REFERENCES phone_calls(id) ON DELETE CASCADE,actor_id TEXT NOT NULL,actor_name TEXT NOT NULL,text TEXT NOT NULL,at TEXT NOT NULL)`),
   d.prepare('CREATE INDEX IF NOT EXISTS phone_call_comments_call ON phone_call_comments(call_id,at)'),
@@ -39,7 +42,15 @@ export async function replacePhonePool(d:ActivityDb,count:number,version:number,
  ]);
  if(!r[0].meta.changes)throw Error('Недостаточно новых номеров или список уже изменился. Обновите данные.');
 }
-export async function createPhoneCall(d:ActivityDb,input:{id:string;clientId:string|null;orderId:string|null;actor:Employee;echo:boolean;destination?:string;sipUser?:string;incomingId?:string}){
+// Register a callback made from a client or order opened through the inbox.
+// Keep the original phone authorization, and never infer an association from the number.
+export async function cardCallHistoryLink(d:ActivityDb,actor:Employee,callId:string,clientId:string|null,requestId?:string){
+ if(!requestId||!clientId)return [];
+ await incomingForAction(d,requestId,actor,[],clientId);
+ return [d.prepare('INSERT INTO incoming_card_calls(call_id,incoming_id) SELECT id,? FROM phone_calls WHERE id=? AND actor_id=? AND client_id=?')
+  .bind(requestId,callId,actor.id,clientId)];
+}
+export async function createPhoneCall(d:ActivityDb,input:{id:string;clientId:string|null;orderId:string|null;actor:Employee;echo:boolean;destination?:string;sipUser?:string;incomingId?:string;historyRequestId?:string}){
  if(input.actor.impersonation)throw Error('В режиме входа под сотрудником звонки отключены');
  const {id,clientId,orderId,actor,echo}=input,now=new Date().toISOString();
  // One INSERT selects the least recently used active number; concurrent calls cannot select stale state.
@@ -47,6 +58,7 @@ export async function createPhoneCall(d:ActivityDb,input:{id:string;clientId:str
  SELECT ?,?,?,?,?,${echo?"''":"number"},?,'preparing' ${echo?'':"FROM phone_numbers n WHERE state='active' ORDER BY COALESCE((SELECT MAX(seq) FROM phone_calls c WHERE c.caller_number=n.number),0),number LIMIT 1"}`).bind(id,clientId,orderId,actor.id,actor.name,now)];
  if(input.destination&&input.sipUser)writes.push(d.prepare('INSERT INTO phone_call_targets(call_id,destination,sip_user) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM phone_calls WHERE id=?)').bind(id,input.destination,input.sipUser,id));
  if(input.incomingId)writes.push(d.prepare('INSERT INTO phone_call_incoming(call_id,incoming_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM phone_calls WHERE id=?)').bind(id,input.incomingId,id));
+ if(input.historyRequestId)writes.push(...await cardCallHistoryLink(d,actor,id,clientId,input.historyRequestId));
  const [r]=await d.batch(writes);
  if(!r.meta.changes)throw Error('Нет включённых исходящих номеров. Настройте интеграцию Билайн АТС.');
  return d.prepare('SELECT * FROM phone_calls WHERE id=?').bind(id).first() as Promise<PhoneCall>;

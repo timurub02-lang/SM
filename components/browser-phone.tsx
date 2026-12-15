@@ -14,7 +14,7 @@ import {OktellPhone,useOktellPhone} from './oktell-phone';
 import {setCallMicrophoneMuted} from '@/lib/call-microphone';
 import type {SimpleUser} from 'sip.js/lib/platform/web';
 
-type Target={mode:'incoming';incomingId:string;phoneKey?:string}|{mode:'test'|'echo'}|{mode:'client';clientId:string;phoneKey?:string}|{mode:'order';orderId:string;phoneKey?:string};
+type Target={mode:'incoming';incomingId:string;phoneKey?:string}|{mode:'test'|'echo'}|{mode:'client';clientId:string;phoneKey?:string;historyRequestId?:string}|{mode:'order';orderId:string;phoneKey?:string;historyRequestId?:string};
 type CallConfig={callId:string;username:string;password:string;destination:string;label:string;error?:string};
 type StatusConfig={configured:boolean;phone:string;callerId:string;error?:string;skCardWidget?:SkConfig};
 const PhoneContext=createContext<{start:(target:Target,onCompleted?:()=>void,onPrepared?:(callId:string)=>void)=>void;openSk?:(request:SkRequest)=>void;busy:boolean;enabled:boolean}|null>(null);

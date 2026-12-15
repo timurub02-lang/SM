@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {openDatabase} from '../server/sqlite.ts';
 import {receiveIncoming800,incoming800Http,initIncoming800,Incoming800Conflict} from '../lib/incoming-800.ts';
+import {incomingCallHistory} from '../lib/incoming-call-history.ts';
 import {markIncomingMissed,readIncoming,receiveIncoming} from '../lib/incoming.ts';
 const d=openDatabase(':memory:'),at=new Date().toISOString();
 const event=(callId,phone='+79990000001')=>({v:1,node:'fixture-pbx',callId,route:'megafon',phone,calledNumber:'+78000000001',at});
@@ -35,6 +36,7 @@ try{
  const response=await incoming800Http(request({...event('same'),phone:'+79990000002'}),()=>d,env);assert.equal(response.status,409);
  await Promise.all(Array.from({length:8},(_,i)=>receiveIncoming800(d,event('repeat-'+i))));
  rows=await readIncoming(d,admin,[],[]);assert.equal(rows.length,1);assert.equal(rows[0].callCount,9);
+ assert.equal((await incomingCallHistory(d,admin,rows[0].id,Number.MAX_SAFE_INTEGER)).received.length,9);
  // Manual assignment survives a new call; duplicate after closure does not reopen it.
  await d.prepare("UPDATE incoming_calls SET assignee_id='manual',shared_queue=0 WHERE id=?").bind(receipts[0].requestId).run();
  assert.equal((await receiveIncoming800(d,event('assigned-repeat'))).requestId,receipts[0].requestId);

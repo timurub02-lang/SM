@@ -7,6 +7,7 @@ import {useRef,useState} from 'react';
 import {initials,stamp,hideClientPhone,type Client,type Employee,type IncomingRequest} from '@/lib/crm';
 import {PhoneIncoming,ChevronRight} from 'lucide-react';
 import {canOpenClientCard} from '@/lib/permissions';
+import {CallHistory} from './call-history';
 import {CallButton} from './browser-phone';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
 import {IncomingClientLink} from './incoming-client-link';
@@ -35,6 +36,8 @@ export function IncomingTransfer({item,employee,operators,busy,onTransfer}:{item
 }
 export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,employee,busy,onReload,onCreate,onLink,onTransfer,onOpenClient,onOpen,onClose,onRequest,onNewOrder}:{now?:number;onMissed:(id:string,callId?:string)=>Promise<boolean>;items:IncomingRequest[];onRequest:(incomingId:string,action:IncomingAction,reason:string,orderId?:string,info?:{mode?:'date'|'comment';date?:string;purpose?:'edit'|'call'})=>Promise<boolean>;onNewOrder:(item:IncomingRequest)=>void;onReload:()=>Promise<unknown>;clients:Client[];employees:Pick<Employee,"id"|"name"|"department"|"login">[];onCreate:(incomingId:string,name:string,operatorId:string,baseType:string)=>Promise<boolean>;onLink:(incomingId:string,clientId:string,lookupPhone:string)=>Promise<boolean>;onTransfer:(incomingId:string,operatorId:string,comment:string)=>Promise<boolean>;employee:Employee;busy:boolean;onOpenClient:(clientId:string,incomingId?:string)=>void;onOpen:(orderId:string,incomingId:string)=>void;onClose:(id:string,reason:string,orderId?:string)=>Promise<boolean>}){
  const [resultId,setResultId]=useState(''),[resultOrder,setResultOrder]=useState(''),[linkedIncoming,setLinkedIncoming]=useState('');
+ const [requestId,setRequestId]=useState('');
+ const callItem=items.find(item=>item.id===requestId);
  const [historyId,setHistoryId]=useState('');
  const missedItem=items.find(item=>item.id===historyId);
  const calls=useRef(new Map<string,string>());
@@ -63,6 +66,14 @@ export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,e
  const shown=items.filter(i=>inCategory(i,tab)&&(['closed','spam'].includes(tab)||incomingIsMissed(i,now)===missedTab)).sort((a,b)=>Number(!!b.hasActiveOrder)-Number(!!a.hasActiveOrder));
  const categories=[...(employee.role==='department_head'?[{id:'mine',label:'Мои'}]:[]),{id:'known',label:'Наши клиенты'},...(canSeeFree?[{id:'free',label:'Свободный клиент'}]:[]),{id:'unknown',label:'Неизвестные клиенты'},...(employee.role==='admin'?[{id:'spam',label:'Возможный спам'}]:[]),{id:'closed',label:'Закрытые'}];
  return <div className="stack">
+ <Dialog open={!!callItem} onOpenChange={open=>{if(!open)setRequestId('');}}>
+  <DialogContent className="form-dialog incoming-action-dialog"><DialogHeader>
+   <DialogTitle>История звонков</DialogTitle>
+   <DialogDescription>{callItem?.clientName||'Неизвестный клиент'} · {callItem&&stamp(callItem.at,'Europe/Moscow')} МСК</DialogDescription>
+  </DialogHeader>
+  {callItem&&<CallHistory key={callItem.id} requestId={callItem.id} readOnly/>}
+  </DialogContent>
+ </Dialog>
  <Dialog open={!!missedItem} onOpenChange={open=>{if(!open)setHistoryId('');}}>
   <DialogContent className="form-dialog incoming-action-dialog"><DialogHeader>
    <DialogTitle>История недозвонов</DialogTitle><DialogDescription>{missedItem?.clientName||'Неизвестный клиент'}</DialogDescription>
@@ -117,10 +128,11 @@ export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,e
    </div>}
 
    <div className="action-buttons incoming-contact-actions">
+   <button type="button" className="secondary" aria-haspopup="dialog" onClick={()=>setRequestId(item.id)}>История звонков</button>
    {!item.spam&&!item.clientId&&!item.closedAt&&['admin','department_head'].includes(employee.role)&&<IncomingClientLink incomingId={item.id} phone={item.phone} busy={busy} employees={employees} onCreate={(name,operatorId,baseType)=>onCreate(item.id,name,operatorId,baseType)} phoneOnly={employee.role==='department_head'} onLink={async(clientId,lookupPhone)=>{const ok=await onLink(item.id,clientId,lookupPhone);if(ok){setTab('known');setLinkedIncoming(item.id);}return ok;}}/>}
    {!item.spam&&item.clientId&&(employee.role==='admin'||canOpenClientCard(employee,clients.find(c=>c.id===item.clientId))||!item.closedAt&&(employee.role==='department_head'||employee.role==='operator'&&(item.assigneeId===employee.id||item.clientOwnerId===employee.id)))&&<button type="button" className="secondary" disabled={busy} onClick={()=>onOpenClient(item.clientId!,item.closedAt?undefined:item.id)}>Карточка клиента</button>}
    {!item.spam&&!item.closedAt&&(!item.clientId||assignedCallback(item)||sharedCallback(item))&&(['admin','department_head'].includes(employee.role)||employee.role==='operator'&&item.assigneeId===employee.id)&&<CallButton client={clients.find(c=>c.id===item.clientId)} target={{mode:'incoming',incomingId:item.id}} onPrepared={id=>calls.current.set(item.id,id)} onCompleted={()=>afterCall(item)} disabled={busy}>Перезвонить</CallButton>}
-   {!item.spam&&item.clientId&&canOpenClientCard(employee,clients.find(c=>c.id===item.clientId))&&!item.hasActiveOrder&&!assignedCallback(item)&&!sharedCallback(item)&&<CallButton client={clients.find(c=>c.id===item.clientId)} target={{mode:'client',clientId:item.clientId}} onPrepared={id=>calls.current.set(item.id,id)} onCompleted={()=>afterCall(item)} disabled={busy}>Перезвонить</CallButton>}
+   {!item.spam&&item.clientId&&canOpenClientCard(employee,clients.find(c=>c.id===item.clientId))&&!item.hasActiveOrder&&!assignedCallback(item)&&!sharedCallback(item)&&<CallButton client={clients.find(c=>c.id===item.clientId)} target={{mode:'client',clientId:item.clientId,historyRequestId:item.id}} onPrepared={id=>calls.current.set(item.id,id)} onCompleted={()=>afterCall(item)} disabled={busy}>Перезвонить</CallButton>}
    </div>
    {canTransferIncoming(employee,item)&&<details className="incoming-transfer-fold" open={linkedIncoming===item.id?true:undefined}><summary>{incomingTransferLabel(employee,item)}</summary><IncomingTransfer key={item.id+':'+(item.clientOwnerId||'')} item={item} employee={employee} operators={employees} busy={busy} onTransfer={onTransfer}/></details>}
    {!item.spam&&(item.closedAt?<><span>Закрыто: {stamp(item.closedAt,'Europe/Moscow')} МСК · {item.closedBy}</span><p>{item.reason}</p>{item.orderId&&<button type="button" className="secondary" onClick={()=>onOpen(item.orderId!,item.id)}>Открыть {item.orderId}</button>}</>:<>

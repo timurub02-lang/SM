@@ -1,3 +1,4 @@
+import {cardCallHistoryLink} from './phone-store.ts';
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
 import {readFile} from 'node:fs/promises';
@@ -34,7 +35,7 @@ export async function readSkWidgetConfig(employee:CardEmployee,crmOrigin:string,
 }
 
 const prefix='Скорозвон · ';
-export async function reserveSkCall(d:ActivityDb,id:string,employee:Employee,target:WidgetTarget,clientId:string){
+export async function reserveSkCall(d:ActivityDb,id:string,employee:Employee,target:WidgetTarget,clientId:string,historyRequestId?:string){
   // This trigger also prevents an existing PBX route from starting over an active widget call.
   await d.prepare(`CREATE TRIGGER IF NOT EXISTS sk_widget_one_active BEFORE INSERT ON phone_calls
     WHEN EXISTS(SELECT 1 FROM phone_calls c WHERE c.actor_id=NEW.actor_id AND c.ended_at IS NULL
@@ -44,6 +45,7 @@ export async function reserveSkCall(d:ActivityDb,id:string,employee:Employee,tar
   const writes=[d.prepare(`INSERT INTO phone_calls(id,client_id,order_id,actor_id,actor_name,caller_number,started_at,status,detail)
     VALUES(?,?,?,?,?,'',?,'preparing',?)`).bind(id,clientId||null,target.mode==='order'?target.orderId:null,employee.id,employee.name,new Date().toISOString(),prefix+'подготовка'),
     d.prepare('INSERT INTO sk_widget_calls(call_id) VALUES(?)').bind(id)];
+  if(historyRequestId)writes.push(...await cardCallHistoryLink(d,employee,id,clientId,historyRequestId));
   await d.batch(writes);
 }
 

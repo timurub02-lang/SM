@@ -12,8 +12,8 @@ export const dynamic='force-dynamic';
 const input=z.discriminatedUnion('mode',[
  z.object({mode:z.literal('test')}),z.object({mode:z.literal('echo')}),
  z.object({mode:z.literal('incoming'),incomingId:z.string().min(1).max(100),phoneKey:z.string().max(64).optional()}),
- z.object({mode:z.literal('client'),clientId:z.string().min(1),phoneKey:z.string().max(64).optional()}),
- z.object({mode:z.literal('order'),orderId:z.string().min(1),phoneKey:z.string().max(64).optional()})
+ z.object({mode:z.literal('client'),clientId:z.string().min(1),historyRequestId:z.string().min(1).max(100).optional(),phoneKey:z.string().max(64).optional()}),
+ z.object({mode:z.literal('order'),orderId:z.string().min(1),historyRequestId:z.string().min(1).max(100).optional(),phoneKey:z.string().max(64).optional()})
 ]);
 function config(){return {phone:process.env.CRM_PHONE_TEST_NUMBER||'',callerId:process.env.CRM_PHONE_CALLER_ID||''};}
 async function allowed(){const user=await getChatGPTUser();return process.env.CRM_PHONE_STAFF_ENABLED==='1'&&!!user?.employee&&!user.employee.impersonation&&phoneRoles.includes(user.employee.role);}
@@ -40,7 +40,7 @@ export const POST=authenticated(async(req:Request)=>{
    if(!selected) return Response.json({error:'Выбранный телефон больше недоступен'},{status:409});
    const id=attempt.data.replaceAll('-','');
    await initPhone(db());
-   try{await reserveSkCall(db(),id,actor,p,clientId);}catch{return Response.json({error:'Не удалось начать новую попытку. Проверьте историю и активные звонки.'},{status:409});}
+   try{await reserveSkCall(db(),id,actor,p,clientId,p.historyRequestId);}catch{return Response.json({error:'Не удалось начать новую попытку. Проверьте историю и активные звонки.'},{status:409});}
    return Response.json({id,number:'+'+selected.number},{headers:{'Cache-Control':'no-store'}});
   }
   if('action' in body)return Response.json({error:'Неизвестный способ звонка'},{status:400});
@@ -55,7 +55,7 @@ export const POST=authenticated(async(req:Request)=>{
   }
   if(!destination)throw Error('У клиента не указан корректный российский номер телефона');
   await initPhone(db(),c.callerId);
-  const call=await createPhoneCall(db(),{id:crypto.randomUUID().replaceAll('-',''),clientId:clientId||null,orderId:p.mode==='order'?p.orderId:null,actor,incomingId:p.mode==='incoming'?p.incomingId:undefined,echo:p.mode==='echo',destination,sipUser:account.username});
+  const call=await createPhoneCall(db(),{id:crypto.randomUUID().replaceAll('-',''),clientId:clientId||null,orderId:p.mode==='order'?p.orderId:null,actor,historyRequestId:p.mode==='order'||p.mode==='client'?p.historyRequestId:undefined,incomingId:p.mode==='incoming'?p.incomingId:undefined,echo:p.mode==='echo',destination,sipUser:account.username});
   return Response.json({callId:call.id,...account,destination:p.mode==='echo'?'echo':'call',label:p.mode==='echo'?'Проверка микрофона — эхо':'Звонок клиенту'},{headers:{'Cache-Control':'no-store'}});
  }catch(e){return Response.json({error:e instanceof z.ZodError?'Проверьте параметры звонка':e instanceof Error?e.message:'Не удалось подготовить звонок'},{status:400});}
 });
