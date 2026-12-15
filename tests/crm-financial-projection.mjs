@@ -29,6 +29,29 @@ try{
  for(const o of orders)await d.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').bind(o.id,'c',JSON.stringify(o)).run();
  for(const [id,value] of Object.entries(adjustments))await d.prepare('INSERT INTO settings(id,data) VALUES(?,?)').bind('premium-draft:'+period+':'+id,JSON.stringify(value)).run();
  const initial={revision:'open',activePeriod:period,initialPeriod:period,historyReconciled:true,periods:{[period]:{status:'open',signatures:{}}}};
+ // MNV approval is independent of a personal bonus. The summary and the first signature must agree.
+ const mnvHead={id:'E-e6ff2801-067',role:'department_head',department:'MNV_',name:'MNV head',login:'mnv-head',bonus:0};
+ const mnvOp={...staff[1],id:'mnv-op',login:'mnv-op',department:'MNV_',bonus:0};
+ for(const e of [mnvHead,mnvOp])await d.prepare('INSERT INTO employees(id,data) VALUES(?,?)').bind(e.id,JSON.stringify(e)).run();
+ await d.prepare("INSERT INTO settings VALUES('premium-ledger',?)").bind(JSON.stringify(initial)).run();
+ const openView=await buildFinancialProjection(d);
+ const own=financialPeriodResponse(openView,mnvHead,period);
+ assert.deepEqual(own.lifecycle.signers.map(s=>s.id),[mnvHead.id]);
+ assert.deepEqual(own.payroll.map(r=>r.employeeId),[mnvOp.id]);
+ const prepareMnv=head=>freezePeriod(initial,period,orders.filter(o=>o.id!=='conflict'),[...staff,mnvOp,head],adjustments,staff[4].id,'now');
+ for(const invalid of [{dismissedAt:'2026-10-01'},{id:'other'},{role:'operator'},{department:'1'}]){
+  assert.throws(()=>prepareMnv({...mnvHead,...invalid}),/подписант/);
+ }
+ const withMnv=prepareMnv(mnvHead);
+ assert.deepEqual(withMnv.periods[period].signers,openView.byPeriod[period].lifecycle.signers);
+ const otherHeads=signPeriod(signPeriod(withMnv,period,staff[4],'now'),period,staff[3],'now');
+ assert.throws(()=>payPeriod(otherHeads,period,'admin','now'),/руководители/);
+ assert.throws(()=>signPeriod(otherHeads,period,mnvOp,'now'),/недоступно/);
+ const approved=signPeriod(otherHeads,period,mnvHead,'now');
+ assert.equal(payPeriod(approved,period,'admin','now').periods[period].status,'paid');
+ assert.deepEqual(approved.periods[period].rows,withMnv.periods[period].rows);
+ assert.deepEqual(approved.periods[period].orders,withMnv.periods[period].orders);
+ await d.prepare('DELETE FROM employees WHERE id IN (?,?)').bind(mnvHead.id,mnvOp.id).run();
  const frozen=freezePeriod(initial,period,orders.filter(o=>o.id!=='conflict'),staff,adjustments,'admin','2026-10-29T10:00:00Z');
  let signed=signPeriod(frozen,period,staff[3],'now');signed=signPeriod(signed,period,staff[4],'now');
  const paid=payPeriod(signed,period,'admin','2026-10-30T10:00:00Z'),reopened=reopenPeriod(signed,period,'admin','2026-10-29T11:00:00Z');

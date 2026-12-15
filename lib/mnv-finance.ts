@@ -7,9 +7,13 @@ export function hasMnvFinanceAccess(employee?:Employee|null){
  return managesMnvTeam(employee);
 }
 
+export function isMnvFinanceHead(person:Employee){
+ return person.id===headId && person.role==='department_head' && person.department==='MNV_' && !person.dismissedAt;
+}
+
 export function financeReader(employee:Employee|undefined,staff:Employee[]){
  if(!hasMnvFinanceAccess(employee))return employee;
- return staff.find(person=>person.id===headId && person.role==='department_head' && person.department==='MNV_' && !person.dismissedAt);
+ return staff.find(isMnvFinanceHead);
 }
 
 export async function readFinanceReader(d:ActivityDb,id:string){
