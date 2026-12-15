@@ -161,7 +161,15 @@ try{
  assert.equal(JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get(delegated.id).data).status,'packing');
  assert.equal((await review('/api/crm',{action:'markPV',id:delegated.id,version:version(),value:false})).status,403);
  const routing=await chief('/api/cdek/routing');assert.equal(routing.status,200,JSON.stringify(routing));
- const saved=await chief('/api/cdek/routing',{...routing.data.config,enabled:false,rules:[]});assert.equal(saved.status,200,JSON.stringify(saved));
+ const adminComment=await asActor('admin');
+ const body={action:'saveComment',revision:routing.data.config.revision,shipmentComment:'Тест'};
+ assert.equal((await chief('/api/cdek/routing',body)).status,403);
+ assert.equal((await adminComment('/api/cdek/routing',body)).status,200);
+ assert.equal((await adminComment('/api/cdek/routing',body)).status,400);
+ const refreshed=await chief('/api/cdek/routing');
+ assert.equal(refreshed.data.config.shipmentComment,'Тест');
+ const saved=await chief('/api/cdek/routing',{...refreshed.data.config,shipmentComment:'Подмена',enabled:false,rules:[]});assert.equal(saved.status,200,JSON.stringify(saved));
+ assert.equal(saved.data.config.shipmentComment,'Тест');
  assert.notEqual(saved.data.config.revision,routing.data.config.revision);
  assert.equal((await chief('/api/cdek/routing',routing.data.config)).status,400,'Stale revision cannot overwrite settings');
  assert.equal((await logistic('/api/cdek/routing')).status,403);

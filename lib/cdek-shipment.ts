@@ -21,7 +21,8 @@ export async function courierRetryCityCode(address:Order['addressParts'],load:(p
   throw Error('СДЭК не подтвердил населённый пункт по индексу. Уточните адрес получателя');
  return matches[0].code as number;
 }
-export function shipmentPayload(order:Order,client:Client,products:Product[],form:ShipmentForm,senderAlias?:string){
+export const defaultShipmentComment='Прошу звонить клиенту лично (НЕ РОБОТОМ). Разрешен осмотр вложения. При доставке до двери, в случае недозвона либо отсутствии клиента, НЕ ПЕРЕМЕЩАТЬ НА ПВЗ И НЕ СТАВИТЬ НА ВОЗВРАТ.';
+export function shipmentPayload(order:Order,client:Client,products:Product[],form:ShipmentForm,senderAlias?:string,comment=defaultShipmentComment){
  const recipientPhone=normalizePhone(client.phone||'');if(!recipientPhone)throw Error('Укажите корректный телефон в карточке клиента перед выгрузкой в СДЭК');
  const tariff=order.cdekTariff;if(!tariff||tariff.params.delivery!==order.delivery)throw Error('Сначала сохраните тариф доставки');
  if(!['packing','phone'].includes(order.status))throw Error('Выгрузка доступна на упаковке или подготовке отправления');
@@ -38,7 +39,7 @@ export function shipmentPayload(order:Order,client:Client,products:Product[],for
  });
  if(new Set(items.map(i=>i.ware_key)).size!==items.length)throw Error('Объедините одинаковые товары в одну строку корзины');
  if(items.reduce((n,i)=>n+i.weight*i.amount,0)>Math.ceil(p.weight*1000))throw Error('Вес посылки меньше суммарного веса товаров. Пересчитайте доставку');
- return {...(senderAlias?{sender:{name:senderAlias,company:senderAlias},seller:{name:senderAlias}}:{}),type:1,number:order.id,tariff_code:tariff.code,recipient:{name:client.name,phones:[{number:recipientPhone}]},
+ return {...(comment?{comment}:{}),...(senderAlias?{sender:{name:senderAlias,company:senderAlias},seller:{name:senderAlias}}:{}),type:1,number:order.id,tariff_code:tariff.code,recipient:{name:client.name,phones:[{number:recipientPhone}]},
   ...(p.originMode==='warehouse'?{shipment_point:form.shipmentPoint}:{from_location:{country_code:'RU',postal_code:p.originPostalCode,address:form.senderAddress}}),
   ...(order.delivery==='cdek_pickup'?{delivery_point:form.deliveryPoint}:{to_location:{country_code:'RU',postal_code:order.addressParts?.postalCode,address:order.address}}),
   delivery_recipient_cost:{value:form.deliveryCost},packages:[{number:'1',weight:Math.ceil(p.weight*1000),length:p.length,width:p.width,height:p.height,items}]};

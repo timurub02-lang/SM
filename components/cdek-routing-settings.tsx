@@ -45,7 +45,19 @@ function DayRow({label,selected,change}:{label:string;selected:number[];change:(
 }
 export function CdekRoutingSettings({actorId}:{actorId:string}){
  const [open,setOpen]=useState(false),[config,setConfig]=useState<RoutingConfig|null>(null),[accounts,setAccounts]=useState<RoutingAccount[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState('');
- useEffect(()=>{if(!open)return;let active=true;setConfig(null);setError('');fetch(`/api/cdek/routing?actorId=${encodeURIComponent(actorId)}`).then(async r=>{const d=await r.json() as {config:RoutingConfig;accounts:RoutingAccount[];products:string[];error?:string};if(!r.ok)throw Error(d.error);if(active){setConfig({...cycleSettingsForEdit(d.config),cycleStart:d.config.cycleStart||d.config.savedCycleStart||thisMonday(moscowDate()),departmentAWeek:d.config.departmentAWeek??(d.accounts.some(a=>a.configured&&departmentAAccount(a))?defaultDepartmentAWeek(d.accounts):undefined)});setAccounts(d.accounts.filter((a:RoutingAccount)=>a.configured));}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[open,actorId]);
+ const [comment,setComment]=useState<string|null>(null);
+ async function saveComment(){
+  if(!config||comment===null)return;
+  setBusy(true);setError('');
+  try{
+   const r=await fetch(`/api/cdek/routing?actorId=${encodeURIComponent(actorId)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({actorId,action:'saveComment',revision:config.revision,shipmentComment:comment})});
+   const d=await r.json() as {revision:string;shipmentComment:string;error?:string};
+   if(!r.ok)throw Error(d.error);
+   setConfig({...config,revision:d.revision,shipmentComment:d.shipmentComment});
+   setComment(d.shipmentComment);
+  }catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить примечание');}finally{setBusy(false);}
+ }
+ useEffect(()=>{if(!open)return;let active=true;setConfig(null);setError('');fetch(`/api/cdek/routing?actorId=${encodeURIComponent(actorId)}`).then(async r=>{const d=await r.json() as {canEditComment:boolean;config:RoutingConfig;accounts:RoutingAccount[];products:string[];error?:string};if(!r.ok)throw Error(d.error);if(active){setComment(d.canEditComment?d.config.shipmentComment??"":null);setConfig({...cycleSettingsForEdit(d.config),cycleStart:d.config.cycleStart||d.config.savedCycleStart||thisMonday(moscowDate()),departmentAWeek:d.config.departmentAWeek??(d.accounts.some(a=>a.configured&&departmentAAccount(a))?defaultDepartmentAWeek(d.accounts):undefined)});setAccounts(d.accounts.filter((a:RoutingAccount)=>a.configured));}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[open,actorId]);
  async function save(){setBusy(true);setError('');try{const r=await fetch(`/api/cdek/routing?actorId=${encodeURIComponent(actorId)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...config,actorId})});const d=await r.json() as {config:RoutingConfig;accounts:RoutingAccount[];products:string[];error?:string};if(!r.ok)throw Error(d.error);setOpen(false);}catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить');}finally{setBusy(false);}}
  const [showDepartmentA,setShowDepartmentA]=useState(false);
  const scheduleAccounts=accounts.filter(account=>!departmentAAccount(account));
@@ -63,6 +75,12 @@ export function CdekRoutingSettings({actorId}:{actorId:string}){
 
      {config?<form className="stack" onSubmit={e=>{e.preventDefault();if(!twoWeeks||validMonday)void save();}}>
       <fieldset disabled={busy} className="stack order-fields">
+       {comment!==null&&<div className="stack">
+        <label htmlFor="cdek-comment">Примечание для всех новых накладных СДЭК</label>
+        <textarea id="cdek-comment" rows={4} maxLength={255} value={comment} onChange={e=>setComment(e.target.value)}/>
+        <small>{comment.length}/255 · Оставьте поле пустым, чтобы отключить примечание.</small>
+        <button type="button" disabled={comment===config.shipmentComment} onClick={()=>void saveComment()}>{comment===config.shipmentComment?'Примечание сохранено':'Сохранить примечание'}</button>
+       </div>}
        <section className="routing-schedule">
         <h3><CalendarDays size={18} aria-hidden="true"/>График выгрузки</h3>
         <div className="routing-mode" role="group" aria-label="График по отделам">
@@ -119,7 +137,7 @@ export function CdekRoutingSettings({actorId}:{actorId:string}){
        </section>
        <div className="routing-footer">
 
-        <button type="submit" disabled={twoWeeks&&!validMonday} className="primary">{busy?'Сохранение…':'Сохранить настройки'}</button>
+        <button type="submit" disabled={(twoWeeks&&!validMonday)||(comment!==null&&comment!==config.shipmentComment)} className="primary">{busy?'Сохранение…':'Сохранить настройки'}</button>
        </div>
       </fieldset>
      </form>:!error&&<p>Загрузка…</p>}

@@ -6,6 +6,9 @@ const order={id:'SM-1',status:'packing',delivery:'cdek_pickup',items:[{name:'К�
 const products=[{name:'Кроссовки',sku:'SHOES-001',weight:1000,cost:15000,payment:15000}];
 const form=shipmentFormSchema.parse({shipmentPoint:'MSK1',deliveryPoint:'KSD1',payment:'cod',deliveryCost:410});
 const payload=shipmentPayload(order,client,products,form);
+assert.equal(payload.comment,'Прошу звонить клиенту лично (НЕ РОБОТОМ). Разрешен осмотр вложения. При доставке до двери, в случае недозвона либо отсутствии клиента, НЕ ПЕРЕМЕЩАТЬ НА ПВЗ И НЕ СТАВИТЬ НА ВОЗВРАТ.');
+assert.equal(shipmentPayload(order,client,products,form,'Alias','Текст').comment,'Текст');
+assert.ok(!('comment' in shipmentPayload(order,client,products,form,'Alias','')));
 assert.equal(payload.recipient.phones[0].number,'+79991234567');
 const injected=shipmentFormSchema.parse({...form,recipientPhone:'+79990000000'});
 assert.ok(!('recipientPhone' in injected),'Browser cannot select a delivery phone');
@@ -38,7 +41,7 @@ assert.throws(()=>shipmentPayload(order,client,products,{...form,deliveryPoint:'
 assert.throws(()=>shipmentPayload({...order,status:'draft'},client,products,form),/упаковке/);
 assert.throws(()=>shipmentPayload(order,client,[],form),/артикул/);
 const courier=shipmentPayload({...order,delivery:'cdek_courier',cdekTariff:{...order.cdekTariff,params:{...order.cdekTariff.params,delivery:'cdek_courier',originMode:'door'}}},client,products,{...form,senderAddress:'Москва, ул. Складская, д. 1'});
-assert(!('delivery_point' in courier));assert(!('shipment_point' in courier));assert(courier.to_location);assert(courier.from_location);
+assert.equal(courier.comment,payload.comment);assert(!('delivery_point' in courier));assert(!('shipment_point' in courier));assert(courier.to_location);assert(courier.from_location);
 assert.equal(shipmentResult({entity:{uuid:'x'},requests:[{type:'CREATE',state:'ACCEPTED'}]}).state,'pending');
 assert.equal(shipmentResult({entity:{uuid:'x',cdek_number:'123'},requests:[{type:'CREATE',state:'SUCCESSFUL'}]}).state,'ready');
 assert.equal(shipmentResult({requests:[{type:'CREATE',state:'INVALID',errors:[{code:'bad',message:'Ошибка'}]}]}).state,'invalid');
