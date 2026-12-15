@@ -1,6 +1,6 @@
 import {changeManualBlock,manualBlockList,manualCheck} from '../lib/masked-manual-blocks.ts';
 import {maskedCallHistory} from '../lib/masked-call-history.ts';
-import {stopPanel,saveStopRules,recordStopHit,unblockStopNumber} from '../lib/masked-stop-words.ts';
+import {recordMissingWord,recordFoundWord,stopPanel,saveStopRules,recordStopHit,unblockStopNumber} from '../lib/masked-stop-words.ts';
 import assert from 'node:assert/strict';
 import {openDatabase} from '../server/sqlite.ts';
 import {initReplacement,replacementPhone,replacementRoute,replacementDecision,confirmReplacementCourier} from '../lib/phone-replacement.ts';
@@ -64,6 +64,49 @@ try{
  assert.equal((await recordStopHit(d,review)).hangup,false);
  assert.equal((await stopPanel(d)).blocked.length,0);
  assert.equal((await maskedCallHistory(d,Date.now(),{range:'stop',query:'',offset:0})).counts.stop,2);
+ // The two modes share a revision but preserve independent lists and actions.
+ const prior=await stopPanel(d);
+ assert.equal(prior.mode,'stop');assert.equal(prior.required.seconds,30);
+ const required={kind:'required',enabled:true,block:true,revision:prior.revision,words:['СДЭК','курьер'],seconds:30};
+ await assert.rejects(saveStopRules(d,{...required,words:[]}));
+ await saveStopRules(d,required);
+ const switched=await stopPanel(d);
+ assert.equal(switched.mode,'required');assert.deepEqual(switched.words,active.words);
+ assert.deepEqual(switched.required.words,['сдэк','курьер']);
+ const answered=Math.floor(Date.now()/1000)-32;
+ for(const id of ['found','missing','observe']){
+  await d.prepare("INSERT INTO replacement_calls(id,assignment_id,order_id,caller_number,destination,direction,claimed_at) VALUES(?,?,'o','+79990000006','79990000000','to_client',?)")
+   .bind(id,assignment.id,new Date((answered-5)*1000).toISOString()).run();
+ }
+ const event={revision:switched.revision,seconds:30,answered,callId:'missing'};
+ assert.equal((await recordStopHit(d,{...event,phrase:hit.phrase})).hangup,false);
+ assert.equal((await recordMissingWord(d,{...event,answered:answered+10})).hangup,false);
+ assert.equal((await recordMissingWord(d,{...event,revision:'stale'})).hangup,false);
+ const ok={...event,callId:'found',phrase:'курьер',elapsedMs:30000};
+ await recordFoundWord(d,{...ok,elapsedMs:30001});
+ const byRule=range=>maskedCallHistory(d,Date.now(),{range,query:'',offset:0});
+ assert.equal((await byRule('found')).rows.length,0);
+ await recordFoundWord(d,ok);await recordFoundWord(d,ok);
+ assert.equal((await recordMissingWord(d,ok)).hangup,false);
+ assert.equal((await byRule('found')).rows[0].phrase,'курьер');
+ assert.equal((await byRule('found')).counts.found,1);
+ assert.equal((await byRule('required')).counts.required,0);
+ assert.equal((await recordMissingWord(d,event)).hangup,true);
+ assert.equal((await byRule('required')).rows[0].required_seconds,30);
+ assert.equal((await byRule('stop')).counts.stop,2);
+ assert.equal((await replacementRoute(d,allocated[0].phone,'89990000006')).mode,'blocked');
+ const [denied]=(await stopPanel(d)).blocked;
+ await unblockStopNumber(d,denied.phone,denied.at,'admin');
+ assert.equal((await recordMissingWord(d,event)).hangup,false);
+ assert.equal((await replacementRoute(d,allocated[0].phone,'89990000006')).mode,'connect');
+ await saveStopRules(d,{...required,revision:switched.revision,block:false});
+ assert.equal((await recordMissingWord(d,{...event,revision:(await stopPanel(d)).revision,callId:'observe'})).hangup,false);
+ assert.equal((await byRule('required')).counts.required,2);
+ await saveStopRules(d,{...required,revision:(await stopPanel(d)).revision,enabled:false});
+ assert.equal((await stopPanel(d)).mode,'off');
+ await saveStopRules(d,{kind:'stop',revision:(await stopPanel(d)).revision,enabled:true,words:active.words,block:false});
+ assert.equal((await stopPanel(d)).mode,'stop');
+ assert.deepEqual((await stopPanel(d)).required.words,switched.required.words);
  const manualId='b'.repeat(32);
  await d.prepare("UPDATE replacement_calls SET id=? WHERE id='review'").bind(manualId).run();
  const request={action:'manualBlock',id:manualId,phone:'79990000009'};

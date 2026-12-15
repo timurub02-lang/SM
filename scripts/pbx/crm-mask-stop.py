@@ -32,6 +32,10 @@ def cli(command):
 def report(call_id, job, phrase):
     payload = {'action': 'stopHit', 'callId': call_id, 'phrase': phrase,
                'revision': job['rules']['revision']}
+    send_event(call_id, job, payload)
+
+
+def send_event(call_id, job, payload):
     for attempt in range(3):
         try:
             result = api(payload)
@@ -75,6 +79,64 @@ def detect(source, recognizer, phrases):
     return match(json.loads(recognizer.FinalResult()).get('result', []), phrases)
 
 
+def required_result(source, recognizer, rules):
+    # MixMonitor b+r supplies only bridged caller audio, 8000 signed 16-bit samples/s.
+    # Require the full window before a negative decision, including the last syllable.
+    budget = rules['seconds'] * 16000
+    consumed = 0
+    resample = None
+    last_audio = time.monotonic()
+    tail = []
+    while consumed < budget:
+        chunk = source.read(min(4000, budget - consumed))
+        if not chunk:
+            if time.monotonic() - last_audio >= 4:
+                break
+            time.sleep(.1)
+            continue
+        consumed += len(chunk)
+        last_audio = time.monotonic()
+        pcm, resample = audioop.ratecv(chunk, 2, 1, 8000, 16000, resample)
+        complete = recognizer.AcceptWaveform(pcm)
+        words = (json.loads(recognizer.Result()).get('result', []) if complete else
+                 json.loads(recognizer.PartialResult()).get('partial_result', []))
+        # Prefer allowing a possible courier when the configured word is uncertain.
+        phrase = required_match(tail + words, rules['words'])
+        if phrase:
+            return phrase, consumed
+        if complete:
+            tail = (tail + words)[-50:]
+    words = json.loads(recognizer.FinalResult()).get('result', [])
+    return required_match(tail + words, rules['words']), consumed
+
+
+def required_match(words, phrases):
+    heard = ' ' + ' '.join(x['word'].lower().replace('ё', 'е') for x in words) + ' '
+    return next((phrase for phrase in phrases if ' ' + phrase + ' ' in heard), None)
+
+
+def report_required(call_id, job, phrase, consumed):
+    rules = job['rules']
+    payload = {'callId': call_id, 'revision': rules['revision']}
+    if phrase:
+        payload.update(action='foundWord', phrase=phrase, elapsedMs=consumed // 16)
+    else:
+        seconds = rules['seconds']
+        if consumed < seconds * 16000:
+            return
+        channel = job['channel']
+        if not re.fullmatch(r'PJSIP/[a-zA-Z0-9_.-]+-[0-9a-fA-F]+', channel):
+            return
+        # A stale job, a dropped call or an unanswered dial must never cause a ban.
+        info = cli('core show channel ' + channel).split()
+        answered = next((v.split('=')[1] for v in info if v.startswith('CRM_ANSWERED=')), '')
+        if ('CRM_CALL_ID=' + call_id not in info or not answered.isdigit() or
+                int(answered) <= 0 or time.time() < int(answered) + seconds):
+            return
+        payload.update(action='missingWord', seconds=seconds, answered=int(answered))
+    send_event(call_id, job, payload)
+
+
 def watch(path, model):
     from vosk import KaldiRecognizer
     try:
@@ -83,6 +145,10 @@ def watch(path, model):
         recognizer.SetWords(True)
         recognizer.SetPartialWords(True)
         with path.with_suffix('.sln').open('rb') as source:
+            if 'seconds' in job['rules']:
+                phrase, consumed = required_result(source, recognizer, job['rules'])
+                report_required(path.stem, job, phrase, consumed)
+                return
             phrase = detect(source, recognizer, job['rules']['words'])
         if phrase:
             report(path.stem, job, phrase)

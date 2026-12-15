@@ -1,5 +1,5 @@
 import {manualCheck} from '@/lib/masked-manual-blocks';
-import {recordStopHit,stopRules} from '@/lib/masked-stop-words';
+import {recordFoundWord,recordMissingWord,recordStopHit,stopRules} from '@/lib/masked-stop-words';
 import {readLimitedText} from '@/lib/request-body';
 import {db} from '@/lib/db';
 import {trustedPbx} from '@/lib/phone-pbx-auth';
@@ -11,6 +11,10 @@ export async function POST(req:Request){
  try{const raw=await readLimitedText(req,1000000);if(raw.length>250000)throw Error();const p=JSON.parse(raw);
  if(p.action==='manualCheck')return Response.json(await manualCheck(db(),p.ids));
  await initReplacement(db());
+ if(p.action==='missingWord'||p.action==='foundWord'){
+  if(typeof p.callId!=='string'||!/^[a-f0-9]{32}$/.test(p.callId))throw Error();
+  return Response.json(p.action==='foundWord'?await recordFoundWord(db(),p):await recordMissingWord(db(),p));
+ }
  if(p.action==='stopHit'){
   if(!/^[a-f0-9]{32}$/.test(p.callId)||typeof p.phrase!=='string'||typeof p.revision!=='string')throw Error();
   return Response.json(await recordStopHit(db(),p));
@@ -27,7 +31,10 @@ export async function POST(req:Request){
   const inserted=await db().prepare(`INSERT OR IGNORE INTO replacement_calls(id,assignment_id,order_id,caller_number,destination,direction,claimed_at) SELECT ?,id,order_id,?,?,?,? FROM replacement_assignments WHERE id=? AND released_at IS NULL`).bind(p.callId,p.caller||'',route.destination!,route.direction!,new Date().toISOString(),route.assignmentId!).run();
   if(inserted.meta.changes&&route.direction==='to_client'){
    const rules=await stopRules(db());
-   if(rules.words.length)return Response.json({...route,stopRules:rules});
+   const {mode,revision,words,required}=rules;
+   if(mode==='stop'&&words.length)return Response.json({...route,stopRules:{revision,words}});
+   // Separate field so an older PBX never treats required words as stop words.
+   if(mode==='required'&&required.words.length)return Response.json({...route,requiredRules:{revision,words:required.words,seconds:required.seconds}});
   }
  }
  return Response.json(route);
