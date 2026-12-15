@@ -1,12 +1,12 @@
 import {readPaidHistory} from './premium-paid-history.ts';
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee,Order,State} from './crm.ts';
-import {ledgerKey,ledgerRows,periodOrders,payrollSigners,payrollVisible,premiumStagesByKey,nextPremiumPreview,orderKey,rowFromCalculation,type PremiumLedger,type PayrollRow,type PayrollOrder} from './premium-ledger.ts';
+import {ledgerKey,ledgerRows,periodOrders,payrollApproval,payrollSigners,payrollVisible,premiumStagesByKey,nextPremiumPreview,orderKey,rowFromCalculation,type PremiumLedger,type PayrollRow,type PayrollOrder} from './premium-ledger.ts';
 import {premiumCalculation,premiumStaff,defaultPremiumRounding,type PremiumRounding,type PremiumSaved} from './premium-calculation.ts';
 import {premiumPeriods} from './premium-periods.ts';
 import {premiumStatistics} from './premium-statistics.ts';
 
-type Lifecycle={status:'open'|'frozen'|'paid';revision:string;activePeriod:string;source?:{name:string;sha256:string;importedAt:string};signers:{id:string;name:string;department:string}[];signedIds:string[];administrativeIds:string[];allSigned:boolean;frozenAt?:string;paidAt?:string};
+type Lifecycle={status:'open'|'frozen'|'paid';revision:string;activePeriod:string;source?:{name:string;sha256:string;importedAt:string};signers:{id:string;name:string;department:string;delegateName?:string}[];signedIds:string[];administrativeIds:string[];allSigned:boolean;frozenAt?:string;paidAt?:string};
 export type FinancialPeriod={rounding?:PremiumRounding;adjustments:Record<string,PremiumSaved>;payroll:PayrollRow[]|null;calculatedPayroll?:PayrollRow[];calculatedHeadRows?:Record<string,PayrollRow>;lifecycle:Lifecycle|null;missingOrders:PayrollOrder[]};
 export type FinancialStages={activePeriod?:string;stages:Record<string,Order['premiumStage']>;nextPeriod?:string;nextOrderIds:string[]};
 export type FinancialOverview={activePeriod?:string;periods:string[];staff:Employee[];periodCounts:Record<string,{employeeId?:string;department:string;count:number}[]>};
@@ -40,7 +40,7 @@ export async function buildFinancialProjection(d:ActivityDb,_now=Date.now()):Pro
   const p=ledger?.periods[id],input=adjustments[id]||{};
   const payroll=p?ledgerRows(ledger!,id,orders,employees,input):null;
   const required=p?.status==='open'?payrollSigners([...new Set(payroll!.map(r=>r.department))],employees):p?.signers||[];
-  const lifecycle:Lifecycle|null=p?{status:p.status,revision:ledger!.revision,activePeriod:ledger!.activePeriod,source:p.source,signers:required,signedIds:Object.keys(p.signatures),administrativeIds:Object.entries(p.signatures).filter(([id,signature])=>signature.by!==id).map(([id])=>id),allSigned:!!p.signers?.length&&p.signers.every(e=>!!p.signatures[e.id]),frozenAt:p.frozenAt,paidAt:p.paidAt}:null;
+  const lifecycle:Lifecycle|null=p?{status:p.status,revision:ledger!.revision,activePeriod:ledger!.activePeriod,source:p.source,...payrollApproval(p,required),frozenAt:p.frozenAt,paidAt:p.paidAt}:null;
   // Before a ledger exists, the legacy head preview uses only orders visible to that head.
   const calculatedHeadRows=!p?Object.fromEntries(employees.filter(e=>e.role==='department_head'&&e.leaderPremium).flatMap(e=>premiumCalculation(orders,e,employees,id,input,ledger?.rounding).rows.filter(r=>r.employee.id===e.id).map(r=>[e.id,rowFromCalculation(r)]))):undefined;
   byPeriod[id]={rounding:ledger?.rounding??defaultPremiumRounding,adjustments:input,payroll,...(!p?{calculatedPayroll:premiumCalculation(orders,admin,employees,id,input,ledger?.rounding).rows.map(rowFromCalculation),calculatedHeadRows}:{}),lifecycle,missingOrders:(p?.orders||[]).filter(r=>!r.id)};

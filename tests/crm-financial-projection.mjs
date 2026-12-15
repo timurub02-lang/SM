@@ -6,6 +6,7 @@ import {ledgerRows,periodOrders,payrollVisible,applyPremiumStages,nextPremiumPre
 import {premiumCalculation,premiumStaff,defaultPremiumAdjustment} from '../lib/premium-calculation.ts';
 import {premiumStatistics} from '../lib/premium-statistics.ts';
 import {premiumPeriods} from '../lib/premium-periods.ts';
+import {premiumCashSpends} from '../lib/premium-cash.ts';
 const d=openDatabase(':memory:'),clean=x=>JSON.parse(JSON.stringify(x));
 const staff=[
  {id:'admin',role:'admin',department:'',bonus:0},
@@ -51,6 +52,33 @@ try{
  assert.equal(payPeriod(approved,period,'admin','now').periods[period].status,'paid');
  assert.deepEqual(approved.periods[period].rows,withMnv.periods[period].rows);
  assert.deepEqual(approved.periods[period].orders,withMnv.periods[period].orders);
+ const delegate={id:'E-45fa4ec3-eac',role:'purchasing',name:'Test delegate'};
+ for(const invalid of [{dismissedAt:'2026-10-01'},{id:'other'},{role:'operator'}]){
+  assert.throws(()=>signPeriod(withMnv,period,{...delegate,...invalid},'now',mnvHead),/недоступно/);
+ }
+ assert.throws(()=>signPeriod(withMnv,period,delegate,'now',staff[3]),/недоступно/);
+ assert.throws(()=>signPeriod(withMnv,period,delegate,'now',{...mnvHead,dismissedAt:'now'}),/недоступно/);
+ const draft=structuredClone(withMnv);
+ const opRow=draft.periods[period].rows.find(r=>r.employeeId===mnvOp.id);
+ opRow.result=null;
+ assert.throws(()=>signPeriod(draft,period,delegate,'now',mnvHead),/суммы отдела/);
+ opRow.result=opRow.payout=100;
+ const first=signPeriod(draft,period,delegate,'now',mnvHead);
+ assert.equal(signPeriod(first,period,mnvHead,'later'),first);
+ assert.equal(signPeriod(approved,period,delegate,'later',mnvHead),approved);
+ const all=signPeriod(signPeriod(first,period,staff[4],'now'),period,staff[3],'now');
+ const closed=payPeriod(all,period,'admin','2026-10-30T10:00:00Z');
+ const spends=premiumCashSpends(period,closed.periods[period]);
+ assert.equal(spends.find(s=>s.sender===mnvHead.id).amount,10000);
+ assert.ok(!spends.some(s=>s.sender===delegate.id));
+ await d.prepare("UPDATE settings SET data=? WHERE id='premium-ledger'").bind(JSON.stringify(all)).run();
+ const view=await buildFinancialProjection(d);
+ const mnvApproval=financialPeriodResponse(view,mnvHead,period).lifecycle;
+ assert.equal(mnvApproval.signers[0].delegateName,delegate.name);
+ assert.equal(mnvApproval.allSigned,true);
+ assert.deepEqual(mnvApproval.administrativeIds,[]);
+ assert.ok(!JSON.stringify(financialPeriodResponse(view,staff[3],period)).includes(delegate.name));
+ assert.equal(reopenPeriod(all,period,'admin','later','MNV_').periods[period].returns[0].signatures[mnvHead.id].by,delegate.id);
  await d.prepare('DELETE FROM employees WHERE id IN (?,?)').bind(mnvHead.id,mnvOp.id).run();
  const frozen=freezePeriod(initial,period,orders.filter(o=>o.id!=='conflict'),staff,adjustments,'admin','2026-10-29T10:00:00Z');
  let signed=signPeriod(frozen,period,staff[3],'now');signed=signPeriod(signed,period,staff[4],'now');

@@ -7,8 +7,16 @@ export function hasMnvFinanceAccess(employee?:Employee|null){
  return managesMnvTeam(employee);
 }
 
+export function isMnvSigner(person:{id:string;department?:string}){
+ return person.id===headId && person.department==='MNV_';
+}
+
 export function isMnvFinanceHead(person:Employee){
- return person.id===headId && person.role==='department_head' && person.department==='MNV_' && !person.dismissedAt;
+ return isMnvSigner(person) && person.role==='department_head' && !person.dismissedAt;
+}
+
+export function canRequestMnvSignature(employee:Employee,action:unknown,department:unknown){
+ return hasMnvFinanceAccess(employee)&&action==='sign'&&(department===undefined||department==='MNV_');
 }
 
 export function canEditMnvHeadPay(requester:Employee|undefined,person:Employee){
