@@ -1,4 +1,5 @@
-import {hasMnvFinanceAccess,financeReader} from '@/lib/mnv-finance';
+import {hasMnvFinanceAccess,financeReader,canEditMnvHeadPay} from '@/lib/mnv-finance';
+import {editMnvLeaderRates,leaderRatesSchema} from '@/lib/leader-premium-edit';
 import {financeOrderRows} from '@/lib/finance-order-rows';
 import {readWorkspaceState} from '@/lib/crm-workspace-read';
 import {payrollSigners} from '@/lib/premium-ledger';
@@ -10,7 +11,7 @@ import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
 import {type Employee} from '@/lib/crm';
 import {premiumPeriods} from '@/lib/premium-periods';
-import {premiumCalculation,premiumStaff,premiumAdjustmentSchema,defaultPremiumRounding} from '@/lib/premium-calculation';
+import {premiumCalculation,premiumStaff,premiumAdjustmentSchema,defaultPremiumRounding,defaultPremiumAdjustment} from '@/lib/premium-calculation';
 import {z} from 'zod';
 export const dynamic='force-dynamic';
 async function handle(req:Request){
@@ -28,7 +29,7 @@ async function handle(req:Request){
   }
   const editableVersions:Record<string,number>={};
   if(delegated)for(const person of employees){
-   if(person.role==='operator' && person.department==='MNV_' && person.version!==undefined)editableVersions[person.id]=person.version;
+   if(person.version!==undefined&&((person.role==='operator'&&person.department==='MNV_')||canEditMnvHeadPay(requester,person)))editableVersions[person.id]=person.version;
   }
   const editorInfo=delegated?{editableVersions}:{};
   const period=q.get('period')||'';
@@ -45,24 +46,42 @@ async function handle(req:Request){
   if(req.method==='POST'){
    if(entry?.status==='paid')return Response.json({error:'Зафиксированную ведомость изменять нельзя'},{status:409});
    if(actor.role==='operator')return Response.json({error:'Недостаточно прав'},{status:403});
-   const body=z.object({employeeId:z.string(),employeeVersion:z.number().int(),rate:z.number().finite().min(0).max(100).optional(),revision:z.string(),adjustment:premiumAdjustmentSchema}).parse(await req.json());
+   const body=z.object({employeeId:z.string(),employeeVersion:z.number().int(),rate:z.number().finite().min(0).max(100).optional(),revision:z.string(),adjustment:premiumAdjustmentSchema,leaderRates:leaderRatesSchema.optional()}).parse(await req.json());
    const target=employees.find(e=>e.id===body.employeeId);
    if(!target||(delegated&&!(target.id in editableVersions))||!premiumStaff(actor,target)||target.role==='department_head'&&!target.leaderPremium)return Response.json({error:'Сотрудник недоступен'},{status:403});
    const payrollRow=entry?.rows?.find(r=>r.employeeId===target.id);
    const department=payrollRow?.department??target.department??'';
-   if(delegated&&(department!=='MNV_'||entry?.status==='frozen'&&payrollRow?.role!=='operator'))return Response.json({error:'Можно редактировать только операторов МНВ из этой ведомости'},{status:403});
+   const headEdit=canEditMnvHeadPay(requester,target);
+   if(delegated&&(department!=='MNV_'||entry?.status==='frozen'&&payrollRow?.role!==target.role))return Response.json({error:'Можно редактировать только сотрудников МНВ из этой ведомости'},{status:403});
+   if(body.leaderRates!==undefined&&!headEdit)return Response.json({error:'Проценты руководителя недоступны'},{status:403});
+   if(headEdit&&(!entry||ledger?.activePeriod!==period))return Response.json({error:'Выберите текущий период МНВ'},{status:409});
    if(entry&&departmentSigned(entry,department))return Response.json({error:'Сначала снимите подпись этого отдела'},{status:409});
    if(target.version!==body.employeeVersion)return Response.json({error:'Карточка сотрудника изменилась. Обновите данные.'},{status:409});
    if(body.rate!==undefined&&target.role!=='operator')throw Error('Процент задаётся только оператору');
    const id=prefix+target.id,old=await d.prepare('SELECT data FROM settings WHERE id=?').bind(id).first<{data:string}>();
    const previous=old?JSON.parse(old.data):null;
    if((previous?.revision||'')!==body.revision)return Response.json({error:'Расчёт уже изменён. Обновите данные.'},{status:409});
-   if(actor.role!=='admin'&&body.adjustment.official!==(previous?.official??payrollRow?.input.official??0))return Response.json({error:'Официальную часть изменяет администратор'},{status:403});
-   const data=JSON.stringify({...body.adjustment,revision:crypto.randomUUID(),updatedAt:new Date().toISOString(),updatedBy:requester.id});
-   const guard='EXISTS(SELECT 1 FROM employees WHERE id=? AND version=?) AND '+(stored?'EXISTS(SELECT 1 FROM settings WHERE id=\'premium-ledger\' AND data=?)':'NOT EXISTS(SELECT 1 FROM settings WHERE id=\'premium-ledger\')');
+   const current=previous??payrollRow?.input??defaultPremiumAdjustment(target);
+   if(headEdit){
+    const protectedFields=['vacation','debt','penalty','extra','sz','firstHalfBonus'] as const;
+    if(protectedFields.some(key=>body.adjustment[key]!==current[key]))return Response.json({error:'Доступны только оклад, официальная часть и проценты руководителя МНВ'},{status:403});
+   }else if(actor.role!=='admin'&&body.adjustment.official!==current.official)return Response.json({error:'Официальную часть изменяет администратор'},{status:403});
+   const rates=headEdit&&ledger&&body.leaderRates?.length?editMnvLeaderRates(requester,target,employees,body.leaderRates,ledger):null;
+   const data=JSON.stringify({...(headEdit?current:{}),...body.adjustment,revision:crypto.randomUUID(),updatedAt:new Date().toISOString(),updatedBy:requester.id});
+   let guard='EXISTS(SELECT 1 FROM employees WHERE id=? AND version=?) AND '+(stored?'EXISTS(SELECT 1 FROM settings WHERE id=\'premium-ledger\' AND data=?)':'NOT EXISTS(SELECT 1 FROM settings WHERE id=\'premium-ledger\')');
    const guardValues=stored?[target.id,body.employeeVersion,stored.data]:[target.id,body.employeeVersion];
+   if(rates?.changed){
+    guard+=" AND NOT EXISTS(SELECT 1 FROM json_each(?) op WHERE NOT EXISTS(SELECT 1 FROM employees e WHERE e.id=op.value AND json_extract(e.data,'$.role')='operator' AND json_extract(e.data,'$.department')='MNV_'))";
+    guardValues.push(JSON.stringify(body.leaderRates?.map(r=>r.operatorId)));
+   }
    const save=old?d.prepare('UPDATE settings SET data=? WHERE id=? AND data=? AND '+guard).bind(data,id,old.data,...guardValues):d.prepare('INSERT OR IGNORE INTO settings(id,data) SELECT ?,? WHERE '+guard).bind(id,data,...guardValues);
    const statements=[save];
+   if(rates?.changed){
+    // Both updates depend on the unique draft just saved in this transaction.
+    const saved='EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?)';
+    statements.push(d.prepare("UPDATE employees SET data=json_set(data,'$.leaderPremium',json(?)),version=version+1 WHERE id=? AND "+saved).bind(JSON.stringify(rates.terms),target.id,id,data));
+    statements.push(d.prepare("UPDATE settings SET data=? WHERE id='premium-ledger' AND "+saved).bind(JSON.stringify(rates.ledger),id,data));
+   }
    if(target.role==='operator'&&(body.rate!==undefined&&body.rate!==target.bonus||body.adjustment.sz!==target.sz))statements.push(d.prepare("UPDATE employees SET data=json_set(data,'$.bonus',?,'$.sz',json(?)),version=version+1 WHERE id=? AND version=? AND EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?)").bind(body.rate??target.bonus,JSON.stringify(body.adjustment.sz),target.id,body.employeeVersion,id,data));
    const results=await d.batch(statements);
    if(delegated && results[1]?.meta.changes)editableVersions[target.id]=target.version+1;
