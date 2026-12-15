@@ -1453,6 +1453,37 @@ try{
   assert.equal(changed.updatedBy,viewer.e.id);
   assert.equal((await call(premiumPath,{cookie:viewer.cookie,body:edit})).status,409);
   assert.equal((await call('/api/premium/lifecycle',{cookie:viewer.cookie,body:{}})).status,403);
+  // The first signature fixes membership, but only locks the signing department.
+  const period='2026-10-2';
+  const priorLedger=db.prepare("SELECT data FROM settings WHERE id='premium-ledger'").get().data;
+  const setLedger=db.prepare("UPDATE settings SET data=? WHERE id='premium-ledger'");
+  const frozen={status:'frozen',orders:[],rows:edited.data.calculatedPayroll,
+   signers:[{id:'head',department:'1',name:'First'},{id:head.e.id,department:'MNV_',name:'MNV'}],
+   signatures:{head:{by:'head',at:new Date().toISOString()}}};
+  setLedger.run(JSON.stringify({revision:'partial',initialPeriod:period,activePeriod:period,periods:{[period]:frozen}}));
+  const revise={...edit,employeeVersion:2,revision:changed.revision,adjustment:{...edit.adjustment,salary:2500}};
+  const delegatedEdit=body=>call(premiumPath,{cookie:viewer.cookie,body});
+  assert.equal((await delegatedEdit({...revise,employeeId:'two'})).status,403);
+  assert.equal((await delegatedEdit({...revise,adjustment:adjustments})).status,403);
+  const revised=await delegatedEdit(revise);
+  assert.equal(revised.status,200,revised.text);
+  assert.equal(revised.data.adjustments[operator.e.id].updatedBy,viewer.e.id);
+  const check=(await call(premiumPath,{cookie:head.cookie})).data;
+  assert.equal(check.payroll.find(row=>row.employeeId===operator.e.id).salary,2500);
+  assert.deepEqual(check.lifecycle.signedIds,['head']);
+  const sign=await call('/api/premium/lifecycle',{cookie:head.cookie,body:{action:'sign',period,revision:check.lifecycle.revision}});
+  assert.equal(sign.status,200,sign.text);
+  const locked={...revise,revision:check.adjustments[operator.e.id].revision,adjustment:edit.adjustment};
+  const denied=await delegatedEdit(locked);
+  assert.equal(denied.status,409,denied.text);
+  assert.match(denied.data.error,/подпись этого отдела/);
+  const signed=JSON.parse(db.prepare("SELECT data FROM settings WHERE id='premium-ledger'").get().data);
+  assert.deepEqual(signed.periods[period].signatures.head,frozen.signatures.head);
+  assert.equal(signed.periods[period].rows.find(row=>row.employeeId===operator.e.id).salary,2500);
+  signed.periods[period].status='paid';
+  setLedger.run(JSON.stringify(signed));
+  assert.equal((await delegatedEdit(locked)).status,409);
+  setLedger.run(priorLedger);
   const deposit=await cash(viewer.cookie,{...add,operation:{...add.operation,id:crypto.randomUUID(),amount:123}});
   assert.equal(deposit.status,200,deposit.text);
   assert.equal((await cash(viewer.cookie)).data.balance,12300);
