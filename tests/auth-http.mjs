@@ -290,6 +290,32 @@ try{
  assert.ok(JSON.parse(db.prepare("SELECT data FROM employees WHERE id='release'").get().data).dismissedAt);
  assert.ok(db.prepare("SELECT data FROM settings WHERE id='deleted-employee-release'").get());
  assert.ok(db.prepare("SELECT data FROM events WHERE client_id='release-c-shipping'").get());
+ {
+  const concurrent=await Promise.all(['A','B'].map(suffix=>save('admin',fresh,{
+   name:'Concurrent '+suffix,login:'unique-race-'+suffix,alias:suffix==='A'?'Общий Псевдоним':' общий  ПСЕВДОНИМ ',accessEnabled:false,
+  },null)));
+  assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,400]);
+  assert.equal(db.prepare("SELECT count(*) n FROM employees WHERE json_extract(data,'$.login') LIKE 'unique-race-%'").get().n,1);
+  const prior=await fixture('rehire');
+  assert.equal((await save('admin',prior.e,{name:'Архив Оператор',alias:'Архив Тест',skLogin:'СK_Архив'})).status,200);
+  assert.equal((await remove('admin',prior.e,'release',undefined,2)).status,200);
+  const old=JSON.parse(db.prepare("SELECT data FROM employees WHERE id='rehire'").get().data);
+  const body={action:'saveEmployee',id:'rehire',version:3,restore:true,employee:{...old,department:'2',login:'returned-login',accessEnabled:true,password:changed}};
+  const restore=(actor='admin',patch={})=>call('/api/crm',{cookie:cookies[actor],body:{...body,employee:{...body.employee,...patch}}});
+  assert.equal((await restore('head')).status,400);
+  for(const patch of [{password:undefined},{role:'admin'},{login:' ONE '},{name:' TEST  two '},{accessEnabled:false}])assert.equal((await restore('admin',patch)).status,400);
+  const duplicate=await save('admin',fresh,{name:'архив  оператор',login:'new-archive-copy',password},null);
+  assert.equal(duplicate.status,400);assert.match(duplicate.text,/архиве/);
+  const restored=await restore();assert.equal(restored.status,200,restored.text);
+  const operator=restored.data.state.employees.find(e=>e.id==='rehire');
+  assert.equal(operator.dismissedAt,undefined);assert.equal(operator.department,'2');assert.equal(operator.accessEnabled,true);
+  assert.equal((await restore()).status,400);
+  assert.equal((await login('returned-login',password)).status,401);
+  assert.equal((await login('returned-login',changed)).status,200);
+  assert.equal((await call('/api/auth/me',{cookie:prior.cookie})).status,401);
+  assert.equal((await remove('admin',operator,'release')).status,200);
+  assert.ok(db.prepare("SELECT id FROM settings WHERE id LIKE 'employee-restoration-rehire-%'").get());
+ }
  // The guard must roll back all writes if any statement fails, including access revocation.
  const rollback=await fixture('rollback');records('rollback');
  db.exec("CREATE TRIGGER fail_delete BEFORE UPDATE ON employees WHEN OLD.id='rollback' BEGIN SELECT RAISE(ABORT,'test rollback'); END");
@@ -468,7 +494,7 @@ try{
  db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify({...detailOrder,delivery:'cdek_courier'}),detailOrder.id);
  assert.equal((await call(detailUrl,{cookie:redemptionOrdinary.cookie})).data.rows[0].deliveryAddress,'Recipient home');
  db.prepare('DELETE FROM redemption_history WHERE order_id=?').run(detailOrder.id);db.prepare('DELETE FROM redemption_entries WHERE order_id=?').run(detailOrder.id);db.prepare('DELETE FROM orders WHERE id=?').run(detailOrder.id);
- const redemptionInput={...staff[1],id:undefined,login:'redemption-created',role:'admin',department:undefined,canCreateRedemptionStaff:true,password,accessEnabled:true};
+ const redemptionInput={...staff[1],id:undefined,name:'Fixture redemption-created',login:'redemption-created',role:'admin',department:undefined,canCreateRedemptionStaff:true,password,accessEnabled:true};
  const redemptionCreated=await call('/api/crm',{cookie:redemptionLead.cookie,body:{action:'saveEmployee',employee:redemptionInput}});
  assert.equal(redemptionCreated.status,200,redemptionCreated.text);
  const redemptionNew=redemptionCreated.data.state.employees.find(e=>e.login==='redemption-created');
@@ -607,7 +633,7 @@ try{
  const courier=await fixture('courier',undefined,'courier');
  const chiefState=await call('/api/crm',{cookie:chief.cookie});assert.equal(chiefState.status,200);assert.ok(chiefState.data.employees.some(e=>e.id===editor.e.id&&e.hasPassword));
  for(const e of [staff[0],staff[1],chief.e])assert.equal((await call('/api/crm',{cookie:chief.cookie,body:{action:'saveEmployee',id:e.id,version:1,employee:{...e,accessEnabled:false}}})).status,400);
- const created=await call('/api/crm',{cookie:chief.cookie,body:{action:'saveEmployee',employee:{...staff[1],id:undefined,login:'chief-created',role:'admin',accessEnabled:false}}});assert.equal(created.status,200,created.text);const managed=created.data.state.employees.find(e=>e.login==='chief-created');assert.equal(managed.role,'logistic');assert.equal(managed.department,undefined);
+ const created=await call('/api/crm',{cookie:chief.cookie,body:{action:'saveEmployee',employee:{...staff[1],id:undefined,name:'Fixture chief-created',login:'chief-created',role:'admin',accessEnabled:false}}});assert.equal(created.status,200,created.text);const managed=created.data.state.employees.find(e=>e.login==='chief-created');assert.equal(managed.role,'logistic');assert.equal(managed.department,undefined);
  assert.equal((await call('/api/crm',{cookie:editor.cookie,body:{action:'saveEmployee',employee:{...staff[1],login:'forbidden'}}})).status,400);
  assert.equal((await call('/api/crm',{cookie:chief.cookie,body:{action:'deleteEmployee',id:managed.id,version:managed.version,mode:'release'}})).status,400);
  assert.equal((await call('/api/warehouse',{cookie:chief.cookie})).status,200);

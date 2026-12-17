@@ -1,3 +1,4 @@
+import {checkEmployeeIdentity} from '@/lib/employee-identity';
 import {managesMnvTeam,teamManager} from '@/lib/mnv-team';
 import {requiresPostalReason,readPostalReason} from '@/lib/postal-delivery-reason';
 import {statuses} from '@/lib/crm';
@@ -957,13 +958,21 @@ async function handlePOST(request:Request){
   if(!result.meta.changes)throw Error('Замещение уже изменилось. Обновите карточку');
  }else if(p.action==="saveEmployee"){
   const existing=s.employees.find(e=>e.id===p.id);
-  if(existing?.dismissedAt)throw Error("Оператор уволен. Финансовые условия изменяются в расчёте премии");
+  const restoring=p.restore===true;
+  if(restoring){
+   if(employee?.role!=='admin'||user.employee&&user.employee.role!=='admin')throw Error('Восстановление доступно только администратору');
+   if(!existing?.dismissedAt||existing.role!=='operator'||p.employee.role!=='operator')throw Error('Выберите уволенного оператора');
+   if(personalAuth()&&(!p.employee.password||p.employee.accessEnabled!==true))throw Error('Для восстановления задайте новый пароль и разрешите вход');
+  }else if(existing?.dismissedAt)throw Error('Оператор уволен. Сначала восстановите карточку');
   const manager=employee&&teamManager(employee);
   const data=employeeForManager(manager,{...p.employee,sz:p.employee.sz??existing?.sz??false},existing);
   if(data.department&&!Object.hasOwn(builtinDepartments,data.department)&&!Object.hasOwn(await departmentDirectory(d),data.department))throw Error('Выберите существующий отдел');
   if(existing?.role==='courier'&&data.role!=='courier'&&s.orders.some(o=>o.courier?.id===existing.id&&courierOutstanding(o)))throw Error('Сначала примите у курьера все деньги и возвраты');
   data.login=data.login.trim();
-  if(s.employees.some(e=>e.login.toLowerCase()===data.login.toLowerCase()&&e.id!==p.id))throw Error("Такой логин уже существует");
+  checkEmployeeIdentity(s.employees,data,existing,employee?.role==='admin');
+  // Compare the entire staff revision inside the write to serialize cross-department duplicate checks.
+  const staffRevision=json([...s.employees].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0).map(e=>[e.id,e.version]));
+  const unchanged="(SELECT json_group_array(json_array(id,version)) FROM (SELECT id,version FROM employees ORDER BY id))=?";
   if(p.id&&(!existing||existing.version!==p.version))throw Error("Карточка сотрудника уже изменена");
   const eid=p.id||id("E-");
   const enabled=p.employee.accessEnabled!==false;
@@ -982,12 +991,19 @@ async function handlePOST(request:Request){
   const rateLedger=p.employee.leaderRates!==undefined?await d.prepare("SELECT data FROM settings WHERE id='premium-ledger'").first<{data:string}>():null;
   const rateEdit=p.employee.leaderRates!==undefined?editLeaderRates(employee,existing,s.employees,p.employee.leaderRates,rateLedger?JSON.parse(rateLedger.data):null):null;
   if(rateEdit&&data.role!=='department_head')throw Error('Проценты доступны только руководителю');
-  const saved=json({...data,cmcallsAccess,...(existing?.vacation&&data.role==="department_head"&&existing.department===data.department?{vacation:existing.vacation}:{}),...(existing?.cashDisabled?{cashDisabled:true}:{}),...(existing?.canCreateRedemptionStaff&&data.role==='redemption'?{canCreateRedemptionStaff:true}:{}),...(data.role==='department_head'&&existing?.leaderPremium?{leaderPremium:rateEdit?.terms??existing.leaderPremium}:{}),...(oktell?{oktell}:{}),id:eid,...(!p.id?{version:1}:{})});
+  const saved=json({...data,_mutation:crypto.randomUUID(),cmcallsAccess,...(existing?.vacation&&data.role==="department_head"&&existing.department===data.department?{vacation:existing.vacation}:{}),...(existing?.cashDisabled?{cashDisabled:true}:{}),...(existing?.canCreateRedemptionStaff&&data.role==='redemption'?{canCreateRedemptionStaff:true}:{}),...(data.role==='department_head'&&existing?.leaderPremium?{leaderPremium:rateEdit?.terms??existing.leaderPremium}:{}),...(oktell?{oktell}:{}),id:eid,...(!p.id?{version:1}:{})});
   const rateGuard=rateEdit?.changed?(rateLedger?" AND EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger' AND data=?)":" AND NOT EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger')"):'';
   const crmcallsGuard=crmcallsLink?" AND EXISTS(SELECT 1 FROM settings WHERE id='crmcalls-incoming-config' AND data=?)":'';
-  const statements=[p.id?d.prepare("UPDATE employees SET data=?,version=version+1 WHERE id=? AND version=?"+rateGuard+crmcallsGuard).bind(saved,eid,p.version,...(rateEdit?.changed&&rateLedger?[rateLedger.data]:[]),...(crmcallsLink?[crmcallsLink.before]:[])):d.prepare("INSERT INTO employees(id,data) VALUES(?,?)").bind(eid,saved)];
+  const statements=[p.id?d.prepare("UPDATE employees SET data=?,version=version+1 WHERE id=? AND version=? AND "+unchanged+rateGuard+crmcallsGuard).bind(saved,eid,p.version,staffRevision,...(rateEdit?.changed&&rateLedger?[rateLedger.data]:[]),...(crmcallsLink?[crmcallsLink.before]:[])):d.prepare("INSERT INTO employees(id,data) SELECT ?,? WHERE "+unchanged).bind(eid,saved,staffRevision)];
   const guard="EXISTS(SELECT 1 FROM employees WHERE id=? AND data=? AND version=?)";
   const args=[eid,saved,p.id?p.version+1:1];
+  if(restoring){
+   // Keep the previous dismissal receipt and free its key for a future dismissal.
+   const receipt='deleted-employee-'+eid;
+   const history='employee-restoration-'+eid+'-'+crypto.randomUUID();
+   statements.push(d.prepare(`INSERT INTO settings(id,data) SELECT ?,json_object('at',?,'actorId',?,'employeeId',?,'dismissedAt',?,'dismissedBy',?,'dismissal',json((SELECT data FROM settings WHERE id=?))) WHERE ${guard}`).bind(history,now,employee!.id,eid,existing!.dismissedAt,existing!.dismissedBy??null,receipt,...args));
+   statements.push(d.prepare(`DELETE FROM settings WHERE id=? AND ${guard}`).bind(receipt,...args));
+  }
   if(crmcallsLink){
    statements.push(d.prepare(`UPDATE settings SET data=? WHERE id='crmcalls-incoming-config' AND data=? AND ${guard}`).bind(crmcallsLink.after,crmcallsLink.before,...args));
    if(crmcallsLink.userId)statements.push(d.prepare(`UPDATE crmcalls_incoming SET state='pending',reason='' WHERE state='review' AND reason='Сопоставьте оператора CRMCalls с действующим оператором CRM' AND json_extract(data,'$.user.id')=? AND ${guard}`).bind(crmcallsLink.userId,...args));
@@ -999,7 +1015,7 @@ async function handlePOST(request:Request){
    if(passwordHash||!enabled||existing&&(existing.login!==data.login||existing.role!==data.role||existing.department!==data.department))statements.push(d.prepare(`DELETE FROM auth_sessions WHERE employee_id=? AND ${guard}`).bind(eid,...args));
   }
   const results=await d.batch(statements);if(!results[0].meta.changes)throw Error("Карточка сотрудника уже изменена");
-  message="Сотрудник сохранён";
+  message=restoring?"Сотрудник восстановлен":"Сотрудник сохранён";
  }else if(p.action==="setCMCallsMenuVisibility"){
   if(employee?.role!=="admin")throw Error("Настройка доступна администратору");
   const visible=z.boolean().parse(p.visible);
