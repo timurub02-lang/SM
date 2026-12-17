@@ -26,7 +26,9 @@ export async function skClient(d:Db,phone:string):Promise<Client|undefined>{
 }
 export function skSender(staff:Employee[],email:string,userName='',userNameUnique=false){
  const clean=(s:string)=>s.trim().toLowerCase().replace(/\s+/g,' ');
- const found=staff.filter(e=>{const key=clean(e.skLogin||'');return key&&userNameUnique&&!!userName&&key===clean(userName);});
+ const name=clean(userName);
+ if(!userNameUnique||!name)return undefined;
+ const found=staff.filter(e=>!e.dismissedAt&&clean(e.skLogin||'')===name);
  return found.length===1&&found[0].role==='operator'&&found[0].accessEnabled!==false?found[0]:undefined;
 }
 export function transferSender(staff:Employee[],input:SkOrderInput){return (input.source==='CRMCalls'||input.source==='CMCalls')?staff.find(e=>e.id===input.employeeId&&e.role==='operator'&&e.accessEnabled!==false):skSender(staff,input.email,input.userName,input.userNameUnique);}
