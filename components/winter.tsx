@@ -1,6 +1,7 @@
 "use client";
 
 import {createContext, memo, useContext, useEffect, useRef, useState, type ReactNode} from "react";
+import {WinterSale} from "./winter-sale";
 import {Snowflake} from "lucide-react";
 import {paintWinter} from "./winter-art";
 import "./winter.css";
@@ -47,6 +48,7 @@ export function WinterSeason({actor,name,children}:{actor:string; name:string; c
   }
   return <Winter.Provider value={days===null?null:{days,enabled,toggle}}>
     {children}
+    {days!==null && name.trim() && <WinterSale key={"sale:"+actor} actor={actor} enabled={enabled} name={name.trim()}/>}
     {days!==null && enabled && name.trim() && <WinterGreeting key={actor} actor={actor} name={name.trim()}/>}
   </Winter.Provider>;
 }
