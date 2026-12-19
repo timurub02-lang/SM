@@ -1,19 +1,35 @@
 import assert from 'node:assert/strict';
 import {openDatabase} from '../server/sqlite.ts';
-import {winterSaleStatements,recentWinterSale} from '../lib/winter-sale.ts';
+import {scheduleWinterSale,recentWinterSale} from '../lib/winter-sale.ts';
 const d=openDatabase(':memory:');
 await d.prepare('CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)').run();
 await d.prepare('CREATE TABLE orders(id TEXT PRIMARY KEY,data TEXT)').run();
 const start=Date.parse('2026-12-31T20:55:00Z');
 const order={id:'a',manager:'op',status:'confirm'};
-async function accept(before,after,at=start,token='ok'){
- const statements=winterSaleStatements(d,before,after,token,new Date(at).toISOString());
- const result=await d.batch([d.prepare('INSERT OR REPLACE INTO orders(id,data) VALUES(?,?)')
-  .bind(after.id,JSON.stringify({...after,_mutation:'ok'})),...statements]);
- return result[1]?.meta.changes??0;
+async function accept(before,after,at=start){
+ const tasks=[];
+ const count=async()=>Number(await d.prepare('SELECT count(*) AS n FROM settings').first('n'));
+ const n=await count();
+ scheduleWinterSale(task=>tasks.push(task),d,before,after,new Date(at).toISOString());
+ assert.equal(await count(),n,'no write before the response');
+ for(const task of tasks)await task();
+ return (await count())-n;
 }
 const check={...order,status:'check'};
-assert.equal(await accept(order,check,start,'stale'),0);
+const at=new Date(start).toISOString();
+assert.doesNotThrow(()=>scheduleWinterSale(()=>{throw Error('no scheduler')},d,order,check,at));
+await d.prepare("INSERT INTO orders VALUES('a',?)").bind(JSON.stringify(order)).run();
+await d.prepare(`CREATE TRIGGER fail_decoration BEFORE INSERT ON settings
+ WHEN NEW.id LIKE 'winter-sale:%' BEGIN SELECT RAISE(ABORT,'simulated sale marker failure'); END`).run();
+const saved=await d.batch([d.prepare("UPDATE orders SET data=? WHERE id='a'").bind(JSON.stringify(check))]);
+assert.equal(saved[0].meta.changes,1);
+let task;
+scheduleWinterSale(fn=>{task=fn},d,order,check,at);
+assert.ok(task);
+await assert.doesNotReject(task());
+assert.deepEqual(JSON.parse(await d.prepare("SELECT data FROM orders WHERE id='a'").first('data')),check);
+assert.equal(await recentWinterSale(d,'op',start),null);
+await d.prepare('DROP TRIGGER fail_decoration').run();
 assert.equal(await accept(order,{...check,testOnly:true}),0);
 assert.equal(await accept(check,{...check,status:'packing'}),0);
 assert.equal(await accept(order,order),0);

@@ -992,8 +992,19 @@ try{
  const directDraft={...scheduledDraft,id:'scheduled-direct'};
  db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(directDraft.id,directDraft.clientId,JSON.stringify(directDraft));
  await policyAction(policyOperator.cookie,{...handoff,id:directDraft.id,confirmationAt:requestedAt});
+ // A broken decoration must not turn a committed order into an HTTP error.
+ db.exec(`CREATE TRIGGER fail_winter_marker BEFORE INSERT ON settings
+   WHEN NEW.id LIKE 'winter-sale:%' BEGIN SELECT RAISE(ABORT,'simulated marker failure'); END`);
+ const logStart=logs.length;
  const advanced=await policyAction(editor.cookie,{action:'transition',id:directDraft.id,to:'check'});
  assert.ok(advanced.confirmationRequest.handledAt);assert.equal(advanced.status,'check');
+ if(Date.now()<Date.parse('2027-01-11T00:00:00+03:00')){
+   for(let i=0;i<100&&!logs.slice(logStart).includes('winter-sale: marker write skipped');i++)
+     await new Promise(resolve=>setTimeout(resolve,20));
+   assert.match(logs.slice(logStart),/winter-sale: marker write skipped/);
+ }
+ db.exec('DROP TRIGGER fail_winter_marker');
+ assert.equal(JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get(directDraft.id).data).status,'check');
  console.log('Requested confirmation HTTP: future time today in Moscow, tomorrow blocked even without a timer, permissions, initial handoff only, visible origin, stable timers and normal logistic follow-up passed.');
  // Disabled initial and repeated stages remain disabled even after their settings change.
  await setPolicy({confirmationHours:null,extraConfirmationHours:null});
