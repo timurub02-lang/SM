@@ -138,8 +138,11 @@ function WinterGreeting({actor,name}:{actor:string; name:string}){
     };
   },[actor]);
   if(!message) return null;
+  // The employee form stores ФИО in surname, given name, patronymic order.
+  const [first, second] = name.split(/\s+/);
+  const givenName = second ?? first;
   return <div className="winter-greeting" role="status">
-    <strong><span aria-hidden="true">🎅 </span>{message.hello}, {name}!</strong>
+    <strong><span aria-hidden="true">🎅 </span>{message.hello}, {givenName}!</strong>
     {message.wish}
   </div>;
 }
