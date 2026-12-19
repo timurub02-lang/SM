@@ -5,7 +5,7 @@ import {internalDeadline,internalElapsed,addWeekdayMilliseconds} from '../lib/in
 // Run after the Miran standalone build. Uses only a temporary, synthetic database.
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,renameSync,writeFileSync,existsSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
@@ -905,6 +905,20 @@ try{
  assert.equal((await call('/api/crm',{cookie:cookies.admin})).data.orders.find(o=>o.id===policyId).noAnswerDeadline,undefined);
  await policyAction(editor.cookie,{action:'transition',to:'rework',returnKind:'refusal',reason:'Test'},400);
  await policyAction(editor.cookie,{action:'transition',to:'check',reason:'Test'});
+ if(Date.now()<Date.parse('2027-01-11T00:00:00+03:00')){
+   const stream=await fetch(base+'/api/crm/changes',{headers:{cookie:policyOperator.cookie},signal:AbortSignal.timeout(6000)});
+   assert.equal(stream.status,200);
+   const reader=stream.body.getReader();
+   let data='';
+   try{
+     while(!data.includes('event: winter-sale') || !data.includes('"actor":"policy-operator"')){
+       const chunk=await reader.read();
+       assert.ok(!chunk.done);
+       data+=Buffer.from(chunk.value).toString();
+     }
+   }finally{await reader.cancel();}
+ }
+
  await policyAction(cookies.admin,{action:'transition',to:'extra',reason:'Test'});
  policyOrder=await policyAction(editor.cookie,{action:'transition',to:'rework',returnKind:'clarification',reason:'Своя причина возврата'});assert.equal(policyOrder.returnReason,'Своя причина возврата');assert.equal(policyOrder.reworkHours,null);assert.equal(policyOrder.reworkDeadline,undefined);
  await setPolicy({...originalPolicy,finalHours:3});
@@ -992,8 +1006,24 @@ try{
  const directDraft={...scheduledDraft,id:'scheduled-direct'};
  db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(directDraft.id,directDraft.clientId,JSON.stringify(directDraft));
  await policyAction(policyOperator.cookie,{...handoff,id:directDraft.id,confirmationAt:requestedAt});
+ // A broken decoration must not turn a committed order into an HTTP error.
+ db.exec(`CREATE TRIGGER fail_winter_marker BEFORE INSERT ON settings
+   WHEN NEW.id LIKE 'winter-sale:%' BEGIN SELECT RAISE(ABORT,'simulated marker failure'); END`);
+ const flagDir=join(dir,'test.sqlite.winter-2027');
+ if(existsSync(flagDir))renameSync(flagDir,flagDir+'.saved');
+ writeFileSync(flagDir,'simulate unavailable marker directory');
+ const logStart=logs.length;
  const advanced=await policyAction(editor.cookie,{action:'transition',id:directDraft.id,to:'check'});
  assert.ok(advanced.confirmationRequest.handledAt);assert.equal(advanced.status,'check');
+ if(Date.now()<Date.parse('2027-01-11T00:00:00+03:00')){
+   for(let i=0;i<100&&!logs.slice(logStart).includes('winter-sale: marker write skipped');i++)
+     await new Promise(resolve=>setTimeout(resolve,20));
+   assert.match(logs.slice(logStart),/winter-sale: marker write skipped/);
+ }
+ unlinkSync(flagDir);
+ if(existsSync(flagDir+'.saved'))renameSync(flagDir+'.saved',flagDir);
+ db.exec('DROP TRIGGER fail_winter_marker');
+ assert.equal(JSON.parse(db.prepare('SELECT data FROM orders WHERE id=?').get(directDraft.id).data).status,'check');
  console.log('Requested confirmation HTTP: future time today in Moscow, tomorrow blocked even without a timer, permissions, initial handoff only, visible origin, stable timers and normal logistic follow-up passed.');
  // Disabled initial and repeated stages remain disabled even after their settings change.
  await setPolicy({confirmationHours:null,extraConfirmationHours:null});

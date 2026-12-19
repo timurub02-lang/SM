@@ -21,7 +21,7 @@ export async function GET(request:Request){
  const body=new ReadableStream<Uint8Array>({
   start(controller){
    close=()=>{try{controller.close();}catch{}};
-   let previous=request.headers.get('last-event-id')||'';const started=Date.now();
+   let sentSaleDay='';let previous=request.headers.get('last-event-id')||'';const started=Date.now();
    const tick=async()=>{
     try{
      if(stopped)return;
@@ -34,13 +34,19 @@ export async function GET(request:Request){
      const versions=workspace?{...workspace,...(preparedModelsEnabled()?{summary:await workspaceSummarySignal(d,employee.id,workspace.workspace)}:{})}:null;
      const revision=versions?Object.values(versions).join('.'):await crmChangeRevision(d);if(stopped)return;
      if(revision!==previous){
-      const active=await sessionEmployee(request.headers);
-      if(!active || active.id!==initial.id){stop();close();return;}
-      const sale=active.impersonation ? null : await recentWinterSale(d,active.id).catch(()=>null);
-      if(!stopped && sale)controller.enqueue(encoder.encode(`event: winter-sale\ndata: ${JSON.stringify(sale)}\n\n`));
+      if(!await sessionEmployee(request.headers)){stop();close();return;}
       if(stopped)return;
       previous=revision;controller.enqueue(encoder.encode(`id: ${revision}\nevent: change\ndata: ${JSON.stringify(versions||{})}\n\n`));
      }else controller.enqueue(encoder.encode(': heartbeat\n\n'));
+     // The after-response flag can arrive after the revision was sent.
+     // Check memory only, without an extra database read or an extra timer.
+     if(!employee.impersonation){
+       const sale=recentWinterSale(employee.id);
+       if(sale && sale.day!==sentSaleDay){
+         sentSaleDay=sale.day;
+         controller.enqueue(encoder.encode(`event: winter-sale\ndata: ${JSON.stringify(sale)}\n\n`));
+       }
+     }
      timer=setTimeout(()=>void tick(),1000);
     }catch{stop();close();}
    };
