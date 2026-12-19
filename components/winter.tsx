@@ -10,7 +10,7 @@ const year = Date.parse("2027-01-01T00:00:00+03:00");
 const end = year + 10 * day;
 const Winter = createContext<{days:number; enabled:boolean; toggle:()=>void} | null>(null);
 
-export function WinterSeason({actor,children}:{actor:string; children:ReactNode}) {
+export function WinterSeason({actor,name,children}:{actor:string; name:string; children:ReactNode}) {
   const key = "crm:winter:2027:" + actor;
   const [days,setDays] = useState<number|null>(null);
   const [enabled,setEnabled] = useState(true);
@@ -45,7 +45,10 @@ export function WinterSeason({actor,children}:{actor:string; children:ReactNode}
     setEnabled(!enabled);
     try { localStorage.setItem(key, enabled?"off":"on"); } catch { /* session only */ }
   }
-  return <Winter.Provider value={days===null?null:{days,enabled,toggle}}>{children}</Winter.Provider>;
+  return <Winter.Provider value={days===null?null:{days,enabled,toggle}}>
+    {children}
+    {days!==null && enabled && name.trim() && <WinterGreeting key={actor} actor={actor} name={name.trim()}/>}
+  </Winter.Provider>;
 }
 
 export function WinterToggle(){
@@ -88,3 +91,55 @@ export function WinterArt({village=false}){
 }
 
 const HAT = <svg aria-hidden="true" className="winter-hat" viewBox="0 0 60 40"><path fill="#cf203c" d="M9 29Q20 -15 53 28L46 30Q37 17 36 27"/><path fill="#fa4660" d="M11 27Q20 4 35 12Q24 10 21 27"/><g stroke="#d4dfef" fill="white"><rect x="5" y="23" width="36" height="10" rx="5"/><circle cx="51" cy="31" r="7"/></g></svg>;
+
+const wishes = [
+  "Пусть сегодня будет много хороших новостей!",
+  "Тёплых разговоров и отличного настроения!",
+  "Пусть день пройдёт легко и порадует результатами!",
+  "Удачного дня и приятных сюрпризов!",
+  "Пусть сегодня всё задуманное получится!"
+];
+
+function WinterGreeting({actor,name}:{actor:string; name:string}){
+  const [message,setMessage] = useState<{hello:string; wish:string}|null>(null);
+  useEffect(()=>{
+    const key = "crm:winter-greeting:2027:" + actor;
+    let timer:number;
+    function welcome(){
+      if(document.hidden) return;
+      document.removeEventListener("visibilitychange",welcome);
+      const now = Date.now();
+      if(now >= end) return;
+      const moscow = new Date(now + 3*3600000);
+      const date = moscow.toISOString().slice(0,10);
+      try {
+        if(localStorage.getItem(key)===date) return;
+        localStorage.setItem(key,date);
+      } catch {
+        // Skip the greeting if daily deduplication is unavailable.
+        return;
+      }
+      const hour = moscow.getUTCHours();
+      const hello = hour<5 ? "Здравствуйте" : hour<12 ? "Доброе утро" : hour<18 ? "Добрый день" : "Добрый вечер";
+      const index = Math.floor(moscow.getTime()/day) % wishes.length;
+      const wish = now>=year ? "С Новым 2027 годом! "+wishes[index] : "С наступающим! "+wishes[index];
+      setMessage({hello,wish});
+      timer = window.setTimeout(()=>setMessage(null), 5500);
+    }
+    // Defer the storage write until React has committed a visible mount.
+    const pending = window.setTimeout(()=>{
+      if(document.hidden) document.addEventListener("visibilitychange",welcome);
+      else welcome();
+    });
+    return ()=>{
+      clearTimeout(pending);
+      document.removeEventListener("visibilitychange",welcome);
+      clearTimeout(timer);
+    };
+  },[actor]);
+  if(!message) return null;
+  return <div className="winter-greeting" role="status">
+    <strong><span aria-hidden="true">🎅 </span>{message.hello}, {name}!</strong>
+    {message.wish}
+  </div>;
+}

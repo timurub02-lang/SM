@@ -13,3 +13,33 @@ button.winter-toggle[aria-pressed=true]{color:#168bfa;background:#379bff1a}
 @media(prefers-reduced-motion:reduce){.winter-pine em{animation:none}.winter-pine i,.winter-village i{display:none}}
 @media print{.winter-pine,.winter-village,.winter-hat,button.winter-toggle{display:none}}
 .crm-mobile > header:has(.winter-toggle){flex-wrap:wrap}
+
+.winter-greeting {
+  position: fixed;
+  z-index: 35;
+  top: max(8px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  width: max-content;
+  max-width: min(94vw, 560px);
+  overflow-wrap: anywhere;
+  padding: 10px 20px;
+  border-radius: 16px;
+  border: 1px solid #e8c67a;
+  background: linear-gradient(115deg,#113e38,#15594c);
+  color: #fff;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.4;
+  box-shadow: 0 6px 22px #102d3830;
+}
+.winter-greeting strong {display:block;color:#ffdf98;font-size:16px}
+@media (prefers-reduced-motion:no-preference) {
+  .winter-greeting {animation:winter-welcome 5.5s ease both}
+}
+@keyframes winter-welcome {
+  0%,100% {opacity:0;translate:0 -6px}
+  7%,92% {opacity:1;translate:0 0}
+}
+@media print {.winter-greeting {display:none}}
