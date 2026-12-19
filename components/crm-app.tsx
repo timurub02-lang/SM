@@ -392,6 +392,9 @@ export default function Page(){
    source.addEventListener('open',()=>window.dispatchEvent(new Event('crm-summary-changed')));
    source.addEventListener('error',()=>window.dispatchEvent(new Event('crm-summary-changed')));
    source.addEventListener('access',()=>window.location.reload());
+   source.addEventListener('winter-sale',event=>{
+    window.dispatchEvent(new CustomEvent('crm-winter-sale',{detail:JSON.parse((event as MessageEvent).data)}));
+   });
    source.addEventListener('change',event=>{
     if(splitReads){try{const next=JSON.parse((event as MessageEvent).data);if(next.summary!==versions.summary)window.dispatchEvent(new Event('crm-summary-changed'));if(next.cards!==versions.cards)void checkCard.current();if(next.workspace!==versions.workspace)changedParts.current.add('context');if(next.tasks!==versions.tasks)changedParts.current.add('tasks');versions=next;if(!changedParts.current.size)return;}catch{changedParts.current.add('context');changedParts.current.add('tasks');}}
     if(!splitReads)void checkCard.current();

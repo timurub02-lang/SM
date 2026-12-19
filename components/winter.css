@@ -43,3 +43,8 @@ button.winter-toggle[aria-pressed=true]{color:#168bfa;background:#379bff1a}
   7%,92% {opacity:1;translate:0 0}
 }
 @media print {.winter-greeting {display:none}}
+
+canvas.winter-confetti{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:36}
+.winter-greeting.winter-sale{top:clamp(72px,10vh,110px);display:flex;align-items:center;gap:14px;text-align:left;z-index:37;animation-duration:3s}
+.winter-sale svg{color:#ffcf59;flex:none}
+@media print{canvas.winter-confetti,.winter-greeting.winter-sale{display:none}}

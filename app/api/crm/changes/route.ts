@@ -1,3 +1,4 @@
+import {recentWinterSale} from '@/lib/winter-sale';
 import {workspaceVersions} from '@/lib/crm-workspace-clock';
 import {workspaceSummarySignal} from '@/lib/crm-summary-signal';
 import {preparedModelsEnabled} from '@/lib/crm-read-model';
@@ -33,7 +34,10 @@ export async function GET(request:Request){
      const versions=workspace?{...workspace,...(preparedModelsEnabled()?{summary:await workspaceSummarySignal(d,employee.id,workspace.workspace)}:{})}:null;
      const revision=versions?Object.values(versions).join('.'):await crmChangeRevision(d);if(stopped)return;
      if(revision!==previous){
-      if(!await sessionEmployee(request.headers)){stop();close();return;}
+      const active=await sessionEmployee(request.headers);
+      if(!active || active.id!==initial.id){stop();close();return;}
+      const sale=active.impersonation ? null : await recentWinterSale(d,active.id).catch(()=>null);
+      if(!stopped && sale)controller.enqueue(encoder.encode(`event: winter-sale\ndata: ${JSON.stringify(sale)}\n\n`));
       if(stopped)return;
       previous=revision;controller.enqueue(encoder.encode(`id: ${revision}\nevent: change\ndata: ${JSON.stringify(versions||{})}\n\n`));
      }else controller.enqueue(encoder.encode(': heartbeat\n\n'));
