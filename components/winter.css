@@ -1,0 +1,15 @@
+.brand-mark:has(.winter-hat){position:relative}
+.winter-hat{position:absolute;width:60px;height:40px;left:-13px;top:-23px;transform:rotate(-14deg);pointer-events:none}
+button.winter-toggle[aria-pressed=true]{color:#168bfa;background:#379bff1a}
+.winter-pine,.winter-village{position:relative;overflow:hidden;pointer-events:none;user-select:none;isolation:isolate;width:100%}
+.winter-pine{height:clamp(36px,4vw,70px);flex:none}
+.winter-village{margin-top:auto;height:145px;flex:none}
+.winter-pine canvas,.winter-village canvas{width:100%;height:100%;display:block}
+.winter-pine em{position:absolute;width:6px;height:6px;border-radius:50%;background:#fffcea;box-shadow:0 0 3px 2px #fff5b4,0 0 9px 5px #ffb325,0 0 21px 8px #ffb32566;animation:winter-glow 2s ease-in-out infinite alternate}
+.winter-pine i,.winter-village i{position:absolute;top:-9px;border-radius:50%;background:white;box-shadow:0 1px 3px #4680bd77;animation:winter-fall 7s linear infinite}
+@keyframes winter-glow{from{opacity:.23;transform:scale(.7)}to{opacity:1;transform:scale(1.12)}}
+@keyframes winter-fall{0%{transform:translate(0,0)}50%{transform:translate(16px,85px)}100%{transform:translate(-5px,170px)}}
+.winter-pine .paused *, .winter-village .paused *{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){.winter-pine em{animation:none}.winter-pine i,.winter-village i{display:none}}
+@media print{.winter-pine,.winter-village,.winter-hat,button.winter-toggle{display:none}}
+.crm-mobile > header:has(.winter-toggle){flex-wrap:wrap}
