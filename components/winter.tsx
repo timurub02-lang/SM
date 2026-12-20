@@ -48,6 +48,7 @@ export function WinterSeason({actor,name,children}:{actor:string; name:string; c
   }
   return <Winter.Provider value={days===null?null:{days,enabled,toggle}}>
     {children}
+    {days!==null && enabled && <Snowfall/>}
     {days!==null && name.trim() && <WinterSale key={"sale:"+actor} actor={actor} enabled={enabled} name={name.trim()}/>}
     {days!==null && enabled && name.trim() && <WinterGreeting key={actor} actor={actor} name={name.trim()}/>}
   </Winter.Provider>;
@@ -65,6 +66,43 @@ export function WinterHat(){
   const winter = useContext(Winter);
   return winter?.enabled ? HAT : null;
 }
+
+// Build once per mount. CSS moves the particles without React updates or a JS frame loop.
+const Snowfall = memo(function Snowfall(){
+  const layer=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const node=layer.current!;
+    function pause(){node.classList.toggle("paused",document.hidden);}
+    pause();
+    document.addEventListener("visibilitychange",pause);
+    return ()=>document.removeEventListener("visibilitychange",pause);
+  },[]);
+
+  const memory=(navigator as Navigator & {deviceMemory?:number}).deviceMemory;
+  const light=navigator.hardwareConcurrency<=4 || (memory!==undefined && memory<=4);
+  let seed=992;
+  const random=()=> (seed=seed*16807%2147483647)/2147483647;
+  return <div ref={layer} className="winter-snow" aria-hidden="true">
+    {Array.from({length:light?48:96},(_,i)=>{
+      const star=i%3===0;
+      const size=star?10+random()*9:2+random()*3;
+      const seconds=star?11+random()*7:14+random()*10;
+      const style={
+        left:((i*37%96)+random())/96*100+"%",
+        width:size,height:size,opacity:star ? .44+random()*.24 : .55+random()*.32,
+        animationDuration:seconds+"s",
+        animationDelay:-seconds*((i*53%96)+random())/96+"s",
+        "--sway":(12+random()*30)+"px",
+      };
+      return star ? <svg key={i} style={style} viewBox="-10 -10 20 20" fill="none"
+        stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" focusable="false">
+        <path d="M0 -9V9 M-2.7 -6.4L0 -4l2.7 -2.4 M-2.7 6.4L0 4l2.7 2.4"/>
+        {[60,120].map(angle=><path key={angle} transform={`rotate(${angle})`}
+          d="M0 -9V9 M-2.7 -6.4L0 -4l2.7 -2.4 M-2.7 6.4L0 4l2.7 2.4"/>)}
+      </svg> : <i key={i} style={style}/>;
+    })}
+  </div>;
+});
 
 const Landscape = memo(function Landscape({village,days}:{village:boolean;days:number}){
   const canvas = useRef<HTMLCanvasElement>(null);
