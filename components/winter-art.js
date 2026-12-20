@@ -9,11 +9,6 @@ export function paintWinter(canvas, lights, village, countdown) {
     let seed = 22, R = () => (seed = seed * 16807 % 2147483647) / 2147483647;
     function dot(x, y, r, col) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
     function line(x, y, a, b, col, l) { c.strokeStyle = col; c.lineWidth = l; c.beginPath(); c.moveTo(x, y); c.lineTo(a, b); c.stroke(); }
-    for (let i = 0; i < (village ? 19 : 45); i++) {
-        const f = document.createElement("i"), size = 2 + R() * 3;
-        f.style.cssText = "left:" + R() * 99 + "%;animation-duration:" + (5 + R() * 7) + "s;animation-delay:-" + R() * 12 + "s;opacity:" + (0.5 + 0.5 * R()) + ";width:" + size + "px;height:" + size + "px";
-        lights.append(f);
-    }
     if (village) {
         let sky = c.createLinearGradient(0, 0, 0, 180);
         sky.addColorStop(0, "#548ed900");

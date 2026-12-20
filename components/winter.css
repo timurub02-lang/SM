@@ -6,12 +6,10 @@ button.winter-toggle[aria-pressed=true]{color:#168bfa;background:#379bff1a}
 .winter-village{margin-top:auto;height:145px;flex:none}
 .winter-pine canvas,.winter-village canvas{width:100%;height:100%;display:block}
 .winter-pine em{position:absolute;width:6px;height:6px;border-radius:50%;background:#fffcea;box-shadow:0 0 3px 2px #fff5b4,0 0 9px 5px #ffb325,0 0 21px 8px #ffb32566;animation:winter-glow 2s ease-in-out infinite alternate}
-.winter-pine i,.winter-village i{position:absolute;top:-9px;border-radius:50%;background:white;box-shadow:0 1px 3px #4680bd77;animation:winter-fall 7s linear infinite}
 @keyframes winter-glow{from{opacity:.23;transform:scale(.7)}to{opacity:1;transform:scale(1.12)}}
-@keyframes winter-fall{0%{transform:translate(0,0)}50%{transform:translate(16px,85px)}100%{transform:translate(-5px,170px)}}
 .winter-pine .paused *, .winter-village .paused *{animation-play-state:paused}
-@media(prefers-reduced-motion:reduce){.winter-pine em{animation:none}.winter-pine i,.winter-village i{display:none}}
-@media print{.winter-pine,.winter-village,.winter-hat,button.winter-toggle{display:none}}
+@media(prefers-reduced-motion:reduce){.winter-pine em{animation:none}.winter-snow{display:none}}
+@media print{.winter-snow,.winter-pine,.winter-village,.winter-hat,button.winter-toggle{display:none}}
 .crm-mobile > header:has(.winter-toggle){flex-wrap:wrap}
 
 .winter-greeting {
@@ -48,3 +46,35 @@ canvas.winter-confetti{position:fixed;inset:0;width:100vw;height:100vh;pointer-e
 .winter-greeting.winter-sale{top:clamp(72px,10vh,110px);display:flex;align-items:center;gap:14px;text-align:left;z-index:37;animation-duration:3s}
 .winter-sale svg{color:#ffcf59;flex:none}
 @media print{canvas.winter-confetti,.winter-greeting.winter-sale{display:none}}
+
+/* One transparent layer below dialogs, notifications and call controls. */
+.winter-snow {
+  position:fixed;
+  inset:0;
+  z-index:10;
+  overflow:hidden;
+  pointer-events:none;
+  user-select:none;
+  contain:strict;
+  container-type:size;
+  color:#72addc;
+}
+html.dark .winter-snow {color:#d8eeff}
+.winter-snow > * {
+  position:absolute;
+  top:-22px;
+  pointer-events:none;
+  animation:winter-drift linear infinite;
+}
+.winter-snow > i {border-radius:50%;background:white;box-shadow:0 0 3px 1px #76ace1b0}
+.winter-snow.paused > * {animation-play-state:paused}
+@keyframes winter-drift {
+  from {transform:translate(0,0)}
+  25% {transform:translate(var(--sway),26cqh) rotate(45deg)}
+  50% {transform:translate(0,52cqh) rotate(90deg)}
+  75% {transform:translate(calc(-1 * var(--sway)),77cqh) rotate(135deg)}
+  to {transform:translate(0,calc(100cqh + 44px)) rotate(180deg)}
+}
+@media (max-width:1100px) {.winter-snow > :nth-child(n+49){display:none}}
+@media (max-width:600px) {.winter-snow > :nth-child(n+25){display:none}}
+@supports not (height:1cqh) {.winter-snow{display:none}}
