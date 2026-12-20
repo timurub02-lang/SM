@@ -1,6 +1,7 @@
 "use client";
 
 import {createContext, memo, useContext, useEffect, useRef, useState, type ReactNode} from "react";
+import {monitorSnow} from "./snow-monitor";
 import {WinterSale} from "./winter-sale";
 import {Snowflake} from "lucide-react";
 import {paintWinter} from "./winter-art";
@@ -70,19 +71,13 @@ export function WinterHat(){
 // Build once per mount. CSS moves the particles without React updates or a JS frame loop.
 const Snowfall = memo(function Snowfall(){
   const layer=useRef<HTMLDivElement>(null);
-  useEffect(()=>{
-    const node=layer.current!;
-    function pause(){node.classList.toggle("paused",document.hidden);}
-    pause();
-    document.addEventListener("visibilitychange",pause);
-    return ()=>document.removeEventListener("visibilitychange",pause);
-  },[]);
+  useEffect(()=>monitorSnow(layer.current!),[]);
 
   const memory=(navigator as Navigator & {deviceMemory?:number}).deviceMemory;
   const light=navigator.hardwareConcurrency<=4 || (memory!==undefined && memory<=4);
   let seed=992;
   const random=()=> (seed=seed*16807%2147483647)/2147483647;
-  return <div ref={layer} className="winter-snow" aria-hidden="true">
+  return <div ref={layer} className="winter-snow" data-weak={light} data-quality="normal" aria-hidden="true">
     {Array.from({length:light?48:96},(_,i)=>{
       const star=i%3===0;
       const size=star?10+random()*9:2+random()*3;

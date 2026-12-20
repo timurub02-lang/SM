@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {snowQuality} from '../lib/snow-quality.ts';
+const sample=snowQuality();
+assert.equal(sample(60,1000,0,false),'normal');
+assert.equal(sample(56,1000,1,false),'normal');
+assert.equal(sample(34,1010,0,false),'light');
+assert.equal(sample(17,1000,16,false),'off');
+for(let i=0;i<8;i++)assert.equal(sample(60,1000,0,true),'off');
+for(let i=0;i<3;i++)assert.equal(sample(60,1000,0,false),'off');
+assert.equal(sample(60,1000,0,false),'light');
+for(let i=0;i<3;i++)assert.equal(sample(60,1000,0,false),'light');
+assert.equal(sample(60,1000,0,false),'normal');
+assert.equal(sample(50,1000,6,true),'light');
+assert.equal(sample(1,1100,1,false),'off');
+console.log('Snow load shedding, call protection and gradual recovery passed');

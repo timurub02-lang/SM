@@ -78,3 +78,13 @@ html.dark .winter-snow {color:#d8eeff}
 @media (max-width:1100px) {.winter-snow > :nth-child(n+49){display:none}}
 @media (max-width:600px) {.winter-snow > :nth-child(n+25){display:none}}
 @supports not (height:1cqh) {.winter-snow{display:none}}
+
+.winter-snow[data-quality="light"] > :nth-child(n+25),
+.winter-snow[data-quality="off"] {display:none}
+/* The phone surfaces expose only a boolean. No subscription to call events. */
+body:has(audio[data-crm-call]) .winter-snow:is([data-weak="true"],[data-quality="light"]) {
+  visibility:hidden;
+}
+body:has(audio[data-crm-call]) .winter-snow:is([data-weak="true"],[data-quality="light"]) > * {
+  animation-play-state:paused;
+}
