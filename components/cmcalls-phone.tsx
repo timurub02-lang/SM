@@ -84,5 +84,5 @@ export function CMCallsPhone({actorId}:{actorId:string}){
    {!live&&note&&<small>{note}</small>}
   </>}
  </aside>;
- return <><audio ref={audio} autoPlay/>{dock?createPortal(panel,dock):panel}</>;
+ return <><audio ref={audio} autoPlay data-crm-call={(live||state==="busy")||undefined}/>{dock?createPortal(panel,dock):panel}</>;
 }
