@@ -19,7 +19,7 @@ try{
  const upstreamFile=join(dir,'upstream.json');writeFileSync(upstreamFile,JSON.stringify({calls:[],orders:{},points:[{code:'MSK1',status:'ACTIVE',is_handout:true,allowed_cod:true,location:{address_full:'Москва, Тестовая, 1',postal_code:'101000'},work_time:'09–20'},{code:'CLOSED',status:'CLOSED',is_handout:true,location:{address_full:'Закрытый'}}]}));
  db.prepare('INSERT INTO settings(id,data) VALUES(?,?)').run('cdek-1',JSON.stringify({name:'Test account',clientId:'synthetic',clientSecret:'synthetic'}));
  const hash=await hashPassword(password),cookies={};
- for(const [id,role,department] of [['admin','admin',''],['op','operator','1'],['foreign','operator','2'],['head','department_head','1'],['other-head','department_head','2'],['log','logistic',''],['second','chief_logistic','']]){
+ for(const [id,role,department] of [['admin','admin',''],['op','operator','1'],['foreign','operator','2'],['head','department_head','1'],['other-head','department_head','2'],['log','logistic',''],['second','chief_logistic',''],['buyer','redemption','']]){
  const e={id,login:id,name:id,alias:'',role,department,salary:0,bonus:0,version:1};db.prepare('INSERT INTO employees VALUES(?,?,1)').run(id,JSON.stringify(e));db.prepare('INSERT INTO auth_accounts VALUES(?,?,1)').run(id,hash);
  }
  const now=new Date().toISOString(),client={id:'c',name:'Тестов Иван Иванович',phone:'+79990000001',owner:'op',source:'test',city:'Москва',address:'101000, Москва, Тестовая, д1',baseType:'M',sheet:'К',createdAt:now,assignedUntil:new Date(Date.now()+86400000).toISOString(),assignmentStartedAt:now};
@@ -29,7 +29,7 @@ try{
  server=spawn(process.execPath,['--import',pathToFileURL(resolve('tests/fixtures/cdek-fetch.mjs')).href,resolve('.next/standalone/server.js')],{env:{...process.env,CRM_RUNTIME:'miran',CRM_SPLIT_READS:'1',CRM_ORIGIN:origin,CRM_DATABASE_PATH:join(dir,'test.sqlite'),CDEK_TEST_FIXTURE:upstreamFile,HOSTNAME:'127.0.0.1',PORT:port},stdio:['ignore','pipe','pipe']});server.stdout.on('data',x=>logs+=x);server.stderr.on('data',x=>logs+=x);
  let ready=false;for(let i=0;i<100;i++){try{await fetch(base+'/login');ready=true;break;}catch{await new Promise(r=>setTimeout(r,100));}}assert.ok(ready,logs);
  async function call(actor,path,body,expected=200){const r=await fetch(base+path,{method:body?'POST':'GET',headers:{...(cookies[actor]?{cookie:cookies[actor]}:{}),...(body?{'Content-Type':'application/json',Origin:origin}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await r.json();assert.equal(r.status,expected,JSON.stringify(data));return {data,headers:r.headers};}
- for(const actor of ['admin','op','foreign','head','other-head','log','second']){const r=await call(actor,'/api/auth/login',{login:actor,password});cookies[actor]=r.headers.get('set-cookie').split(';')[0];}
+ for(const actor of ['admin','op','foreign','head','other-head','log','second','buyer']){const r=await call(actor,'/api/auth/login',{login:actor,password});cookies[actor]=r.headers.get('set-cookie').split(';')[0];}
  const order=()=>{const row=db.prepare("SELECT data,version FROM orders WHERE id='post'").get();return {...JSON.parse(row.data),version:row.version};};
  const act=(actor,action,extra={},expected=200)=>call(actor,'/api/crm',{action,id:'post',version:order().version,responseMode:'entity-patch',...extra},expected);
  const loaded=(await call('op','/api/cdek/pickup-points?orderId=post')).data;
@@ -96,6 +96,11 @@ try{
  db.prepare("UPDATE orders SET data=? WHERE id='post'").run(JSON.stringify(receipt));
  const stockBefore=db.prepare('SELECT * FROM stock_movements ORDER BY id').all();
  before=order();await act('op','reconcileWarehouseReturn',{state:'confirmed'},400);assert.deepEqual(order(),before);
+ const buyerList=async()=> (await call('buyer','/api/warehouse?returnReconciliation=1&actorId=buyer')).data.rows;
+ assert.ok((await buyerList()).some(r=>r.id==='post'));
+ await call('buyer','/api/warehouse?actorId=buyer',undefined,403);
+ await call('buyer','/api/warehouse?returnReconciliation=1&actorId=admin',undefined,403);
+ await act('buyer','reconcileWarehouseReturn',{state:'confirmed'},400);assert.deepEqual(order(),before);
  await act('log','reconcileWarehouseReturn',{state:'discrepancy',note:''},400);assert.deepEqual(order(),before);
  await act('log','reconcileWarehouseReturn',{state:'discrepancy',note:'Нет посылки'});assert.equal(order().cdekReturnReceipt.check.by,'log');
  await act('second','reconcileWarehouseReturn',{state:'confirmed',version:before.version},400);
@@ -119,13 +124,17 @@ try{
  const batchKey='warehouse-return-reconciliation-20261118',revision=crypto.randomUUID();
  db.prepare('INSERT INTO settings VALUES(?,?)').run(batchKey,JSON.stringify({revision,rows:[{id:'LV-test',number:'123',deliveredAt:now,stockHandled:true}]}));
  await call('op','/api/warehouse?returnReconciliation=1&actorId=admin',undefined,403);
+ assert.deepEqual((await buyerList()).map(r=>r.id),['LV-test']);
+ await call('buyer','/api/warehouse',{action:'reconcileReturns',actorId:'buyer',revision,ids:['LV-test'],state:'confirmed',note:''},403);
  const registry=(await call('log','/api/warehouse?returnReconciliation=1&actorId=log')).data;assert.equal(registry.rows.length,1);assert.equal(registry.rows[0].hasOrder,false);
  await call('op','/api/warehouse',{action:'reconcileReturns',actorId:'admin',revision,ids:['LV-test'],state:'confirmed',note:''},403);
  const payload={action:'reconcileReturns',actorId:'admin',revision,ids:['LV-test'],state:'discrepancy',note:'x'.repeat(3000)};
  await call('log','/api/warehouse',payload,403);payload.actorId='log';
  const changed=(await call('log','/api/warehouse',payload)).data;assert.equal(changed.rows[0].check.by,'log');
+ assert.equal((await buyerList())[0].check.state,'discrepancy');
  await call('second','/api/warehouse',{...payload,actorId:'second',state:'confirmed'},400);
  await call('second','/api/warehouse',{...payload,actorId:'second',revision:changed.revision,state:'confirmed',note:''});
+ assert.deepEqual(await buyerList(),[]);
  assert.deepEqual(db.prepare('SELECT * FROM stock_movements ORDER BY id').all(),stockAfterReceipt);
  assert.equal(db.prepare("SELECT count(*) n FROM orders WHERE id='LV-test'").get().n,0);
  console.log('Unified order save HTTP: operator PVZ/data/note, admin name and client version, logistic post/cost/tracking and Moscow fields, shipped comments, atomic failure and permission guards passed');

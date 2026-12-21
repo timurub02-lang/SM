@@ -14,13 +14,13 @@ function render(rows,error='',role='logistic',orderSort='none',open=false,tab='r
 }
 try{
  const header=(role,receiveCount)=>renderToStaticMarkup(createElement(module.exports.ReturnReconciliationButton,{employee:{role},receiveCount}));
- for(const role of ['logistic','chief_logistic','admin']){
+ for(const role of ['logistic','chief_logistic','admin','redemption']){
   assert.match(header(role,0),/Сверка возвратов/);
   assert.doesNotMatch(header(role,0),/returns-awaiting-receipt/);
   assert.match(header(role,2),/returns-awaiting-receipt/);
   assert.match(header(role,2),/Сверка возвратов · 2/);
  }
- assert.equal(header('operator',2),'');
+ for(const role of ['operator','department_head','purchasing','courier'])assert.equal(header(role,2),'');
  assert.equal(render([]),'');
  const offline=render([],'Не удалось обновить список возвратов');
  assert.match(offline,/notice amber/);assert.match(offline,/Повторить/);
@@ -39,6 +39,16 @@ try{
   assert.deepEqual([...table.matchAll(/aria-label="Выбрать ((?:LV|CC|SK)-\d+)"/g)].map(match=>match[1]),expected);
  }
  const split=[rows[0],{...rows[1],check:{state:'discrepancy',note:'Нет в мешке'}}];
+ assert.equal(render(split,'','redemption'),'');
+ const readOnly=render(split,'','redemption','none',true);
+ assert.match(readOnly,/Только просмотр/);
+ assert.match(readOnly,/К приёмке · 1/);assert.match(readOnly,/LV-9/);
+ assert.doesNotMatch(readOnly,/CC-100|return-reconciliation-alert|checkbox|textarea|Получено на склад|Посылки нет|Скачать в Excel/);
+ const reviewOnly=render(split,'','redemption','none',true,'review');
+ assert.match(reviewOnly,/До выяснения · 1/);assert.match(reviewOnly,/Нет в мешке/);
+ assert.doesNotMatch(reviewOnly,/LV-9|checkbox|textarea|Получено на склад/);
+ assert.match(render([],'','redemption','none',true),/Нет возвратов к приёмке/);
+ assert.match(render([],'Ошибка','redemption','none',true),/Повторить/);
  const review=render(split,'','logistic','none',true,'review');
  assert.match(review,/До выяснения · 1/);assert.match(review,/Нет в мешке/);assert.doesNotMatch(review,/LV-9/);
  assert.doesNotMatch(render(split,'','logistic','none',true,'receive'),/CC-100/);

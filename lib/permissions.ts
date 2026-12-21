@@ -118,6 +118,9 @@ export function authorizeCrm(e:Employee,p:any,s:State){
   if(e.role==='redemption')allow(['pickup','redeemed','returned'].includes(p.to));
  }
 }
+export function canViewReturnReconciliation(role:Employee['role']){
+ return role==='admin'||isLogistic(role)||role==='redemption';
+}
 export function warehouseReadOnly(role:Employee['role']){
  return ['operator','department_head','purchasing'].includes(role);
 }
@@ -146,6 +149,7 @@ export function mayCallEndpoint(e:Employee,url:URL,method:string,p:any){
  if(hasMnvFinanceAccess(e)&&path==='/api/premium'&&method==='POST')return true;
  if(path==='/api/premium/lifecycle'&&method==='POST'&&canRequestMnvSignature(e,p?.action,p?.department))return true;
  if(hasMnvFinanceAccess(e)&&method==='GET'&&['/api/premium','/api/premium/archive','/api/premium/statistics'].includes(path))return true;
+ if(path==='/api/warehouse'&&method==='GET'&&url.searchParams.has('returnReconciliation'))return canViewReturnReconciliation(e.role);
  if(e.role==='purchasing')return path==='/api/crm'&&method==='GET'||path==='/api/cash'&&['GET','POST'].includes(method)||path==='/api/warehouse'&&(method==='GET'&&!url.searchParams.has('points')||method==='POST'&&p?.action==='saveCost');
  if(path==='/api/redemption')return ['GET','POST'].includes(method)&&['admin','operator','department_head','redemption'].includes(e.role);if(e.role==='admin')return true;
  if(path==='/api/partner-cash')return ['GET','POST'].includes(method)&&e.login==='A_Emil';
