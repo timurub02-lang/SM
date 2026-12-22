@@ -8,7 +8,8 @@ import {orderRouting,routingReservationGuard} from '@/lib/cdek-routing-store';
 import {authenticated} from '@/lib/api-auth';
 import {initInventory} from '@/lib/inventory';
 import {applyCdekShipment} from '@/lib/cdek-shipment-sync';
-import {eligibleRecipientPoint,rankRecipientPoints} from '@/lib/cdek-points';
+import {recipientPoints} from '@/lib/cdek-recipient-points';
+import {eligibleRecipientPoint} from '@/lib/cdek-points';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
 import {cdekToken} from '@/lib/cdek';
@@ -57,10 +58,12 @@ async function handleGET(req:Request){
    if(!postal)throw Error('Нет индекса для поиска ПВЗ');
    const query=new URLSearchParams({type:'PVZ',country_code:'RU',postal_code:postal,[side==='sender'?'is_reception':'is_handout']:'true',weight_max:String(Math.ceil(t.params.weight)),length:String(t.params.length),width:String(t.params.width),height:String(t.params.height)});
    if(side==='recipient')query.set('allowed_cod','true');
-   const api=await apiFor(t.slot);const data=await json(await api(`/deliverypoints?${query}`));
+   const api=await apiFor(t.slot);
+   if(side==='recipient')return reply(await recipientPoints(query,c.order.addressParts||{},async path=>json(await api('/'+path))));
+   const data=await json(await api(`/deliverypoints?${query}`));
    if(!Array.isArray(data))throw Error('СДЭК не вернул список ПВЗ');
-   const points=data.filter(x=>side==='recipient'?eligibleRecipientPoint(x):x.status==='ACTIVE'&&x.is_reception).map(x=>({code:x.code,address:x.location?.address_full||x.location?.address||x.code,postalCode:x.location?.postal_code,workTime:x.work_time,allowedCod:x.allowed_cod===true}));
-   return reply({points:side==='recipient'?rankRecipientPoints(points,c.order.addressParts):points});
+   const points=data.filter(x=>x.status==='ACTIVE'&&x.is_reception).map(x=>({code:x.code,address:x.location?.address_full||x.location?.address||x.code,postalCode:x.location?.postal_code,workTime:x.work_time,allowedCod:x.allowed_cod===true}));
+   return reply({points});
   }
   const products=await db().prepare('SELECT data FROM products').all<{data:string}>();
   const warehouse=await db().prepare("SELECT data FROM settings WHERE id='warehouse-address'").first<{data:string}>();
@@ -163,8 +166,12 @@ async function handlePOST(req:Request){
    }
    for(const [code,side] of [[form.shipmentPoint,'sender'],[form.deliveryPoint,'recipient']]){
     if(side==='sender'&&t.params.originMode!=='warehouse'||side==='recipient'&&c.order.delivery!=='cdek_pickup')continue;
-    const filters=new URLSearchParams({code,postal_code:side==='sender'?t.params.originPostalCode:c.order.addressParts?.postalCode||'',type:'PVZ',weight_max:String(Math.ceil(t.params.weight)),length:String(t.params.length),width:String(t.params.width),height:String(t.params.height)});
+    const filters=new URLSearchParams({code,country_code:'RU',type:'PVZ',weight_max:String(Math.ceil(t.params.weight)),length:String(t.params.length),width:String(t.params.width),height:String(t.params.height)});
+    if(side==='sender')filters.set('postal_code',t.params.originPostalCode);
+    // A legacy tariff without a bound point was calculated for the client index.
+    else if(!t.deliveryPoint)filters.set('postal_code',c.order.addressParts?.postalCode||'');
     const points=await json(await api(`/deliverypoints?${filters}`));const point=Array.isArray(points)?points.find(x=>x.code===code):null;
+    if(!point&&side==='recipient'&&!t.deliveryPoint)throw Error('Для этого ПВЗ пересчитайте доставку с выбранным пунктом получателя');
     if(!point||point.status!=='ACTIVE'||side==='sender'&&!point.is_reception||side==='recipient'&&!point.is_handout)throw Error('Выбранный ПВЗ недоступен. Выберите другой');
     if(side==='recipient'&&!eligibleRecipientPoint(point))throw Error('ПВЗ не принимает наложенный платёж');
    }

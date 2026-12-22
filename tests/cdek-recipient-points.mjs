@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {recipientPoints} from '../lib/cdek-recipient-points.ts';
+import {calculationPayload} from '../lib/cdek-calculator.ts';
+import {recipientPoints,tariffPoint} from '../lib/cdek-recipient-points.ts';
 const point=(code,city,city_code,street='Ленина')=>({code,status:'ACTIVE',allowed_cod:true,is_handout:true,location:{city,city_code,address_full:city+', ул. '+street}});
 const remote=point('remote','Другой',2),local=point('local','Новошахово',1,'Мира');
 const query=new URLSearchParams({postal_code:'452186',allowed_cod:'true'});
@@ -12,3 +13,20 @@ assert.equal(result.warning,'');assert(paths[2].includes('allowed_cod=true'));as
 const failed=await recipientPoints(query,{postalCode:'452186'},async path=>{if(path.startsWith('location'))throw Error();return [local];});
 assert.equal(failed.points.length,1);assert(failed.warning);assert.equal(failed.points[0].sameLocality,undefined);
 console.log('Regional pickup search, locality priority, COD and partial failure passed');
+
+const address={postalCode:'184382',city:'нп Песчаный'};
+const mur=point('MUR9','Мурманск',2);
+mur.location.postal_code='183032';
+const options=await recipientPoints(new URLSearchParams({postal_code:address.postalCode,weight_max:'1',allowed_cod:'true'}),address,async path=>{
+ if(path.startsWith('location/'))return [{city:'Кола',code:1,region_code:43}];
+ if(path.includes('postal_code='))return [local];
+ assert.match(path,/region_code=43/);assert.match(path,/weight_max=1/);
+ return [mur,{...mur,code:'blocked',allowed_cod:false}];
+});
+const selected=tariffPoint(options,'MUR9');
+assert.equal(selected.code,'MUR9');
+assert.equal(calculationPayload({originPostalCode:'101000',weight:0.875},selected.postalCode).to_location.postal_code,'183032');
+assert.equal(address.postalCode,'184382');
+assert.throws(()=>tariffPoint(options,'blocked'),/выберите доступный/);
+assert.throws(()=>tariffPoint(options,'local'),/индекс ПВЗ/);
+assert.throws(()=>tariffPoint(failed,'MUR9'),/других населённых пунктов/);

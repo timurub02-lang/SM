@@ -82,3 +82,7 @@ assert.equal(await courierRetryCityCode(retryAddress,async path=>{
 for(const cities of [[],[{city:'Другой',code:42}],[directoryCity,{...directoryCity,code:43}]]){
  await assert.rejects(courierRetryCityCode(retryAddress,async()=>cities),/не подтвердил/);
 }
+
+const pickup=shipmentPayload({...order,addressParts:{postalCode:'184382',city:'нп Песчаный'}},client,products,{...form,deliveryPoint:'MUR9'});
+assert.equal(pickup.delivery_point,'MUR9');
+assert.ok(!('to_location' in pickup));
