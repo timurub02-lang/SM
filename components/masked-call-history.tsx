@@ -145,7 +145,7 @@ export function MaskedCallHistory({admin=false}:{admin?:boolean}){
  const hourCounts=page?.hourCounts??selectedSummary;
  const selectedLabel=selection?.longOnly?'Дольше минуты':callRanges[range];
  const warning='Проверьте подмену: два часа подряд были вызовы без разговоров дольше минуты.';
- return <><button className={counts?.alert?'secondary masked-call-alert':'secondary'} title={counts?.alert?warning:'За сегодня по Москве. Все звонки к клиентам / разговоры дольше 60 секунд'} onClick={()=>setOpen(true)}>
+ return <><button className={'secondary masked-call-trigger'+(counts?.alert?' masked-call-alert':'')} title={counts?.alert?warning:'За сегодня по Москве. Все звонки к клиентам / разговоры дольше 60 секунд'} onClick={()=>setOpen(true)}>
   {counts?.alert&&<span aria-label={warning}>⚠</span>} Подмена {counts?`${counts.total} / ${counts.long}`:'— / —'}
  </button><Dialog open={open} onOpenChange={value=>{setOpen(value);setSettings(null);setPanel(null);setManualReady(false);setPanelError(false);setNotice('');setBlockError('');}}><DialogContent className="client-detail-dialog masked-call-history-dialog"><DialogHeader>
   <div className="mask-heading"><DialogTitle>Подмена</DialogTitle>
