@@ -153,6 +153,7 @@ try{
  for(const deliveryPoint of [undefined,'CLOSED','SENDER','NO-COD','UNKNOWN'])assert.equal((await call('/api/cdek/calculate','logistic',{...quoteInput,deliveryPoint})).status,400);
  const quote=await call('/api/cdek/calculate','logistic',{...quoteInput,deliveryPoint:'PVZ-ONE'});
  assert.equal(quote.status,200,quote.text);
+ assert.equal(upstream().calls.filter(c=>c.path==='/v2/calculator/tarifflist').at(-1).body.to_location.postal_code,'101000');
  await call('/api/crm','logistic');
  const selected=await call('/api/crm','logistic',{action:'selectCdekTariff',id:pickupOrder.id,version:readOrder(pickupOrder.id).version,quoteId:quote.data.quoteId,code:136});
  assert.equal(selected.status,200,selected.text);
@@ -160,7 +161,8 @@ try{
  assert.equal(readOrder(pickupOrder.id).cdekPickupPoint.code,'PVZ-ONE');
  assert.equal(readOrder(pickupOrder.id).cdekPickupPoint.context,pickupPointContext(readOrder(pickupOrder.id)));
  assert.equal(orderPickupPoint({...readOrder(pickupOrder.id),cdekTariff:undefined}).code,'PVZ-ONE','Logistics point stays selected when a later recalculation clears the tariff');
- assert.deepEqual(savedPoint,{code:'PVZ-ONE',address:'Москва, ул. Тестовая, д. 2',workTime:'09:00–21:00'});
+ assert.equal(orderPickupPoint({...readOrder(pickupOrder.id),cdekTariff:undefined}).postalCode,'101000');
+ assert.deepEqual(savedPoint,{code:'PVZ-ONE',postalCode:'101000',address:'Москва, ул. Тестовая, д. 2',workTime:'09:00–21:00'});
  assert.equal(readOrder(pickupOrder.id).cdekTariff.needsConfirmation,false);
  const packing={...readOrder(pickupOrder.id),status:'packing'};
  // Orders saved before this change may still carry the obsolete confirmation flag.
