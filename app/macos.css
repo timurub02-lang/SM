@@ -1145,8 +1145,12 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 .mask-rules textarea{display:block;width:100%;margin:8px 0;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--background);resize:vertical}
 .mask-rules small,.mask-match{display:block;margin:4px 0 8px;color:var(--muted-foreground);overflow-wrap:anywhere}
 .mask-heading .secondary.mask-mode{display:inline-flex;align-items:center;gap:5px}
-.mask-heading button.secondary.mask-mode.is-active{background:#167747;color:#fff;border-color:#126d40}
-.mask-heading button.mask-mode[aria-expanded=true]{outline:2px solid #82acff;outline-offset:2px}
+.mask-heading button.secondary.mask-mode:is(.is-active,[aria-expanded=true]),.masked-call-filters .mask-tabs button.primary{border-color:transparent;box-shadow:none}
+.mask-heading button.secondary.mask-mode[aria-expanded=true]{background:#dceaff;color:#174e94}
+.mask-heading button.secondary.mask-mode.is-active{background:#167747;color:#fff}
+.mask-heading button.secondary.mask-mode.is-active:is(:hover,[aria-expanded=true]){background:#11653b}
+.masked-call-filters .mask-tabs button.primary{background:#236de0}
+.masked-call-filters .mask-tabs button.primary:hover{background:#175cc5}
 .mask-auto{margin:4px 0 10px}
 .mask-auto input[type=number]{width:75px;border-radius:8px;border:1px solid var(--border);padding:4px 8px}
 .masked-call-filters .row.mask-tabs{display:flex;flex-wrap:wrap;gap:5px}
