@@ -20,3 +20,11 @@ export async function recipientPoints(query:URLSearchParams,address:Partial<Addr
  const points=rankRecipientPoints(all.filter(eligibleRecipientPoint).map(p=>({code:p.code,address:p.location?.address_full||p.location?.address||p.code,postalCode:p.location?.postal_code,city:p.location?.city||'',sameLocality:cityCode===undefined?undefined:p.location?.city_code===cityCode,workTime:p.work_time||'',allowedCod:true})),address);
  return {points,warning};
 }
+
+export function tariffPoint({points,warning}:Awaited<ReturnType<typeof recipientPoints>>,code?:string){
+ const point=points.find(p=>p.code===code);
+ if(!point)throw Error(warning?'СДЭК: '+warning:'СДЭК: выберите доступный ПВЗ получателя перед расчётом');
+ const postalCode=point.postalCode||point.address.match(/^([0-9]{6})\b/)?.[1];
+ if(!postalCode||!/^\d{6}$/.test(postalCode))throw Error('СДЭК: не удалось определить индекс ПВЗ. Обновите список пунктов.');
+ return {code:point.code,address:point.address,workTime:point.workTime,postalCode};
+}
