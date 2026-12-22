@@ -62,7 +62,17 @@ async function handle(req:Request){
    }else throw Error('Неизвестная операция');
   }
   const balance=await d.prepare('SELECT balance FROM cash_balances WHERE employee=?').bind(actor.id).first<{balance:number}>();
-  const rows=await d.prepare('SELECT * FROM cash_operations WHERE sender=? OR recipient=? ORDER BY created_at DESC,id DESC').bind(actor.id,actor.id).all();
+  // Only personal history omits explicitly classified non-cash adjustments.
+  // The balance and the full employee ledger above retain every entry.
+  const rows=await d.prepare(`SELECT o.* FROM cash_operations o
+   WHERE (o.sender=? OR o.recipient=?)
+   AND NOT EXISTS (
+    SELECT 1 FROM settings s
+    WHERE ?='admin' AND o.kind='add' AND o.sender IS NULL AND o.order_id IS NULL
+     AND o.actor=o.recipient AND o.accepted_at IS NOT NULL
+     AND s.id='cash-balance-adjustment:'||o.id AND json_extract(s.data,'$.employeeId')=o.recipient
+   )
+   ORDER BY o.created_at DESC,o.id DESC`).bind(actor.id,actor.id,actor.role).all();
   const staff=await d.prepare("SELECT id,data FROM employees WHERE json_extract(data,'$.role') IN ('admin','department_head','chief_logistic','purchasing')"+(personalAuth()?" AND EXISTS(SELECT 1 FROM auth_accounts a WHERE a.employee_id=employees.id AND a.enabled=1)":"")+" ORDER BY id").all<{id:string;data:string}>();
   return Response.json({balance:balance?.balance||0,operations:rows.results,recipients:staff.results.map(r=>JSON.parse(r.data) as Employee).filter(e=>e.id!==actor.id&&e.accessEnabled!==false&&!e.cashDisabled&&!isEmil(e)).map(e=>({id:e.id,name:e.name,login:e.login}))},{headers:{'Cache-Control':'no-store'}});
  }catch(e){return Response.json({error:e instanceof z.ZodError?e.issues.map(i=>i.message).join('; '):e instanceof Error?e.message:'Не удалось сохранить операцию'},{status:400});}

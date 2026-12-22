@@ -667,6 +667,27 @@ try{
  incoming=await cash(cashHead.cookie,{action:'accept',id:cashTransfer.operation.id});assert.equal(incoming.data.balance,30000);assert.ok(incoming.data.operations[0].accepted_at);
  const confirmedCash=(await call('/api/cash?scope=all',{cookie:cookies.admin})).data.accounts.find(a=>a.id===cashHead.e.id);assert.equal(confirmedCash.balance,30000);assert.equal(confirmedCash.pending,0);
  assert.equal((await cash(cashHead.cookie,{action:'accept',id:cashTransfer.operation.id})).data.balance,30000);
+ {
+  const before=(await cash(cookies.admin)).data;
+  const transfer=(await cash(cashHead.cookie)).data;
+  const mark=(id,employeeId)=>db.prepare('INSERT OR REPLACE INTO settings(id,data) VALUES(?,?)').run('cash-balance-adjustment:'+id,JSON.stringify({employeeId}));
+  mark(add.operation.id,cashHead.e.id);
+  assert.deepEqual((await cash(cookies.admin)).data.operations,before.operations);
+  mark(add.operation.id,'admin');
+  mark(cashTransfer.operation.id,cashHead.e.id);
+  const expected=before.operations.filter(o=>o.id!==add.operation.id);
+  assert.ok(expected.some(o=>o.id===cashTransfer.operation.id));
+  assert.equal(expected.length,before.operations.length-1);
+  for(const response of [await cash(cookies.admin),await cash(cookies.admin,add)]){
+   assert.equal(response.status,200,response.text);
+   assert.equal(response.data.balance,before.balance);
+   assert.deepEqual(response.data.operations,expected);
+  }
+  assert.deepEqual((await cash(cashHead.cookie)).data,transfer);
+  assert.deepEqual((await call('/api/cash?employeeId=admin',{cookie:cookies.admin})).data.operations,before.operations);
+  for(const id of [add.operation.id,cashTransfer.operation.id])db.prepare('DELETE FROM settings WHERE id=?').run('cash-balance-adjustment:'+id);
+  assert.deepEqual((await cash(cookies.admin)).data.operations,before.operations);
+ }
  const spend={action:'create',operation:{id:crypto.randomUUID(),kind:'spend',amount:800,date,purpose:'Зарплата'}};
  assert.equal((await cash(cookies.admin,spend)).status,200);assert.equal((await cash(cookies.admin)).data.balance,-10000);
  const spends=await Promise.all([1,2].map(()=>cash(cookies.admin,{...spend,operation:{...spend.operation,id:crypto.randomUUID(),amount:500}})));
