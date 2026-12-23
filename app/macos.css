@@ -1163,3 +1163,12 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 .mask-caller button.mask-add:disabled{cursor:default}
 .manual-block-row small{display:block;color:var(--muted-foreground)}
 @container(min-width:821px){.manual-block-row{grid-template-columns:1fr 1.4fr 1.4fr auto 1.6fr}}
+
+.base-settings-dialog .sk-sheet-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.sk-sheet-grid>.field{display:grid;gap:8px;min-width:0;margin:0}
+.sk-sheet-grid .action-buttons{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:0}
+.sk-sheet-grid .field :is(input,select,button){min-width:0;width:100%;height:44px;margin:0;box-sizing:border-box}
+.sk-sheet-grid .sk-refill{display:flex;align-items:flex-start;gap:10px;font-size:14px;line-height:20px}
+.sk-sheet-grid .sk-refill input{flex:none;width:18px;height:18px;margin:1px 0;accent-color:#4388ed}
+.sk-refill small{display:block;color:#718198;font-size:12px;line-height:18px;margin-top:4px}
+@media(max-width:700px){.base-settings-dialog .sk-sheet-grid{grid-template-columns:minmax(0,1fr)}}

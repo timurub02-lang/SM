@@ -32,7 +32,7 @@ async function project(d:Db,id:string){const p=(await cmProjects(d)).find(p=>p.i
 async function validateSchedule(d:Db,p:CMProject,s:z.infer<typeof cmScheduleInput>){
  const {config}=await readBaseDestination(d);const source=config[p.base].sheets.find(v=>v.name===s.sheet);if(!source)throw Error('Лист не найден');
  if(s.enabled){
-  if(source.automatic&&source.projectId&&config.dispatchTarget==='skorozvon')throw Error('Для этого листа включено расписание СК. Сначала выключите его.');
+  if((source.automatic||source.refill)&&source.projectId&&config.dispatchTarget==='skorozvon')throw Error('Для этого листа включено расписание СК. Сначала выключите его.');
   if(await d.prepare("SELECT id FROM settings WHERE id LIKE 'crmcalls-project-%' AND json_extract(data,'$.enabled')=1 AND json_extract(data,'$.base')=? AND json_extract(data,'$.sheet')=?").bind(p.base,s.sheet).first())throw Error('Для этого листа включено расписание CRMCalls. Сначала выключите его.');
   if((await cmProjects(d)).some(v=>v.id!==p.id&&v.enabled&&v.base===p.base&&v.sheet===s.sheet))throw Error('Этот лист уже загружается в другой проект CMCalls');
  }
