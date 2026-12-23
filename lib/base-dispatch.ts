@@ -1,3 +1,4 @@
+import {refillExclusions} from './sk-refill.ts';
 import {readBaseDestination,oktellDispatchPending} from './base-destination.ts';
 import {type ActivityDb as Db} from './activity-store.ts';
 import {skorozvonToken} from './skorozvon.ts';
@@ -25,23 +26,52 @@ export async function distributionCandidates(d:Db,base:'M'|'J',sheet:string,toda
 }
 export const dailyDistributionCount=(total:number,cycleDays:number)=>Math.floor(total/cycleDays);
 export async function crmcallsOwnsSheet(d:Db,base:string,sheet:string){
+ if(await d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cmcalls_projects'").first()&&await d.prepare("SELECT 1 FROM cmcalls_projects WHERE json_extract(data,'$.enabled')=1 AND json_extract(data,'$.base')=? AND json_extract(data,'$.sheet')=? LIMIT 1").bind(base,sheet).first())return true;
  return !!await d.prepare("SELECT id FROM settings WHERE id LIKE 'crmcalls-project-%' AND json_extract(data,'$.enabled')=1 AND json_extract(data,'$.base')=? AND json_extract(data,'$.sheet')=?").bind(base,sheet).first();
 }
-export async function queueBaseDispatch(d:Db,p:{base:'M'|'J';sheet:string;project:string;count?:number;automaticKey?:string},now=new Date()){
+export async function queueBaseDispatch(d:Db,p:{base:'M'|'J';sheet:string;project:string;count?:number;automaticKey?:string;exclude?:Set<string>},now=new Date()){
  await initBaseDispatch(d);
  if(['К','ЧС','ПВ'].includes(p.sheet)||!/^\d+$/.test(p.project))throw Error('Выберите доступный лист и числовой ID проекта');
  if(await crmcallsOwnsSheet(d,p.base,p.sheet))throw Error('Для этого листа включена выгрузка в CRMCalls. Сначала выключите её.');
  const {config}=await readBaseDestination(d);
  if(config.dispatchTarget==='oktell')throw Error(oktellDispatchPending);
  const sheet=config[p.base].sheets.find(s=>s.name===p.sheet);if(!sheet)throw Error('Лист не найден');
- const today=moscowDate(now),date=p.automaticKey?workDate(today,1):today;
- const eligible=await distributionCandidates(d,p.base,p.sheet,today);
- const count=p.automaticKey?dailyDistributionCount(eligible.length,sheet.cycleDays):p.count||0;
+ const today=moscowDate(now),date=p.automaticKey&&!p.exclude?workDate(today,1):today;
+ if(p.exclude&&(!sheet.refill||sheet.projectId!==p.project))throw Error('Настройки пополнения изменились');
+ const candidates=await distributionCandidates(d,p.base,p.sheet,today);
+ const eligible=p.exclude?candidates.filter((row:any)=>{
+  const c=JSON.parse(row.data);
+  return (!c.distributedAt||c.distributedAt<today)&&![c.phone,...(c.linkedPhones||[])].some(n=>p.exclude!.has(normalizedPhone(n)));
+ }):candidates;
+ if(p.exclude&&!eligible.length)return {id:'',queued:0,date};
+ const count=p.automaticKey&&!p.exclude?dailyDistributionCount(eligible.length,sheet.cycleDays):p.count||0;
  if(!Number.isInteger(count)||count<0||(!p.automaticKey&&(count<1||count>100000)))throw Error('Укажите количество от 1 до 100000');
  const id='BD-'+crypto.randomUUID(),at=now.toISOString();
  const results=await d.batch([d.prepare("INSERT INTO base_dispatch_jobs(id,base,sheet,project,distribution_date,created_at,automatic_key) SELECT ?,?,?,?,?,?,? WHERE COALESCE((SELECT json_extract(data,'$.config.dispatchTarget') FROM settings WHERE id='base-settings'),'skorozvon')='skorozvon'").bind(id,p.base,p.sheet,p.project,date,at,p.automaticKey||null),...eligible.slice(0,count).map((r:any)=>d.prepare(`INSERT INTO base_dispatch_items(job_id,client_id,updated_at) SELECT ?,id,? FROM clients WHERE id=? AND version=? AND COALESCE(json_extract(data,'$.owner'),'')='' AND EXISTS(SELECT 1 FROM base_dispatch_jobs WHERE id=?)`).bind(id,at,r.id,r.version,id))]);
  if(!results[0].meta.changes)throw Error('Направление отправки изменилось. Обновите страницу.');
  return {id,queued:results.slice(1).reduce((n:number,r:any)=>n+(r.meta.changes||0),0),date};
+}
+async function pollRefills(d:Db,config:Awaited<ReturnType<typeof readBaseDestination>>['config'],request:typeof fetch,now:Date){
+ for(const base of ['M','J'] as const)for(const sheet of config[base].sheets){
+  if(!sheet.refill||!sheet.projectId)continue;
+  const project=sheet.projectId,key='sk-refill-'+project,at=now.getTime();
+  const claim=await d.prepare("INSERT INTO settings(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE json_extract(settings.data,'$.at')<=?").bind(key,JSON.stringify({at}),at-1800000).run();
+  if(!claim.meta.changes)continue;
+  try{
+   if(await crmcallsOwnsSheet(d,base,sheet.name))continue;
+   const busy=()=>d.prepare("SELECT 1 FROM base_dispatch_jobs j JOIN base_dispatch_items i ON i.job_id=j.id WHERE j.project=? AND i.state IN ('pending','sending','unknown') LIMIT 1").bind(project).first();
+   if(await busy())continue;
+   const auth=await d.prepare("SELECT data FROM settings WHERE id='skorozvon'").first();
+   if(!auth)throw Error('Нет подключения к СК');
+   const exclude=await refillExclusions(project,JSON.parse(auth.data),request);
+   if(!exclude||await busy())continue;
+   await queueBaseDispatch(d,{base,sheet:sheet.name,project,count:1000,exclude,automaticKey:JSON.stringify(['refill',project,at])},now);
+  }catch{
+   console.error('Ошибка автопополнения СК',project);
+   await d.prepare("UPDATE settings SET data=? WHERE id=?").bind(JSON.stringify({at,error:'Не удалось проверить проект или подготовить пополнение'}),key).run();
+  }
+  return;
+ }
 }
 export async function runBaseDispatch(d:Db,request:typeof fetch=fetch,now=new Date()){
  await initBaseDispatch(d);
@@ -51,6 +81,7 @@ export async function runBaseDispatch(d:Db,request:typeof fetch=fetch,now=new Da
  const {config}=await readBaseDestination(d);
  if(config.dispatchTarget==='oktell')return {sent:0,paused:true,reason:oktellDispatchPending};
  if(weekday!==0&&weekday!==6)for(const base of ['M','J'] as const)for(const s of config[base].sheets){if(!s.automatic||!s.projectId||s.sendTime>time||['К','ЧС','ПВ'].includes(s.name)||await crmcallsOwnsSheet(d,base,s.name))continue;const key=JSON.stringify([today,base,s.name]);if(!await d.prepare('SELECT id FROM base_dispatch_jobs WHERE automatic_key=?').bind(key).first())await queueBaseDispatch(d,{base,sheet:s.name,project:s.projectId,automaticKey:key},now);}
+ if(config.M.sheets.some(s=>s.refill)||config.J.sheets.some(s=>s.refill))await pollRefills(d,config,request,now);
  const active=(await d.prepare("SELECT * FROM base_dispatch_imports WHERE state IN ('sending','submitted') ORDER BY created_at LIMIT 1").first()) as any;
  const pending=active?[]:(await d.prepare("SELECT i.*,j.project,j.distribution_date,c.data FROM base_dispatch_items i JOIN base_dispatch_jobs j ON j.id=i.job_id JOIN clients c ON c.id=i.client_id WHERE i.state='pending' AND i.job_id=(SELECT job_id FROM base_dispatch_items WHERE state='pending' ORDER BY updated_at LIMIT 1) ORDER BY i.client_id LIMIT 1000").all()).results;
  if(!active&&!pending.length)return {sent:0};

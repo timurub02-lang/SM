@@ -61,7 +61,7 @@ export async function saveCRMCallsSchedule(d:Db,s:CRMCallsSchedule,revision:stri
  }
  if(s.enabled){
   const {config}=await readBaseDestination(d),sheet=config[s.base].sheets.find(v=>v.name===s.sheet);
-  if(config.dispatchTarget==='skorozvon'&&sheet?.automatic&&sheet.projectId)throw Error('Для этого листа включена выгрузка в СК. Сначала выключите её.');
+  if(config.dispatchTarget==='skorozvon'&&(sheet?.automatic||sheet?.refill)&&sheet.projectId)throw Error('Для этого листа включена выгрузка в СК. Сначала выключите её.');
  }
  const {plan,dailyCount}=await previewCRMCalls(d,s,now),cycle=crypto.randomUUID(),next={...s,revision:cycle,startedAt:now.toISOString(),dailyLimit:dailyCount,planning:'daily'};
  const statements=[d.prepare("INSERT INTO settings(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE COALESCE(json_extract(settings.data,'$.revision'),'')=?").bind(id,JSON.stringify(next),revision),
