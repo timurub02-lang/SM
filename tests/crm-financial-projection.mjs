@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {hasPayrollForecast,cashAfterPayroll} from '../lib/premium-cash.ts';
 import {readFileSync} from 'node:fs';
 import {openDatabase} from '../server/sqlite.ts';
 import {buildFinancialProjection,financialPeriodResponse,financialStatisticsResponse,applyFinancialProjection,financialStageStatements} from '../lib/crm-financial-projection.ts';
@@ -32,6 +33,15 @@ try{
  const initial={revision:'open',activePeriod:period,initialPeriod:period,historyReconciled:true,periods:{[period]:{status:'open',signatures:{}}}};
  // MNV approval is independent of a personal bonus. The summary and the first signature must agree.
  const mnvHead={id:'E-e6ff2801-067',role:'department_head',department:'MNV_',name:'MNV head',login:'mnv-head',bonus:0};
+ assert.equal(hasPayrollForecast(mnvHead),true);
+ assert.equal(hasPayrollForecast({...mnvHead,leaderPremium:staff[3].leaderPremium}),true);
+ for(const invalid of [{dismissedAt:today},{cashDisabled:true},{role:'operator'},{id:'other'}]){
+  assert.equal(hasPayrollForecast({...mnvHead,...invalid}),false);
+ }
+ for(const department of ['1','2','3','4'])assert.equal(hasPayrollForecast({...staff[3],department}),true);
+ assert.equal(hasPayrollForecast({...staff[3],department:'5'}),false);
+ const cashRow={department:mnvHead.department,input:{sz:false},payout:1500};
+ assert.deepEqual(cashAfterPayroll(120000,mnvHead.department,[cashRow,{...cashRow,department:'1'},{...cashRow,input:{sz:true}}]),{payout:150000,remaining:-30000});
  const mnvOp={...staff[1],id:'mnv-op',login:'mnv-op',department:'MNV_',bonus:0};
  for(const e of [mnvHead,mnvOp])await d.prepare('INSERT INTO employees(id,data) VALUES(?,?)').bind(e.id,JSON.stringify(e)).run();
  await d.prepare("INSERT INTO settings VALUES('premium-ledger',?)").bind(JSON.stringify(initial)).run();

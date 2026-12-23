@@ -1,4 +1,5 @@
 import type {Employee} from './crm';
+import {isMnvFinanceHead} from './mnv-finance.ts';
 import type {PayrollRow,PayrollPeriod} from './premium-ledger';
 
 // Use the signed snapshot, including its Н/СЗ flags and department owners.
@@ -16,6 +17,12 @@ export function premiumCashSpends(period:string,p:PayrollPeriod,employees:Pick<E
 }
 
 export type CashPayroll={period:string;rows:PayrollRow[]};
+export function hasPayrollForecast(head:Employee|undefined){
+ if(!head||head.role!=='department_head'||head.cashDisabled)return false;
+ if(head.department==='MNV_')return isMnvFinanceHead(head);
+ return !!head.leaderPremium&&['1','2','3','4'].includes(head.department||'');
+}
+
 export function cashAfterPayroll(balance:number,department:string,rows:PayrollRow[]){
  const payable=rows.filter(r=>r.department===department&&!r.input.sz);
  if(!payable.length||payable.some(r=>r.payout===null||!Number.isFinite(r.payout)||r.payout<0))return null;

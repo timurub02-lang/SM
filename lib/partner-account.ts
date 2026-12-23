@@ -5,7 +5,7 @@ import {initCash} from './cash-db';
 import {readPremiumState} from './premium-store';
 import {periodOrders,ledgerRows} from './premium-ledger';
 import {partnerCalculation,defaultPartnerSettings,isEmil,type PartnerSettings} from './partner-cash';
-import {emptySettlements,partnerObligations,type PartnerSettlements} from './partner-settlements';
+import {emptySettlements,partnerObligations,reservedTax,type PartnerSettlements} from './partner-settlements';
 export async function partnerAccountView(period:string){
  const d=db(),state=await readPremiumState(period);if(!state.ledger)throw Error('Расчёт не настроен');
  const catalog=await readProductCosts(d);
@@ -32,7 +32,7 @@ export async function partnerAccountView(period:string){
   if(frozen)settings=JSON.parse(frozen.data).settings;
   const rows=partnerObligations(id,report,settings,settlements,accepted,s.ledger!.periods[id].status==='paid');obligations.push(...rows);
   transferred+=report.transferred;
-  const reserve=rows.find(r=>r.kind==='tax')!.remaining;taxReserve=taxReserve===null||reserve===null?null:taxReserve+reserve;
+  const reserve=reservedTax(emil.id,period,rows.find(r=>r.kind==='tax')!,settlements.taxReserveRelease);taxReserve=taxReserve===null||reserve===null?null:taxReserve+reserve;
   const ids=new Set(settlements.entries.filter(e=>e.period===id&&e.action==='pay').map(e=>e.id));
   const spent=cash.results.filter(r=>ids.has(r.id)||r.id==='premium:'+id+':'+emil.id||r.id.startsWith('partner-expense:'+id+':')).reduce((sum,r)=>sum+(r.sender===emil.id?r.amount:-r.amount),0);
   if(id<period)opening+=report.transferred-spent;

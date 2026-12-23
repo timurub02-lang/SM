@@ -83,6 +83,17 @@ try{
  const loss=await call('/api/partner-cash?period='+next,cookies.admin,{revision:'',taxRate:7,communication:10000,bank:0});assert.equal(loss.status,200);assert.equal(loss.data.accountRemaining,-436430);
  assert.equal(db.prepare("SELECT count(*) AS n FROM cash_operations WHERE sender='A_Emil'").get().n,1,'Closing posts payroll exactly once');
  const currentPath='/api/partner-cash?period='+next;
+ const beforeRelease=(await call(currentPath,cookies.admin)).data;
+ const priorReserve=(await call(path,cookies.admin)).data.taxReserve;
+ assert.equal(priorReserve,79100);
+ const release={employeeId:'A_Emil',effectivePeriod:next,throughTax:{[period]:priorReserve},at:new Date().toISOString(),by:'admin'};
+ db.prepare("INSERT INTO settings(id,data) VALUES('partner-settlements',?)").run(JSON.stringify({revision:'release',opening:0,entries:[],taxReserveRelease:release}));
+ const released=(await call(currentPath,cookies.A_Emil)).data;
+ assert.equal(released.taxReserve,beforeRelease.taxReserve-priorReserve);
+ assert.equal(released.available,beforeRelease.available+priorReserve);
+ for(const key of ['accountBalance','accountRemaining','obligations','tax','payroll','partnerShare','ourShare','settlements'])assert.deepEqual(released[key],beforeRelease[key],key);
+ assert.equal((await call(path,cookies.admin)).data.taxReserve,priorReserve);
+ db.prepare("DELETE FROM settings WHERE id='partner-settlements'").run();
  const moneyBefore=(await call(currentPath,cookies.admin)).data.accountBalance;assert.equal(moneyBefore,717670,'Estimates do not reduce cash');
  async function settle(action,kind,amount,extra={}){const current=(await call(currentPath,cookies.A_Emil)).data;return call(currentPath,cookies.A_Emil,{action,id:crypto.randomUUID(),revision:current.settlementRevision,period,kind,amount,recipient:'admin',...extra});}
  const debt=await settle('debt','goods');assert.equal(debt.status,200,JSON.stringify(debt.data));assert.equal(debt.data.accountBalance,moneyBefore);
