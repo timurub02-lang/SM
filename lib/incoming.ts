@@ -1,3 +1,4 @@
+import {coversHead,moscowWorkDay} from './head-vacation.ts';
 import {initMissedHistory,readMissedHistory,repeatIncomingUpdate} from './incoming-missed-history.ts';
 import {reconcileIncomingOwners} from './incoming-owner-sync.ts';
 import {shippedOrder} from './shipment-request.ts';
@@ -11,7 +12,7 @@ import {initPhone} from './phone-store.ts';
 import {initTollFreeIncoming,isTollFreeDestination} from './incoming-toll-free.ts';
 
 const tollFreeMarker='EXISTS(SELECT 1 FROM incoming_toll_free tf WHERE tf.request_id=i.id) AS toll_free';
-type Row={source?:string;toll_free?:number;missed_at?:string;missed_until?:string;missed_by?:string;assignee_role?:string;handoff?:string;spam?:number;spam_reason?:string;call_count?:number;last_at?:string;blocked?:number;shared_queue?:number;id:string;client_id:string|null;assignee_id:string|null;department_id:string;at:string;phone:string;called_number:string;closed_at:string|null;closed_by:string|null;reason:string;order_id:string|null};
+type Row={source?:string;toll_free?:number;missed_at?:string;missed_until?:string;missed_by?:string;assignee_role?:string;assignee_department?:string;handoff?:string;spam?:number;spam_reason?:string;call_count?:number;last_at?:string;blocked?:number;shared_queue?:number;id:string;client_id:string|null;assignee_id:string|null;department_id:string;at:string;phone:string;called_number:string;closed_at:string|null;closed_by:string|null;reason:string;order_id:string|null};
 const incomingSchemas=new WeakMap<Db,Promise<void>>();
 export async function initIncoming(d:Db){let schema=incomingSchemas.get(d);if(!schema){schema=initializeIncoming(d);incomingSchemas.set(d,schema);schema.catch(()=>incomingSchemas.delete(d));}await schema;await reconcileIncomingOwners(d);}
 async function initializeIncoming(d:Db){
@@ -48,8 +49,34 @@ export async function routePaidIncomingToOwners(d:Db){
   AND EXISTS(SELECT 1 FROM orders o WHERE o.client_id=incoming_calls.client_id AND json_extract(o.data,'$.status')='redeemed' AND o.id=COALESCE(incoming_calls.order_id,(SELECT p.order_id FROM phone_calls p WHERE p.client_id=incoming_calls.client_id AND p.claimed_at<=incoming_calls.at ORDER BY p.claimed_at DESC,p.seq DESC LIMIT 1)))`).run();
 }
 const incomingTeamRoles=(role:string)=>role==='redemption'?['redemption']:['logistic','chief_logistic'].includes(role)?['logistic','chief_logistic']:[];
-export function seesIncoming(row:Pick<Row,'client_id'|'assignee_id'|'department_id'|'shared_queue'|'spam'|'assignee_role'>,e:Employee,staff:Employee[]){
- return (!row.spam||e.role==='admin')&&e.role!=='courier'&&(e.role==='admin'||row.assignee_id===e.id||incomingTeamRoles(e.role).includes(row.assignee_role||staff.find(x=>x.id===row.assignee_id)?.role||'')||e.role==='department_head'&&(row.assignee_role||staff.find(x=>x.id===row.assignee_id)?.role)!=='redemption'&&(!row.client_id||row.shared_queue===1||!!e.department&&(row.department_id===e.department||staff.some(x=>x.id===row.assignee_id&&x.role==='operator'&&x.department===e.department))));
+function headDepartments(e:Employee,staff:Employee[],day=moscowWorkDay()){
+ const departments=new Set<string>();
+ if(e.role!=='department_head'||!e.department)return departments;
+ departments.add(e.department);
+ for(const head of staff){
+  if(head.department&&head.vacation?.enabled&&coversHead(e,head,day))departments.add(head.department);
+ }
+ return departments;
+}
+
+// Card, recording and call endpoints may have no staff snapshot. Check the current
+// appointment in the database even when the caller holds an older staff list.
+export async function incomingDepartments(d:Db,e:Employee,now=Date.now()){
+ if(e.role!=='department_head'||!e.department)return new Set<string>();
+ const heads=await d.prepare("SELECT data FROM employees WHERE json_extract(data,'$.vacation.substitute')=? AND json_extract(data,'$.role')='department_head'").bind(e.id).all();
+ return headDepartments(e,heads.results.map((r:{data:string})=>JSON.parse(r.data)),moscowWorkDay(now));
+}
+
+export function seesIncoming(row:Pick<Row,'client_id'|'assignee_id'|'department_id'|'shared_queue'|'spam'|'assignee_role'|'assignee_department'>,e:Employee,staff:Employee[],departments=headDepartments(e,staff)){
+ if(e.role==='admin')return true;
+ if(row.spam||e.role==='courier')return false;
+ if(row.assignee_id===e.id)return true;
+ const assignee=staff.find(x=>x.id===row.assignee_id);
+ const role=row.assignee_role||assignee?.role;
+ if(incomingTeamRoles(e.role).includes(role||''))return true;
+ if(e.role!=='department_head'||role==='redemption')return false;
+ return !row.client_id||row.shared_queue===1||departments.has(row.department_id)||
+  (role==='operator'&&departments.has(row.assignee_department??assignee?.department??''));
 }
 export const activeIncomingOrder=(o:Order)=>['new','accepted','sent'].includes(orderGroup(o.status).id);
 export async function receiveIncoming(d:Db,p:{id:string;phone:string;calledNumber:string;at:string;screening?:'passed'|'failed'|'blocked'}){
@@ -82,8 +109,13 @@ export async function receiveIncoming(d:Db,p:{id:string;phone:string;calledNumbe
 export async function readIncoming(d:Db,e:Employee,staff:Employee[],orders:Order[],scoped=false):Promise<IncomingRequest[]>{
  await initIncoming(d);if(e.role==='courier')return [];
  const team=incomingTeamRoles(e.role);
- const scope=e.role==='admin'?'1=1':e.role==='department_head'?"(i.client_id IS NULL OR i.shared_queue=1 OR i.assignee_id=? OR (?<>'' AND (i.department_id=? OR i.assignee_id IN (SELECT id FROM employees WHERE json_extract(data,'$.role')='operator' AND json_extract(data,'$.department')=?)))) AND NOT EXISTS(SELECT 1 FROM employees a WHERE a.id=i.assignee_id AND json_extract(a.data,'$.role')='redemption')":team.length?"(i.assignee_id=? OR i.assignee_id IN (SELECT id FROM employees WHERE json_extract(data,'$.role') IN (SELECT value FROM json_each(?))))":'i.assignee_id=?';
- const args=e.role==='admin'?[]:e.role==='department_head'?[e.id,e.department||'',e.department||'',e.department||'']:team.length?[e.id,JSON.stringify(team)]:[e.id];
+ const departments=JSON.stringify([...await incomingDepartments(d,e)]);
+ const scope=e.role==='admin'?'1=1':e.role==='department_head'?`(
+  i.client_id IS NULL OR i.shared_queue=1 OR i.assignee_id=?
+  OR i.department_id IN (SELECT value FROM json_each(?))
+  OR (json_extract(a.data,'$.role')='operator' AND json_extract(a.data,'$.department') IN (SELECT value FROM json_each(?)))
+ ) AND COALESCE(json_extract(a.data,'$.role'),'')<>'redemption'`:team.length?"(i.assignee_id=? OR i.assignee_id IN (SELECT id FROM employees WHERE json_extract(data,'$.role') IN (SELECT value FROM json_each(?))))":'i.assignee_id=?';
+ const args=e.role==='admin'?[]:e.role==='department_head'?[e.id,departments,departments]:team.length?[e.id,JSON.stringify(team)]:[e.id];
  const select=`SELECT i.*,${tollFreeMarker},EXISTS(SELECT 1 FROM incoming_phone_policy p WHERE p.phone=i.phone AND p.policy='block') AS blocked,json_extract(c.data,'$.name') AS client_name,json_extract(c.data,'$.owner') AS client_owner,json_extract(a.data,'$.name') AS assignee_name,json_extract(a.data,'$.alias') AS assignee_alias,json_extract(m.data,'$.name') AS missed_name FROM incoming_calls i LEFT JOIN clients c ON c.id=i.client_id LEFT JOIN employees a ON a.id=i.assignee_id LEFT JOIN employees m ON m.id=i.missed_by WHERE ${scope}`;
  const open=(await d.prepare(select+' AND i.closed_at IS NULL AND i.spam=0 ORDER BY i.at DESC').bind(...args).all()).results;
  const closed=(await d.prepare(select+' AND i.closed_at IS NOT NULL AND i.spam=0 ORDER BY i.closed_at DESC LIMIT 50').bind(...args).all()).results;
@@ -111,8 +143,8 @@ export async function readIncoming(d:Db,e:Employee,staff:Employee[],orders:Order
  });
 }
 export async function incomingForAction(d:Db,id:string,e:Employee,staff:Employee[],clientId?:string){
- await initIncoming(d);const row=await d.prepare(`SELECT i.*,${tollFreeMarker},json_extract(a.data,'$.role') AS assignee_role FROM incoming_calls i LEFT JOIN employees a ON a.id=i.assignee_id WHERE i.id=?`).bind(id).first() as Row|null;
- if(!row||!seesIncoming(row,e,staff))throw Error('Обращение недоступно');
+ await initIncoming(d);const row=await d.prepare(`SELECT i.*,${tollFreeMarker},json_extract(a.data,'$.role') AS assignee_role,json_extract(a.data,'$.department') AS assignee_department FROM incoming_calls i LEFT JOIN employees a ON a.id=i.assignee_id WHERE i.id=?`).bind(id).first() as Row|null;
+ if(!row||!seesIncoming(row,e,staff,await incomingDepartments(d,e)))throw Error('Обращение недоступно');
  if(row.spam)throw Error('Сначала верните обращение из спама в работу');
  if(row.closed_at)throw Error('Обращение уже закрыто. Обновите данные');
  if(clientId!==undefined&&row.client_id!==clientId)throw Error('Обращение относится к другому клиенту');
@@ -122,7 +154,7 @@ export async function visibleIncoming(d:Db,e:Employee,id:string){
  await initIncoming(d);
  const row=await d.prepare(`SELECT i.*,a.data AS assignee FROM incoming_calls i
   LEFT JOIN employees a ON a.id=i.assignee_id WHERE i.id=?`).bind(id).first() as (Row&{assignee:string|null})|null;
- return row&&seesIncoming(row,e,row.assignee?[JSON.parse(row.assignee)]:[])?row:null;
+ return row&&seesIncoming(row,e,row.assignee?[JSON.parse(row.assignee)]:[],await incomingDepartments(d,e))?row:null;
 }
 export async function canPlayMissedRecording(d:Db,e:Employee,id:string,callId:string){
  if(!await visibleIncoming(d,e,id))return false;
