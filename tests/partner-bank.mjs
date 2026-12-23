@@ -23,6 +23,19 @@ const ledger={activePeriod:period,periods:{[period]:{status:'open',orders:[membe
 const bank=partnerBankForPeriod(ledger,period,[order],[],[registry],[],period);
 const settings={...defaultPartnerSettings,taxRate:7};
 const report=partnerCalculation([member,other],[order],[],settings,bank,{product:300});
+const cut='2026-11-13',current={...settings,bank:50,minutePrice:3,minutes:{rows:[{billed:11}],missing:[]}};
+const salaries=[{department:'5',input:{sz:false},payout:1500}];
+const calculateAfter=registries=>partnerCalculation([member,other],[order],salaries,current,{...bank,registries,receiptsFrom:cut},{product:300});
+for(const registries of [[],[registry]]){
+ const reset=calculateAfter(registries);
+ assert.equal(reset.transferred,0);assert.equal(reset.tax,0);assert.equal(reset.receipts.length,0);
+ assert.equal(reset.goods,60000);assert.equal(reset.premium,150000);assert.equal(reset.communication,3300);
+ assert.equal(reset.remaining,-218300);
+}
+const dated={...registry,date:cut,registry:'new',rows:[{tracking:'100',collected:10000,transferred:9400}]};
+const fresh=calculateAfter([registry,dated,{...dated,date:'2026-11-14'}]);
+assert.equal(fresh.receipts.length,2);assert.equal(fresh.transferred,18800);assert.equal(fresh.tax,1400);
+assert.equal(fresh.remaining,-200900);assert.equal(fresh.bankKeys.length,2);
 assert.equal(report.transferred,19233520);assert.equal(report.collected,21950000);assert.equal(report.tax,1536500);
 assert.equal(report.orderCount,1,'Unmatched registry rows never create payroll members');assert.equal(report.goods,60000);
 assert.equal(report.receipts.length,25);assert.equal(partnerRegistries(report.receipts)[0].transferred,19233520);
