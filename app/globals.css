@@ -32,9 +32,9 @@
 .masked-hour-strip button:hover,.masked-hour-strip button[aria-pressed=true]{background:#3978e8;color:white}
 .masked-call-scope{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .masked-hour-strip [aria-current=time]{border-radius:5px;background:var(--accent)}
-.topbar .top-right button.secondary.masked-call-trigger{border-color:transparent;box-shadow:none}
-.top-right .masked-call-trigger{background:#fff}
-.top-right .masked-call-trigger:hover{background:#f1f6ff}
+.topbar .top-right button.secondary:is(.masked-call-trigger,.returns-trigger){border-color:transparent;box-shadow:none}
+.top-right :is(.masked-call-trigger,.returns-trigger){background:#fff}
+.top-right :is(.masked-call-trigger,.returns-trigger):hover{background:#f1f6ff}
 .topbar .top-right button.secondary.masked-call-alert{background:#b42318;color:#fff}
 .topbar .top-right button.secondary.masked-call-alert:hover{background:#9d1a12}
 

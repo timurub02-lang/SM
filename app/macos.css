@@ -1075,8 +1075,8 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 }
 .redemption-controls .redemption-toolbar:has(.redemption-head-switch)>input{flex:1 1 12rem;min-width:min(100%,12rem)}
 
-.top-right .secondary.returns-awaiting-receipt { background: #b4232f; border-color: #b4232f; color: #fff; }
-.top-right .secondary.returns-awaiting-receipt:hover { background: #941b26; }
+.topbar .top-right button.secondary.returns-awaiting-receipt { background: #b4232f; color: #fff; }
+.topbar .top-right button.secondary.returns-awaiting-receipt:hover { background: #941b26; }
 
 /* Share the status row with workflow actions, keeping the workspace below free. */
 .order-detail-dialog .order-header-status-row{grid-column:1/-1;display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px 14px;margin-top:10px;min-width:0}

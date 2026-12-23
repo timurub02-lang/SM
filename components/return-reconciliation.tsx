@@ -15,7 +15,7 @@ function compareOrderNumbers(a:string,b:string){
 
 export function ReturnReconciliationButton({employee,receiveCount}:{employee:Employee;receiveCount:number}){
  if(!canViewReturnReconciliation(employee.role))return null;
- return <button type="button" className={receiveCount>0?"secondary returns-awaiting-receipt":"secondary"} onClick={()=>window.dispatchEvent(new Event('crm-open-return-reconciliation'))}><PackageCheck size={16} aria-hidden="true"/> Сверка возвратов{receiveCount>0&&` · ${receiveCount}`}</button>;
+ return <button type="button" className={"secondary returns-trigger"+(receiveCount>0?" returns-awaiting-receipt":"")} onClick={()=>window.dispatchEvent(new Event('crm-open-return-reconciliation'))}><PackageCheck size={16} aria-hidden="true"/> Сверка возвратов{receiveCount>0&&` · ${receiveCount}`}</button>;
 }
 
 export function ReturnReconciliation({employee,busy,mutate,openOrder,onReceiveCount}:{onReceiveCount:(count:number)=>void;employee:Employee;busy:boolean;mutate:(p:any)=>Promise<boolean>;openOrder:(id:string)=>void}){
