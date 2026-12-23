@@ -1,6 +1,8 @@
+import {moscowWorkDay} from '../lib/head-vacation.ts';
+import {readIncomingWorkGate} from '../lib/incoming-work-gate.ts';
 import assert from 'node:assert/strict';
 import {openDatabase} from '../server/sqlite.ts';
-import {initIncoming,readIncoming,seesIncoming,incomingForAction,incomingCloseStatement,activeIncomingOrder,sharedIncomingClientAccess} from '../lib/incoming.ts';
+import {initIncoming,readIncoming,seesIncoming,visibleIncoming,canReadIncomingClient,incomingForAction,incomingCloseStatement,activeIncomingOrder,sharedIncomingClientAccess} from '../lib/incoming.ts';
 const d=openDatabase(':memory:');
 try{
  await d.batch(['CREATE TABLE auth_accounts(employee_id TEXT,enabled INTEGER)','CREATE TABLE clients(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE orders(id TEXT PRIMARY KEY,client_id TEXT,data TEXT,version INTEGER DEFAULT 1)','CREATE TABLE employees(id TEXT PRIMARY KEY,data TEXT)'].map(s=>d.prepare(s)));
@@ -77,5 +79,52 @@ try{
  assert.ok(!(await readIncoming(d,namedStaff[0],namedStaff,orders)).find(i=>i.id==='known').orderIds.includes('mutated'),'each response owns its order ID array');
  let statusReads=0;await readIncoming(d,namedStaff[0],namedStaff,orders.map(order=>({...order,get status(){statusReads++;return order.status;}})));
  assert.equal(statusReads,4,'active status is evaluated once per relevant order, not once per incoming row');
+ // The vacation toggle grants work in both departments, even for calls without a staff snapshot.
+ const head=staff[1],substitute=staff[2],day=moscowWorkDay();
+ const vacation={department:head.department,substitute:substitute.id,substituteDepartment:substitute.department,from:day,until:day,enabled:true};
+ const saveVacation=async changes=>d.prepare('UPDATE employees SET data=? WHERE id=?')
+  .bind(JSON.stringify({...head,vacation:{...vacation,...changes}}),head.id).run();
+ const coveringStaff=staff.map(e=>e===head?{...head,vacation}:e);
+ for(const [id,assignee,department] of [['own','two','2'],['by-operator','one',''],['unrelated',null,'3'],['by-department',null,'1']]){
+  await d.prepare("INSERT INTO incoming_calls(id,client_id,assignee_id,department_id,at,phone,called_number) VALUES(?,'known',?,?,'2026-10-13T10:00:00Z','','')").bind(id,assignee,department).run();
+ }
+ await saveVacation({});
+ assert.equal(seesIncoming(known,substitute,coveringStaff),true);
+ for(const scoped of [false,true]){
+  const inbox=await readIncoming(d,substitute,coveringStaff,orders,scoped);
+  for(const id of ['own','known','by-operator','by-department']){
+   const item=inbox.find(r=>r.id===id);
+   assert.ok(item,id);assert.equal(item.phone,'');assert.equal(item.calledNumber,'');
+   await incomingForAction(d,id,substitute,[]);
+   assert.ok(await visibleIncoming(d,substitute,id));
+  }
+  assert.ok(!inbox.some(i=>i.id==='unrelated'||i.id.startsWith('buyer-')));
+ }
+ assert.ok(await canReadIncomingClient(d,substitute,'known','known'));
+ await assert.rejects(incomingForAction(d,'unrelated',substitute,[]),/недоступно/);
+ await assert.rejects(incomingForAction(d,'buyer-known',substitute,[]),/недоступно/);
+ await assert.rejects(incomingForAction(d,'own',head,[]),/недоступно/);
+ await assert.rejects(incomingForAction(d,'known',staff[5],[]),/недоступно/);
+ const midnight=Date.parse(day+'T00:00:00+03:00');
+ const gateFlag=process.env.NEXT_PUBLIC_CRM_INCOMING_WORK_GATE;
+ try{
+  process.env.NEXT_PUBLIC_CRM_INCOMING_WORK_GATE='1';
+  for(const [time,enabled] of [[midnight-1,false],[midnight,true],[midnight+86400000-1,true],[midnight+86400000,false]]){
+   const gate=await readIncomingWorkGate(d,substitute,time);
+   assert.equal(gate.incomingIds.includes('known'),enabled);
+   assert.ok(gate.incomingIds.includes('own')&&!gate.incomingIds.includes('unrelated'));
+  }
+ }finally{
+  if(gateFlag===undefined)delete process.env.NEXT_PUBLIC_CRM_INCOMING_WORK_GATE;
+  else process.env.NEXT_PUBLIC_CRM_INCOMING_WORK_GATE=gateFlag;
+ }
+ for(const change of [{enabled:false},{from:'2999-01-01'},{until:'2000-01-01'},{substitute:'other'},{department:'3'},{substituteDepartment:'3'}]){
+  await saveVacation(change);
+  const items=await readIncoming(d,substitute,coveringStaff,[],true);
+  assert.ok(items.some(i=>i.id==='own')&&!items.some(i=>i.id==='known'));
+  await assert.rejects(incomingForAction(d,'known',substitute,coveringStaff),/недоступно/);
+  assert.equal(await visibleIncoming(d,substitute,'known'),null);
+  assert.equal(await canReadIncomingClient(d,substitute,'known','known'),false);
+ }
  console.log('Incoming: unknown callers visible to all heads, including no department; known clients scoped; read/action parity; shared atomic closure passed.');
 }finally{d.close();}

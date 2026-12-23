@@ -1,16 +1,16 @@
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
-import {initIncoming,seesIncoming} from './incoming.ts';
+import {incomingDepartments,initIncoming,seesIncoming} from './incoming.ts';
 import {incomingIsMissed} from './incoming-status.ts';
 import {emptyIncomingWorkGate,incomingWorkApplies,type IncomingWorkGate} from './incoming-work-policy.ts';
 
-const visible=(row:any,e:Employee)=>seesIncoming(row,e,row.assignee_id?[{id:row.assignee_id,role:row.assignee_role,department:row.assignee_department} as Employee]:[]);
 export async function readIncomingWorkGate(d:ActivityDb,e:Employee,now=Date.now()):Promise<IncomingWorkGate>{
  const gate=emptyIncomingWorkGate();if(!incomingWorkApplies(e))return gate;
  if(!await d.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='incoming_calls'").first())return gate;
  await initIncoming(d);
  const rows=(await d.prepare("SELECT i.*,json_extract(a.data,'$.role') assignee_role,json_extract(a.data,'$.department') assignee_department FROM incoming_calls i LEFT JOIN employees a ON a.id=i.assignee_id WHERE i.closed_at IS NULL AND i.spam=0").all()).results;
- const available=rows.filter((r:any)=>visible(r,e));
+ const departments=await incomingDepartments(d,e,now);
+ const available=rows.filter((r:any)=>seesIncoming(r,e,[],departments));
  gate.incomingIds=available.filter((r:any)=>!incomingIsMissed({missedUntil:r.missed_until},now)).map((r:any)=>r.id);
  if(!gate.incomingIds.length)return gate;
  gate.clientIds=[...new Set(available.map((r:any)=>r.client_id).filter(Boolean))] as string[];
