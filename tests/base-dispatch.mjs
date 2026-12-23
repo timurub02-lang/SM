@@ -89,3 +89,44 @@ for(const [name,city,returnedName,returnedCity,valid] of [
  db.close();
 }
 console.log('HTML-escaped SK text accepted; real mismatches blocked; no resend or CRM text changes');
+
+// A large project must never be scanned to verify a single uploaded file.
+{
+ const db=openDatabase(':memory:');
+ await db.prepare('CREATE TABLE clients(id TEXT PRIMARY KEY,phone TEXT UNIQUE,data TEXT,version INTEGER DEFAULT 1)').run();
+ await db.prepare('CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)').run();
+ await db.prepare("INSERT INTO settings VALUES('skorozvon','{}')").run();
+ for(let i=0;i<1000;i++){
+  const phone=String(79990000000+i);
+  await db.prepare('INSERT INTO clients(id,phone,data) VALUES(?,?,?)').bind(phone,phone,JSON.stringify({phone,name:phone,sheet:'П',baseType:'M',owner:''})).run();
+ }
+ const now=new Date('2026-10-03T09:00:00Z');
+ await queueBaseDispatch(db,{base:'M',sheet:'П',project:'321',count:1000},now);
+ let uploads=0,rows=[],missing=true,pages=0;
+ const request=async(url,options)=>{
+  if(url.includes('oauth'))return Response.json({access_token:'test'});
+  if(options.method==='POST'){
+   uploads++;
+   rows=JSON.parse(options.body).data.map((r,i)=>({...r,id:i+1}));
+   assert.equal(rows.length,1000);
+   return Response.json({id:123});
+  }
+  if(url.endsWith('/import/123'))return Response.json({state:'loaded',inserted_count:1000});
+  const q=new URL(url).searchParams;
+  assert.equal(q.get('stored_file_id'),'123');
+  assert.equal(q.get('call_project_id'),'321');
+  const start=(Number(q.get('page'))-1)*100;
+  pages++;
+  return Response.json({data:rows.slice(start,start+100).filter(r=>!missing||r.id!==500)});
+ };
+ await assert.rejects(()=>runBaseDispatch(db,request,now),/Количество карточек/);
+ assert.equal((await db.prepare("SELECT count(*) n FROM base_dispatch_items WHERE state='sending'").first()).n,1000);
+ missing=false;pages=0;
+ assert.equal((await runBaseDispatch(db,request,now)).sent,1000);
+ assert.equal(pages,11);
+ await runBaseDispatch(db,request,now);
+ assert.equal(uploads,1);
+ assert.equal((await db.prepare("SELECT count(*) n FROM base_dispatch_items WHERE state='sent'").first()).n,1000);
+ await db.prepare("UPDATE clients SET data=json_set(data,'$.owner','op') WHERE id='79990000000'").run();
+ db.close();
+}
