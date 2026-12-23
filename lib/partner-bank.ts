@@ -5,13 +5,18 @@ import {premiumRemittance} from './cdek-remittance.ts';
 import {periodForReceipt} from './premium-periods.ts';
 import {bankRegistryKey,readBankRegistries,type BankRegistry} from './cdek-bank-registry.ts';
 
-export type PartnerBank={registries:BankRegistry[];excludedKeys:string[]};
+export type PartnerRestart={period:string;from:string;adjustmentId:string};
+export type PartnerAccountConfig={startPeriod:string;taxRate:number|null;bank?:number;restart?:PartnerRestart};
+export type PartnerBank={registries:BankRegistry[];excludedKeys:string[];receiptsFrom?:string};
 export async function readPartnerBank(d:ActivityDb,ledger:PremiumLedger,period:string,orders:Order[],staff:Employee[]){
  const bank=await readBankRegistries(d);
  const closed:{id:string;data:string}[]=(await d.prepare("SELECT id,data FROM settings WHERE id LIKE 'partner-cash-closed:%' ORDER BY id").all()).results;
  const account:{data:string}|null=await d.prepare("SELECT data FROM settings WHERE id='partner-cash-account'").first();
- const start=account?JSON.parse(account.data).startPeriod:ledger.activePeriod;
- return {...partnerBankForPeriod(ledger,period,orders,staff,bank.registries,closed.map(r=>({period:r.id.slice('partner-cash-closed:'.length),report:JSON.parse(r.data)})),start),revision:bank.revision};
+ const config:PartnerAccountConfig|undefined=account?JSON.parse(account.data):undefined;
+ const start=config?.startPeriod??ledger.activePeriod;
+ const restart=config?.restart;
+ const receiptsFrom=restart&&period>=restart.period?restart.from:undefined;
+ return {...partnerBankForPeriod(ledger,period,orders,staff,bank.registries,closed.map(r=>({period:r.id.slice('partner-cash-closed:'.length),report:JSON.parse(r.data)})),start),receiptsFrom,revision:bank.revision};
 }
 
 export function partnerBankForPeriod(ledger:PremiumLedger,period:string,orders:Order[],staff:Employee[],registries:BankRegistry[],closed:{period:string;report:{bankKeys?:string[];receipts?:{slot?:number;registry:string;date:string}[]}}[],start:string):PartnerBank{

@@ -1,5 +1,5 @@
 import {readProductCosts} from '@/lib/warehouse-cost';
-import {readPartnerBank} from '@/lib/partner-bank';
+import {readPartnerBank,type PartnerAccountConfig} from '@/lib/partner-bank';
 import {minutesFinal} from '@/lib/partner-minutes';
 import {partnerExpense} from '@/lib/partner-expense';
 import {readPartnerMinutes} from '@/lib/partner-minutes-sync';
@@ -28,10 +28,12 @@ async function handle(req:Request){
   const calendar=premiumPeriods.find(p=>p.id===period);
   if(!calendar||!ledger.periods[period])throw Error('Период не найден');
   const account=await d.prepare("SELECT data FROM settings WHERE id='partner-cash-account'").first<{data:string}>();
-  const accountData=account?JSON.parse(account.data) as {startPeriod:string;taxRate:number|null;bank?:number}:null;
+  const accountData=account?JSON.parse(account.data) as PartnerAccountConfig:null;
+  const archived=!!accountData?.restart&&period<accountData.restart.period;
   const key='partner-cash:'+period;
   const old=await d.prepare('SELECT data FROM settings WHERE id=?').bind(key).first<{data:string}>();
   let settings:PartnerSettings=old?JSON.parse(old.data):{...defaultPartnerSettings,taxRate:accountData?.taxRate??null,bank:accountData?.bank??0};
+  if(archived&&req.method==='POST')return Response.json({error:'Расчёты до начала нового учёта доступны только для просмотра'},{status:409});
   const bodyInput=req.method==='POST'?await req.json():null;
   if(bodyInput&&typeof bodyInput==='object'&&'action' in bodyInput&&bodyInput.action==='refresh_minutes'){
    if(ledger.periods[period].status==='paid')return handle(new Request(req.url,{headers:req.headers}));
@@ -58,7 +60,7 @@ async function handle(req:Request){
    settings={...body,minutes:settings.minutes,expenses:settings.expenses,revision:crypto.randomUUID()};const data=JSON.stringify(settings);
    const guard="EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger' AND data=?) AND COALESCE((SELECT data FROM settings WHERE id='partner-cash-account'),'')=? AND COALESCE((SELECT data FROM settings WHERE id='partner-settlements'),'')=?";
    const change=old?d.prepare('UPDATE settings SET data=? WHERE id=? AND data=? AND '+guard).bind(data,key,old.data,initial!.data,account?.data||'',settlements?.data||''):d.prepare('INSERT OR IGNORE INTO settings(id,data) SELECT ?,? WHERE '+guard).bind(key,data,initial!.data,account?.data||'',settlements?.data||'');
-   const accountValue=JSON.stringify({startPeriod:accountData?.startPeriod||ledger.activePeriod,taxRate:settings.taxRate,bank:settings.bank});
+   const accountValue=JSON.stringify({...accountData,startPeriod:accountData?.startPeriod||ledger.activePeriod,taxRate:settings.taxRate,bank:settings.bank});
    const [result]=await d.batch([change,d.prepare("INSERT INTO settings(id,data) SELECT 'partner-cash-account',? WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?) ON CONFLICT(id) DO UPDATE SET data=excluded.data").bind(accountValue,key,data)]);
    if(!result.meta.changes)return Response.json({error:'Данные изменились. Обновите окно.'},{status:409});
   }
@@ -71,7 +73,7 @@ async function handle(req:Request){
   if(frozen)settings=closedSettings;
   const {productUnitPrice,productPrices,warehouseProductPrices,...visibleSettings}=settings;
   const view=await partnerAccountView(period);const opening=view.opening,startPeriod=view.config.startPeriod;if(view.catalogRevision!==catalog.revision)throw Error('Себестоимость изменилась. Обновите кассу');
-  return Response.json({payroll:ledgerRows(state.ledger!,period,state.orders,state.employees,state.adjustments).filter(r=>r.department==='5').sort((a,b)=>Number(a.role==='department_head')-Number(b.role==='department_head')||a.login.localeCompare(b.login,'ru')),period,calendar,opening,startPeriod,accountBalance:view.balance,accountRemaining:view.available===null||view.obligations.some(r=>r.remaining===null)?null:view.available-view.obligations.filter(r=>r.kind!=='tax'&&!r.kind.startsWith('share')).reduce((n,r)=>n+(r.remaining||0),0)-(ledger.periods[period].status==='paid'?0:calculation.premium||0),taxReserve:view.taxReserve,available:view.available,settlementRevision:view.settlements.revision,initialBalance:view.settlements.opening,canSetOpening:actor.role==='admin'&&!view.settlements.entries.length,obligations:view.obligations.filter(r=>r.period===period||(r.remaining||0)>0||r.pending>0),administrators:view.administrators,settlements:view.settlements.entries,closed:ledger.periods[period].status==='paid',periods:Object.keys(ledger.periods).sort().reverse().map(id=>({id,label:premiumPeriods.find(p=>p.id===id)?.label||id})),settings:visibleSettings,editable:actor.role==='admin'&&ledger.periods[period].status!=='paid'&&!view.settlements.entries.some(e=>e.period===period&&e.action==='pay'),...calculation},{headers:{'Cache-Control':'no-store'}});
+  return Response.json({archived,receiptsFrom:period===accountData?.restart?.period?accountData.restart.from:undefined,payroll:ledgerRows(state.ledger!,period,state.orders,state.employees,state.adjustments).filter(r=>r.department==='5').sort((a,b)=>Number(a.role==='department_head')-Number(b.role==='department_head')||a.login.localeCompare(b.login,'ru')),period,calendar,opening,startPeriod,accountBalance:view.balance,accountRemaining:view.available===null||view.obligations.some(r=>r.remaining===null)?null:view.available-view.obligations.filter(r=>r.kind!=='tax'&&!r.kind.startsWith('share')).reduce((n,r)=>n+(r.remaining||0),0)-(ledger.periods[period].status==='paid'?0:calculation.premium||0),taxReserve:view.taxReserve,available:view.available,settlementRevision:view.settlements.revision,initialBalance:view.settlements.opening,canSetOpening:!archived&&actor.role==='admin'&&!view.settlements.entries.length,obligations:view.obligations.filter(r=>r.period===period||(r.remaining||0)>0||r.pending>0),administrators:view.administrators,settlements:view.settlements.entries,closed:ledger.periods[period].status==='paid',periods:Object.keys(ledger.periods).sort().reverse().map(id=>({id,label:premiumPeriods.find(p=>p.id===id)?.label||id})),settings:visibleSettings,editable:actor.role==='admin'&&ledger.periods[period].status!=='paid'&&!view.settlements.entries.some(e=>e.period===period&&e.action==='pay'),...calculation},{headers:{'Cache-Control':'no-store'}});
  }catch(e){return Response.json({error:e instanceof z.ZodError?'Проверьте налог и расходы':e instanceof Error?e.message:'Ошибка кассы'},{status:400});}
 }
 export const GET=authenticated(handle);export const POST=authenticated(handle);

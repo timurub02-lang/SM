@@ -83,6 +83,24 @@ try{
  const loss=await call('/api/partner-cash?period='+next,cookies.admin,{revision:'',taxRate:7,communication:10000,bank:0});assert.equal(loss.status,200);assert.equal(loss.data.accountRemaining,-436430);
  assert.equal(db.prepare("SELECT count(*) AS n FROM cash_operations WHERE sender='A_Emil'").get().n,1,'Closing posts payroll exactly once');
  const currentPath='/api/partner-cash?period='+next;
+ const originalConfig=JSON.parse(db.prepare("SELECT data FROM settings WHERE id='partner-cash-account'").get().data);
+ const marker='partner-expense:'+next+':balance-adjustment:test';
+ const restart={period:next,from:'2026-11-14',adjustmentId:marker};
+ const setAccount=value=>db.prepare("UPDATE settings SET data=? WHERE id='partner-cash-account'").run(JSON.stringify(value));
+ setAccount({...originalConfig,restart});
+ db.prepare("INSERT INTO cash_operations(id,kind,sender,amount,purpose,date,created_at,actor,sender_name,recipient_name) VALUES(?,'spend','A_Emil',717670,'Reset','2026-11-14','2026-11-14','admin','A_Emil','')").run(marker);
+ const restarted=(await call(currentPath,cookies.admin)).data;
+ for(const key of ['opening','accountBalance','taxReserve','available'])assert.equal(restarted[key],0,key);
+ assert.equal(restarted.accountRemaining,-1000000);
+ assert.equal(restarted.receiptsFrom,restart.from);
+ assert(restarted.obligations.every(o=>o.period===next));
+ const archived=(await call(path,cookies.admin)).data;
+ assert.equal(archived.archived,true);assert.equal(archived.taxReserve,79100);assert.equal(archived.accountBalance,717670);
+ const saveAgain=await call(currentPath,cookies.admin,{revision:restarted.settings.revision,taxRate:7,communication:10000,bank:0});
+ assert.equal(saveAgain.data.receiptsFrom,restart.from);
+ assert.equal((await call(currentPath,cookies.admin,{action:'pay',kind:'tax',amount:1,period,revision:'',id:crypto.randomUUID()})).status,400);
+ db.prepare("DELETE FROM cash_operations WHERE id=?").run(marker);
+ setAccount(originalConfig);
  const moneyBefore=(await call(currentPath,cookies.admin)).data.accountBalance;assert.equal(moneyBefore,717670,'Estimates do not reduce cash');
  async function settle(action,kind,amount,extra={}){const current=(await call(currentPath,cookies.A_Emil)).data;return call(currentPath,cookies.A_Emil,{action,id:crypto.randomUUID(),revision:current.settlementRevision,period,kind,amount,recipient:'admin',...extra});}
  const debt=await settle('debt','goods');assert.equal(debt.status,200,JSON.stringify(debt.data));assert.equal(debt.data.accountBalance,moneyBefore);

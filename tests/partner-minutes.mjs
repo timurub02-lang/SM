@@ -1,7 +1,15 @@
 import {minutesFinal,communicationCents,unmappedPartnerLogins} from '../lib/partner-minutes.ts';
 import assert from 'node:assert/strict';
 import {openDatabase} from '../server/sqlite.ts';
-import {readPartnerMinutes} from '../lib/partner-minutes-sync.ts';
+import {readPartnerMinutes,partnerMinuteUsers} from '../lib/partner-minutes-sync.ts';
+const operator={id:'current',name:'One',login:'crm',skLogin:'provider'};
+const duplicate={...operator,id:'duplicate',dismissedAt:'2026-01-11T00:00:00Z'};
+const accounts={current:{userId:8,skLogin:'provider'}};
+const team=partnerMinuteUsers([operator,duplicate,{...duplicate,id:'legacy',skLogin:'',login:'provider'},{...duplicate,id:'past',name:'Past',dismissedAt:'2025-12-01T10:00:00Z'},{...duplicate,id:'other',name:'Other'},{...duplicate,id:'mapped',skLogin:'different'}],{mapped:7},accounts,'2026-01-09');
+assert.deepEqual(team.mapped.map(e=>team.ids[e.id]),[8,7]);
+assert.deepEqual(team.missing.map(e=>e.id),['other']);
+assert.throws(()=>partnerMinuteUsers([operator],{elsewhere:8},accounts,'2026-01-09'),/привязки/);
+assert.equal(partnerMinuteUsers([{...operator,skLogin:'different'}],{},accounts,'2026-01-09').missing.length,1);
 const d=openDatabase(':memory:');
 await d.prepare('CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)').run();
 await d.prepare('CREATE TABLE employees(id TEXT PRIMARY KEY,data TEXT)').run();
