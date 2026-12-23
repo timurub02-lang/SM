@@ -57,7 +57,24 @@ try{
  r=await request('one','/api/crm',{action:'transition',id:'o-one',version:version('o-one'),to:'confirm',incompleteNameReason:'Synthetic fixture'});assert.equal(r.status,200,r.text);
  gate=await status();assert.ok(!gate.data.skOrders.some(o=>o.id==='o-one'),'Sending SK order to logistic consumes its exception');
  r=await request('one','/api/crm',{action:'comment',id:'o-one',version:version('o-one'),text:'Not incoming work'});assert.equal(r.status,423,r.text);
+ // Counting callbacks does not move an incoming request to the one-hour hold.
+ for(const result of ['failed','busy','no_answer','completed','cancelled']){
+  db.prepare("INSERT INTO phone_calls(id,client_id,actor_id,actor_name,caller_number,started_at,status) VALUES(?,?,'one','Test one','',?,?)").run(result,client.id,new Date().toISOString(),result);
+  db.prepare("INSERT INTO phone_call_incoming VALUES(?,'first')").run(result);
+ }
+ const firstIncoming=async who=>{
+  const response=await request(who,'/api/crm');
+  assert.equal(response.status,200,response.text);
+  return response.data.incoming.find(i=>i.id==='first');
+ };
+ assert.equal((await firstIncoming('one')).missedCallCount,3);
+ assert.deepEqual((await status()).data.incomingIds,['first']);
+ const history='/api/call-history?requestId=first',misses=history+'&missedOnly=1';
+ assert.equal((await request('one',history)).data.calls.length,5);
+ assert.deepEqual((await request('head',misses)).data.calls.map(c=>c.status),['no_answer','busy','failed']);
+ assert.equal((await request('two',misses)).status,403);
  r=await request('head','/api/crm',{action:'missIncoming',incomingId:'first'});assert.equal(r.status,200,r.text);assert.equal((await status()).data.incomingIds.length,0,'Head ND releases operator');
+ assert.equal((await firstIncoming('one')).missedCallCount,3,'Manual hold does not add a call');
  const ordersBefore=db.prepare('SELECT id,data,version FROM orders ORDER BY id').all();
  db.prepare("UPDATE incoming_calls SET missed_until=? WHERE id='first'").run(new Date(Date.now()-1000).toISOString());assert.equal((await status()).data.incomingIds.length,1,'One-hour expiry blocks again');
  add('second');

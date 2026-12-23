@@ -78,11 +78,13 @@ export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,e
   <DialogContent className="form-dialog incoming-action-dialog"><DialogHeader>
    <DialogTitle>История недозвонов</DialogTitle><DialogDescription>{missedItem?.clientName||'Неизвестный клиент'}</DialogDescription>
   </DialogHeader>
+  {missedItem&&<CallHistory key={missedItem.id} requestId={missedItem.id} missedOnly readOnly/>}
+  {!!missedItem?.missedHistory?.length&&<details><summary>Кто откладывал обращение на час</summary>
   <ol className="incoming-miss-history">{missedItem?.missedHistory?.map(miss=><li key={miss.at}>
    <strong>{miss.name||'Сотрудник не указан'}</strong>
    <time dateTime={miss.at}>{stamp(miss.at,'Europe/Moscow')} МСК</time>
    {miss.recording?<audio controls preload="none" aria-label={'Запись звонка от '+stamp(miss.at,'Europe/Moscow')} src={'/api/call-history/recording?id='+encodeURIComponent(miss.recording)+'&missedIncomingId='+encodeURIComponent(missedItem.id)}/>:<small className="muted">Запись недоступна</small>}
-  </li>)}</ol></DialogContent>
+  </li>)}</ol></details>}</DialogContent>
  </Dialog>
  <Dialog open={!!confirmation} onOpenChange={open=>{if(!open&&!protecting)setConfirmation(null);}}><DialogContent className="form-dialog incoming-action-dialog"><DialogHeader><DialogTitle>{confirmation?.operation==='spam'?'Отметить как возможный спам?':'Заблокировать номер?'}</DialogTitle><DialogDescription>{confirmation?.operation==='spam'?'Вы уверены? Обращение будет убрано из рабочих входящих и перемещено в возможный спам.':'Вы уверены? Следующие звонки с этого номера будут завершаться без соединения. Обращение будет перемещено в спам.'}</DialogDescription></DialogHeader>{protectionError&&<p role="alert">{protectionError}</p>}<div className="form-actions"><button type="button" className="primary" disabled={protecting||busy} onClick={()=>{if(confirmation)void protection(confirmation);}}>Подтвердить</button><button type="button" className="secondary" disabled={protecting} onClick={()=>setConfirmation(null)}>Отмена</button></div></DialogContent></Dialog>
  <Dialog open={!!resultItem} onOpenChange={open=>{if(!open)setResultId('');}}><DialogContent className="form-dialog incoming-action-dialog"><DialogHeader><DialogTitle className="pr-8 break-words">
@@ -111,8 +113,8 @@ export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,e
     <div className="incoming-miss-row"><div>
     <p className="incoming-card-contact">{!hideClientPhone(employee.role)&&item.phone&&<>{item.phone} · </>}{free(item)?'Свободный клиент':item.clientId?'Наш клиент':'Неизвестный клиент'}</p>
     <div className="incoming-card-order-label">{item.hasActiveOrder?'Есть действующий заказ':'Без действующего заказа'}</div>
-    </div>{item.missedHistory?.length?<button type="button" className="secondary incoming-miss-count" aria-haspopup="dialog" aria-label={'История недозвонов, отметок: '+item.missedHistory.length} onClick={e=>{e.preventDefault();setHistoryId(item.id);}}>НД · {item.missedHistory.length}</button>:<span className="incoming-miss-zero">НД · 0</span>}</div>
-    <div className="incoming-card-stats"><div><strong>{item.callCount||1}</strong><span>звонков</span></div>{[[item.at,'первый звонок'],[item.lastAt||item.at,'последний звонок']].map(([at,label])=><div key={label} title={stamp(at,'Europe/Moscow')+' МСК'}><strong>{new Date(at).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'})}</strong><span>{label}</span></div>)}</div>
+    </div>{(item.missedCallCount||item.missedHistory?.length)?<button type="button" className="secondary incoming-miss-count" aria-haspopup="dialog" aria-label={'История недозвонов, попыток: '+(item.missedCallCount??0)} onClick={e=>{e.preventDefault();setHistoryId(item.id);}}>НД · {item.missedCallCount??0}</button>:<span className="incoming-miss-zero">НД · 0</span>}</div>
+    <div className="incoming-card-stats"><div><strong>{item.callCount||1}</strong><span>входящих</span></div>{[[item.at,'первый звонок'],[item.lastAt||item.at,'последний звонок']].map(([at,label])=><div key={label} title={stamp(at,'Europe/Moscow')+' МСК'}><strong>{new Date(at).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'})}</strong><span>{label}</span></div>)}</div>
     <div className="incoming-card-status"><span className={'badge '+(item.spam?'rose':item.closedAt?'mint':'amber')}>{item.spam?'Возможный спам':item.closedAt?'Закрыто':incomingIsMissed(item,now)?'Недозвон':'Требует действия'}</span><ChevronRight size={22}/></div>
     <div className="incoming-card-footer"><span>Ответственный</span><strong>{item.assigneeId?(item.assigneeAlias||'Псевдоним не указан'):(item.assigneeName||'Не назначен')}</strong></div>
    </summary>
