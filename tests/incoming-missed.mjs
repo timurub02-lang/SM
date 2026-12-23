@@ -20,6 +20,7 @@ try{
   assert.equal(await markIncomingMissed(d,e.id,e,staff,'2026-11-17T10:15:00.000Z'),until,'Retry never extends the cooldown');
   const item=(await readIncoming(d,e,staff,[])).find(i=>i.id===e.id);
   assert.deepEqual(item.missedHistory.map(m=>[m.at,m.name]),[[now,e.name]]);assert.equal(item.missedAt,now);assert.equal(item.missedBy,e.id);assert.equal(item.missedName,e.name);assert.equal(item.closedAt,'');assert.equal(item.assigneeId,e.id);
+  assert.equal(item.missedCallCount,0,"Postponing the request is not a call");
   assert.equal(incomingIsMissed(item,Date.parse(until)-1),true);assert.equal(incomingIsMissed(item,Date.parse(until)),false);
  }
  assert.equal((await d.prepare('SELECT count(*) n FROM events').first()).n,6,'One audit entry per attempt');
@@ -63,9 +64,40 @@ try{
  assert.equal(await canPlayIncomingCall(d,staff[2],'operator',cardCall.id),false);
  const next=async()=>(await readIncoming(d,e,staff,[])).find(i=>i.id==='next');
  assert.equal((await next()).missedHistory?.length||0,0);
+ // A failed call counts even without a manual hold; count both sources only once per call.
+ const missedPage=(actor,id,before=Number.MAX_SAFE_INTEGER)=>incomingCallHistory(d,actor,id,before,true);
+ await d.prepare("UPDATE phone_calls SET status='failed' WHERE id=?").bind(cardCall.id).run();
+ assert.equal((await next()).missedCallCount,1);
+ await d.prepare("INSERT INTO phone_call_incoming VALUES(?,'next')").bind(cardCall.id).run();
+ const addCall=async(id,status,request='next')=>{
+  await d.prepare("INSERT INTO phone_calls(id,actor_id,actor_name,caller_number,started_at,status) VALUES(?,?,?,'',?,?)").bind(id,staff[2].id,staff[2].name,tomorrow,status).run();
+  await d.prepare('INSERT INTO phone_call_incoming VALUES(?,?)').bind(id,request).run();
+ };
+ for(const [index,status] of ['no_answer','cancelled','no_answer','no_answer','completed','preparing','dialing','connected','unknown'].entries())await addCall('attempt'+index,status);
+ await addCall('previous','no_answer','operator');
+ await addCall('unknown-client','busy','unknown');
+ assert.equal((await next()).missedCallCount,4,'Three unanswered, one failed, no duplicates or other requests');
+ assert.equal((await next()).missedUntil,'','A failed attempt does not postpone the request');
+ assert.equal((await readIncoming(d,staff[2],staff,[])).find(i=>i.id==='unknown').missedCallCount,1);
+ assert.equal(await missedPage({...e,id:'foreign'},'next'),null);
+ const filtered=await missedPage(e,'next');
+ assert.deepEqual(filtered.calls.map(c=>c.status),['no_answer','no_answer','no_answer','failed']);
+ assert.deepEqual(filtered.received,[]);
+ assert.equal((await page(e,'next')).calls.length,10,'Full history retains all outcomes');
+ await d.prepare("UPDATE phone_calls SET status='busy' WHERE id='attempt8'").run();
+ assert.equal((await next()).missedCallCount,5);
+ await d.prepare("UPDATE phone_calls SET status='completed' WHERE id='attempt8'").run();
+ assert.equal((await next()).missedCallCount,4,'A revised result is reflected in the counter');
  const clientCall='3'.repeat(32);
  await d.prepare("INSERT INTO phone_calls(id,client_id,actor_id,actor_name,caller_number,started_at,status,recording) VALUES(?,'c',?,?,'',?,'completed',1)").bind(clientCall,e.id,e.name,tomorrow).run();
  await markIncomingMissed(d,'next',e,staff,tomorrow,clientCall);
+ assert.equal((await next()).missedCallCount,4,'The ND button only starts the hold');
+ for(let i=0;i<48;i++)await addCall('page'+i,'busy');
+ const first=await missedPage(e,'next'),second=await missedPage(e,'next',first.next);
+ assert.equal(first.calls.length,50);
+ assert.equal(second.calls.length,2);
+ assert.equal(second.next,null);
+ assert.equal((await next()).missedCallCount,52,'Counter includes calls outside the first page');
  assert.deepEqual((await next()).missedHistory,[{at:tomorrow,name:e.name,recording:clientCall}]);
  assert.equal(await canPlayMissedRecording(d,e,'next',recording),false);
  // Simulate the pre-history schema and recover only uniquely attributable old events.

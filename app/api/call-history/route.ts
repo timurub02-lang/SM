@@ -14,7 +14,7 @@ export const GET=authenticated(async req=>{
  const before=Number(url.searchParams.get('before')||Number.MAX_SAFE_INTEGER);if(!Number.isSafeInteger(before)||before<1)return Response.json({error:'Неверная страница'},{status:400});
  const requestId=url.searchParams.get('requestId');
  if(requestId!==null){
-  const page=e&&requestId&&!clientId&&!orderId&&!incomingId?await incomingCallHistory(db(),e,requestId,before):null;
+  const page=e&&requestId&&!clientId&&!orderId&&!incomingId?await incomingCallHistory(db(),e,requestId,before,url.searchParams.get('missedOnly')==='1'):null;
   return page?Response.json(page,{headers:{'Cache-Control':'no-store'}}):Response.json({error:'История звонков недоступна'},{status:403});
  }
  if(!e||!!clientId===!!orderId||!(incomingId?!!clientId&&await canReadIncomingClient(db(),e,incomingId,clientId):await phoneScope(db(),e,{clientId,orderId})))return Response.json({error:'История звонков недоступна'},{status:403});
