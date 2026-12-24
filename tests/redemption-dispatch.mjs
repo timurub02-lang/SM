@@ -36,42 +36,43 @@ try{
  console.log('Dispatch: default zero network, empty project blocked, tests excluded, due date queue, mocked import verified and never repeated');
 }finally{d.close();}
 
-for(const scenario of ['success','shared','missing-phone']){
+for(const scenario of ['success','wrong-phone','write-failure','close-unconfirmed']){
  const db=openDatabase(':memory:');
  try{
   await db.batch(['CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE clients(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE employees(id TEXT PRIMARY KEY,data TEXT)','CREATE TABLE orders(id TEXT PRIMARY KEY,client_id TEXT,data TEXT)'].map(s=>db.prepare(s)));
   await db.prepare('INSERT INTO settings VALUES(?,?)').bind('redemption-config',JSON.stringify({automatic:true,projectId:'123'})).run();
   await db.prepare("INSERT INTO settings VALUES('skorozvon','{}')").run();
-  const old=Array.from({length:161},(_,i)=>({id:i+1,phones:i%2?[String(79990000000+i)]:String(79990000000+i)}));
-  if(scenario==='missing-phone')old[0].phones=[];
-  let deleted=false;const writes=[],searches=[];
+  await runRedemptionDay(db,new Date('2026-11-12T16:59:00Z'),()=>{throw Error('too early')});
+  const rows=['existing','missing'].map((order_id,i)=>({order_id,entered_at:'2026-11-12T12:00:00Z',phone:'7999000000'+i,track:'track'+i,clientName:order_id,comments:[],login:'op',status:'CREATED',total:100}));
+  const leads=redemptionLeads(rows,'2026-11-13','https://crm.smanalytics.ru');
+  await db.prepare("INSERT INTO redemption_dispatch VALUES('2026-11-13','prepared',?,'','')").bind(JSON.stringify({rows,projectId:'123',enabled:true})).run();
+  let cards=[{...leads[0],id:1,comment:'old',phones:scenario==='wrong-phone'?['79998887766']:leads[0].phones},{id:2,phones:[],custom_fields:{FIELD_50000022937:'obsolete'}},{...leads[0],id:3}];
+  cards[0].custom_fields={...cards[0].custom_fields,FOREIGN_FIELD:'keep'};
+  const otherProject=[{id:2,state:'new'}],writes=[];let closeChecks=0;
   const fake=async(raw,opts={})=>{
    const url=new URL(raw);let value;
    if(url.pathname.endsWith('/oauth/token'))value={access_token:'fake'};
-   else if(url.pathname.endsWith('/call_projects'))value=[{id:123,state:'paused'},{id:456,state:'active'}];
-   else if(url.pathname.endsWith('/leads')){
-    assert.equal(url.searchParams.get('order[column]'),'leads.id');assert.equal(url.searchParams.get('order[direction]'),'asc');
-    if(url.searchParams.get('call_project_id')==='456'){
-     const phones=url.searchParams.get('filter_phones');assert.ok(phones,'Never scan the whole other project');
-     assert.ok(phones.split(',').length<=80);searches.push(phones);value=scenario==='shared'?[old[0]]:[];
-    }else{const page=Number(url.searchParams.get('page'));value={data:deleted?[]:old.slice((page-1)*100,page*100),pagination:{total_pages:deleted?1:2}};}
-   }else if(url.pathname.endsWith('/leads/bulk_deletes')){writes.push(JSON.parse(opts.body));deleted=true;value={id:9};}
-   else if(url.pathname.endsWith('/bulk_deletes/9'))value={state:'finished'};
-   else throw Error('Unexpected '+raw);
-   return new Response(JSON.stringify(value));
+   else if(url.pathname.endsWith('/call_projects'))value=[{id:123},{id:456}];
+   else if(url.pathname.endsWith('/leads')){assert.equal(url.searchParams.get('call_project_id'),'123');value=url.searchParams.get('case_state')==='completed'&&(++closeChecks===1||scenario==='close-unconfirmed')?[]:cards;}
+   else if(url.pathname.endsWith('/update_leads')){assert.equal(url.pathname,'/api/v2/call_projects/123/update_leads');const body=JSON.parse(opts.body);writes.push(body);return new Response('');}
+   else if(url.pathname.endsWith('/leads/1')){assert.equal(opts.method,'PUT');if(scenario==='write-failure')return new Response('fail',{status:503});Object.assign(cards[0],JSON.parse(opts.body));writes.push({updated:1});value=cards[0];}
+   else if(url.pathname.endsWith('/leads/import')){const body=JSON.parse(opts.body);assert.equal(body.data.length,1);assert.equal(body.data[0].custom_fields.FIELD_50000022937,'missing');cards.push({...body.data[0],id:4});writes.push({imported:1});value={id:99};}
+   else if(url.pathname.endsWith('/leads/import/99'))value={state:'loaded',inserted_count:1};
+   else throw Error('Forbidden request '+raw);
+   return Response.json(value);
   };
-  await runRedemptionDay(db,new Date('2026-11-12T16:59:00Z'),fake,async()=>{});
-  assert.equal(writes.length,0);assert.equal(searches.length,0);
+  const run=()=>runRedemptionDay(db,new Date('2026-11-12T17:00:00Z'),fake,async()=>{});
   if(scenario==='success'){
-   await runRedemptionDay(db,new Date('2026-11-12T17:00:00Z'),fake,async()=>{});
-   assert.equal(writes.length,1);assert.equal(writes[0].ids.length,161);assert.deepEqual(searches.map(x=>x.split(',').length),[80,80,1]);
-   const job=await db.prepare("SELECT * FROM redemption_dispatch WHERE day='2026-11-13'").first();
-   assert.equal(job.state,'done');assert.equal(JSON.parse(job.data).oldContacts.length,161);
-   await runRedemptionDay(db,new Date('2026-11-12T17:01:00Z'),fake,async()=>{});assert.equal(writes.length,1);
+   await run();assert.equal((await db.prepare("SELECT state FROM redemption_dispatch").first()).state,'done');
+   assert.deepEqual(writes,[{leads:{2:'completed',3:'completed'}},{updated:1},{leads:{1:'new'}},{imported:1}]);
+   const n=writes.length;await run();assert.equal(writes.length,n);
+   assert.equal(cards.length,4,'shared and duplicate cards are preserved');assert.equal(cards[0].custom_fields.FOREIGN_FIELD,'keep');assert.ok(closeChecks>=2);
   }else{
-   await assert.rejects(runRedemptionDay(db,new Date('2026-11-12T17:00:00Z'),fake,async()=>{}),scenario==='shared'?/общие контакты/:/нет телефона/);
-   assert.equal(writes.length,0);assert.equal((await db.prepare("SELECT state FROM redemption_dispatch WHERE day='2026-11-13'").first()).state,'attention');
+   await assert.rejects(run,scenario==='wrong-phone'?/Телефон/:scenario==='close-unconfirmed'?/завершение/:/503/);
+   assert.equal((await db.prepare("SELECT state FROM redemption_dispatch").first()).state,'attention');
+   const n=writes.length;await run();assert.equal(writes.length,n,'uncertain write is not blindly repeated');
   }
- }finally{db.close()}
+  assert.deepEqual(otherProject,[{id:2,state:'new'}]);
+ }finally{db.close();}
 }
-console.log('Fast dispatch: 20:00 Moscow, next day, 80-phone chunks, shared/missing-phone protections, backup and no repeat');
+console.log('Redemption reconciles existing cards, closes only project cases, preserves shared history, imports missing only and blocks ambiguous retries');
