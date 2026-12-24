@@ -647,7 +647,7 @@ async function handlePOST(request:Request){
   }else if(p.action==="markPV"){
    if(!canReviewOrders(employee)||o.status!=='check')throw Error('Метка ПВ ставится администратором на этапе проверки');next.pv=z.boolean().parse(p.value);next.pvMarkedAt=next.pv?now:undefined;text=next.pv?'Заказ отмечен ПВ':'Метка ПВ снята';
   }else if(p.action==="courierAccept"||p.action==="courierWorkflow"){
-   const command=z.object({action:z.enum(['courierAccept','courierWorkflow']),operation:z.enum(['handoverMoney','confirm','toOperator','resume','recall','returnRecall','receiveRecall','requestRepack','doorRefusal','claimDoor','resolveDoor']).optional(),deliveryInstruction:z.object({day:z.iso.date(),details:z.string().trim().max(1000)}).optional(),reason:z.string().trim().max(1000).optional(),confirmed:z.boolean().optional(),result:z.enum(['deliver','return']).optional()}).parse(p);
+   const command=z.object({action:z.enum(['courierAccept','courierWorkflow']),cardExpected:z.boolean().optional(),operation:z.enum(['planCardPayment','handoverMoney','confirm','toOperator','resume','recall','returnRecall','receiveRecall','requestRepack','doorRefusal','claimDoor','resolveDoor']).optional(),deliveryInstruction:z.object({day:z.iso.date(),details:z.string().trim().max(1000)}).optional(),reason:z.string().trim().max(1000).optional(),confirmed:z.boolean().optional(),result:z.enum(['deliver','return']).optional()}).parse(p);
    const result=applyCourierCommand(o,command,employee,s.settings.orderPolicy!,now,s.employees);next={...result.order,_mutation:next._mutation};text=result.text;
   }else if(p.action==="courierOutcome"){
    if(!o.courier?.acceptedAt)throw Error('Сначала примите посылку у логиста');
@@ -656,7 +656,24 @@ async function handlePOST(request:Request){
    const reason=to==='returned'?z.string().trim().min(1,'Укажите причину возврата').max(1000).parse(p.reason):'';
    if(p.confirmed!==true)throw Error('Подтвердите получение денег или возврат посылки');
    next.status=to;Object.assign(next,orderDatesForTransition(o,to,now));next.reason=reason;next.contact='none';next.due='';
-   text=to==='redeemed'?'Курьер получил оплату клиента · '+o.courier.amount+' ₽':'Курьер отметил возврат · ожидает приёма посылки на склад · '+reason;
+   if(to==='returned'){
+    if(p.paymentMethod!==undefined)throw Error('При возврате нельзя отметить оплату');
+    text='Курьер отметил возврат · ожидает приёма посылки на склад · '+reason;
+   }else{
+    if(o.paymentReceivedAt||o.importedPayment||o.priorPremiumPaid?.paymentAccepted)throw Error('Оплата уже учтена');
+    // Old courier clients can confirm cash only on orders without a card instruction.
+    const method=p.paymentMethod===undefined&&!o.moscowCardExpected?'cash':p.paymentMethod;
+    if(method!=='cash'&&method!=='card')throw Error('Выберите способ оплаты и подтвердите получение полной суммы');
+    if(method==='card'){
+     if(!o.moscowCardExpected)throw Error('Главный логист не отметил оплату картой');
+     const amount=z.number().finite().positive().parse(o.courier.amount);
+     // A direct payment is a premium receipt, never a cash transfer.
+     next.courierPaidByCard=true;
+     next.paymentReceivedAt=now;next.paymentReceivedBy=employee.id;
+     next.paymentReceipt={amount,operatorLogin:s.employees.find(e=>e.id===o.manager)?.login||'',receivedByName:employee.name,delivery:'moscow_courier'};
+     text='Курьер подтвердил оплату картой · '+amount+' ₽ · без передачи наличных';
+    }else text='Курьер получил оплату клиента наличными · '+o.courier.amount+' ₽';
+   }
   }else if(p.action==="selectOrderPickupPoint"){
    if(!canSelectOrderPickupPoint(o,employee,s.employees))throw Error("Выбор ПВЗ недоступен");
    const code=z.string().trim().min(1).max(50).parse(p.code),selectionId=z.string().uuid().parse(p.selectionId);
@@ -823,6 +840,7 @@ async function handlePOST(request:Request){
   const confirmed=p.action==='transition'&&(o.status==='confirm'&&['check','extra','packing'].includes(next.status)||o.status==='extra'&&next.status==='packing'||o.status==='rework'&&['confirm','extra','packing'].includes(next.status))||p.action==='courierWorkflow'&&(p.operation==='confirm'||p.operation==='resolveDoor'&&p.result==='deliver');
   if(confirmed){next.confirmationAuthor={id:employee.id,name:employee.name,role:employee.role,at:now};if(employee.role==='department_head')text='Подтверждено руководителем · '+employee.name+' · '+text.replace(/^Подтверждено руководителем · /,'');}
   if(next.status==='refused'&&o.status!=='refused'){next.cancellationAuthor={id:employee.id,name:employee.name,role:employee.role,at:now};if(employee.role==='department_head')text='Отменено руководителем · '+employee.name+' · '+text;}
+  if(next.delivery!=='moscow_courier')delete next.moscowCardExpected;
   if(deliveryChangedAfterHandoff(o,next.delivery)){
    next.deliveryChange={from:o.delivery!,to:next.delivery!,at:now,by:employee.id,name:employee.name};
    text+=` · Способ доставки изменён: ${deliveryLabels[o.delivery!]} → ${deliveryLabels[next.delivery!]}`;
