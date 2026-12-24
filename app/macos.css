@@ -529,6 +529,8 @@ body:has(.courier-design-aurora){background:#191a1e}
 /* Keep the order context beside the existing role-specific workflow. */
 .client-detail-dialog.order-detail-dialog{width:90vw;max-width:1800px!important;height:90dvh;max-height:calc(100dvh - 32px)}
 .order-detail-dialog>[data-slot=dialog-header]{padding-top:18px;padding-bottom:16px}
+.order-detail-dialog>.order-loading{padding-inline:30px}
+@media(max-width:767px){.order-detail-dialog>.order-loading{padding-inline:18px}}
 .order-detail-body{padding:16px 24px}.order-detail-content{gap:12px}
 .order-workspace{display:grid;grid-template-columns:minmax(240px,0.8fr) minmax(0,2fr);gap:24px;align-items:start}
 .order-overview{background:#edf2fa;border:1px solid #dfe6f0!important;border-radius:16px;padding:16px!important;gap:14px!important}
