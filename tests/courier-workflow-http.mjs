@@ -1,3 +1,4 @@
+import {intercomScope} from '../lib/courier-intercom.ts';
 import {checkedHandoff} from './confirmation-review-fixture.mjs';
 import {packingStage,deliveryQueue} from '../lib/crm.ts';
 import {operatorStats} from '../lib/operator-stats.ts';
@@ -85,7 +86,7 @@ try{
  await call('courier',privatePath,setPrivate('intercom','00#1*'));
  await call('courier',privatePath,setPrivate('note','stale replacement'),409);
  assert.deepEqual((await call('courier',privatePath)).data.sort((a,b)=>a.field.localeCompare(b.field)),[
-  {orderId:id,field:'intercom',value:'00#1*'},{orderId:id,field:'note',value:'Use the side entrance'}]);
+  {orderId:id,field:'intercom',value:'00#1*',scope:intercomScope(originalOrder)},{orderId:id,field:'note',value:'Use the side entrance'}]);
  for(const role of ['logistic','operator','admin']){
   await call(role,privatePath,undefined,403);
   await call(role,privatePath,setPrivate('note','forbidden'),403);
@@ -99,7 +100,7 @@ try{
  for(const actor of ['stranger','courier'])assert.deepEqual((await call(actor,privatePath)).data,[]);
  db.prepare("UPDATE orders SET data=json_set(data,'$.courier.id','courier') WHERE id=?").run(id);
  await call('courier',privatePath,setPrivate('note','','Use the side entrance'));
- assert.deepEqual((await call('courier',privatePath)).data,[{orderId:id,field:'intercom',value:'00#1*'}]);
+ assert.deepEqual((await call('courier',privatePath)).data,[{orderId:id,field:'intercom',value:'00#1*',scope:intercomScope(originalOrder)}]);
  assert.deepEqual(order(id),originalOrder);
  const corrected='123456, Москва, Тестовая улица, д. 5, кв. 2',addressChange={action:'courierWorkflow',operation:'editAddress',address:corrected,addressParts:{postalCode:'123456',region:'',city:'Москва',street:'Тестовая улица',house:'д. 5',flat:'кв. 2'}};
  const clientAddress=()=>db.prepare("SELECT json_extract(data,'$.address') AS address FROM clients WHERE id=?").get(originalOrder.clientId).address;
@@ -109,6 +110,49 @@ try{
  assert.equal(order(id).address,corrected);assert.deepEqual(order(id).addressParts,addressChange.addressParts);
  assert.equal(order(id).status,originalOrder.status);assert.deepEqual(order(id).courier,originalOrder.courier);assert.equal(clientAddress(),beforeAddress);
  assert.equal(db.prepare("SELECT count(*) n FROM events WHERE order_id=? AND json_extract(data,'$.text') LIKE 'Курьер изменил адрес доставки%'").get(id).n,1);
+ {
+  const fields=async(actor='courier')=>(await call(actor,privatePath)).data;
+  assert.deepEqual(await fields(),[],'An address edit hides the old code');
+  await call('courier',privatePath,{...setPrivate('intercom','stale'),scope:intercomScope(originalOrder)},409);
+  const source=order(id),scope=intercomScope(source);
+  await call('courier',privatePath,{...setPrivate('intercom','002#'),scope});
+  await call('courier',privatePath,setPrivate('note','Only this delivery'));
+  const copies=[];
+  function repeat(overrides={},delta=copies.length+1){
+   const key='repeat-'+copies.length;
+   const o={...source,id:key,createdAt:new Date(Date.parse(source.createdAt)+delta*1000).toISOString(),...overrides};
+   db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(key,o.clientId,JSON.stringify(o));
+   copies.push(key);return key;
+  }
+  const next=repeat({address:corrected.toUpperCase().replaceAll(', ', ' ,  ')});
+  repeat({addressParts:{...source.addressParts,flat:'кв. 3'}});
+  repeat({address:corrected.replace('д. 5','д. 6')});
+  repeat({clientId:reviewClient});
+  repeat({courier:{...source.courier,id:'stranger'}});
+  repeat({},-1);
+  const inherited=async()=> (await fields()).filter(r=>r.orderId!==id);
+  assert.deepEqual(await inherited(),[{orderId:next,field:'intercom',value:'002#',scope}]);
+  assert.deepEqual(await fields('stranger'),[]);
+  const update=(orderId,value,previous)=>call('courier',privatePath,{orderId,field:'intercom',value,previous,scope});
+  await update(next,'009*','002#');
+  await call('courier',privatePath,{orderId:next,field:'intercom',value:'stale',previous:'002#',scope},409);
+  const third=repeat();
+  assert.equal((await fields()).find(r=>r.orderId===third).value,'009*');
+  await update(third,'','009*');
+  const fourth=repeat();
+  assert.ok(!(await fields()).some(r=>r.orderId===fourth||r.orderId===third),'Clearing suppresses older codes');
+  const legacy=repeat({clientId:reviewClient});
+  db.prepare("INSERT INTO courier_private_fields VALUES('courier',?,'intercom','013#')").run(legacy);
+  const later=repeat({clientId:reviewClient});
+  assert.equal((await fields()).find(r=>r.orderId===later).value,'013#');
+  for(const key of copies){
+   db.prepare('DELETE FROM courier_intercoms WHERE order_id=?').run(key);
+   db.prepare('DELETE FROM courier_private_fields WHERE order_id=?').run(key);
+   db.prepare('DELETE FROM orders WHERE id=?').run(key);
+  }
+  await call('courier',privatePath,setPrivate('note','','Only this delivery'));
+  console.log('Private intercom: repeat orders, legacy codes, isolation, address changes, edits, conflicts and clearing passed.');
+ }
  await call('courier','/api/crm',{...addressChange,id,version:originalOrder.version},400);
  await act(id,'courier',{action:'courierWorkflow',operation:'confirm'},400);
  await act(id,'stranger',{action:'courierAccept',confirmed:true},400);
