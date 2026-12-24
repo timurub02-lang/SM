@@ -10,6 +10,7 @@ html.dark:not(:has(.courier-app)) {
   --foreground:#e5eaf2;
   --border:#3a4659;
   --dark-panel:#202938;
+  --reward-border:var(--border);
   --dark-raised:#293548;
   --dark-muted:#a8b6ca;
   --color-muted:#293548;
