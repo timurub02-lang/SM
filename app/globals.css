@@ -291,7 +291,7 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .cash-overview{display:grid;grid-template-columns:minmax(180px,1fr) minmax(0,4fr) auto;align-items:center;gap:16px}
 .cash-overview h2,.cash-overview p{margin:0}
 .cash-overview .cash-summary{gap:10px}
-.cash-overview .cash-summary>div{padding:10px 14px;gap:4px}
+.cash-overview .cash-summary>:is(div,button){padding:10px 14px;gap:4px}
 .cash-overview .cash-summary strong{font-size:24px}
 .cash-overview .cash-summary small{font-size:12px}
 @media(max-width:1000px){.cash-overview{grid-template-columns:1fr auto}.cash-overview .cash-summary{grid-column:1/-1;grid-row:2}}
@@ -429,6 +429,13 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .shipping-stage-actions button svg{width:15px;height:15px}
 @media(max-width:800px){.shipping-stage-toolbar{flex-wrap:wrap;gap:10px}.shipping-stage-toolbar>[data-slot=tabs]{flex-basis:100%}.shipping-stage-actions{margin-left:auto}}
 
+.cash-summary .cash-history-trigger{text-align:left;cursor:pointer;transition:box-shadow .15s ease}
+.cash-summary .cash-history-trigger:disabled{cursor:wait}
+.cash-summary .cash-history-trigger:hover:not(:disabled){box-shadow:inset 0 0 0 1px #389965}
+.cash-summary .cash-history-trigger:focus-visible{outline:2px solid #389965;outline-offset:2px}
+.cash-summary .cash-history-trigger small{display:inline-flex;align-items:center;gap:3px;color:#236443;font-weight:600}
+.personal-cash-history-dialog.employee-cash-dialog table{min-width:640px}
+.personal-cash-history-dialog.employee-cash-dialog th{position:sticky;top:0;z-index:1;background:var(--card,#f3f5f8)}
 .cash-history-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .cash-history-scroll{max-height:360px;max-height:min(360px,50dvh);overflow:auto;overscroll-behavior:contain}
 
