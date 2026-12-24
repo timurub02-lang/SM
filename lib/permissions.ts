@@ -14,6 +14,7 @@ import {canEditMoscowOrderDetails,canHandleCourierDoor,canEditRecalledCourierOrd
 import {isLogistic,canCreateRedemptionStaff} from './crm.ts';
 import {allowedOrderTransitions,canOperatorAmendMissed,canOperatorReachClient,canLogisticEditBasket,canLogisticEditOrder,orderEditingLocked,type Employee,type State,type Client,type Order} from './crm.ts';
 import {headDraftStage,departmentWorkStage,isDepartmentOrder} from './department-orders.ts';
+export const canUseMobileWorkspace=(employee:Pick<Employee,'role'>)=>employee.role==='admin';
 export function canOpenClientCard(e:Pick<Employee,'id'|'role'>,c?:Pick<Client,'owner'>){return !!c&&(e.role!=='operator'||c.owner===e.id);}
 export function ownsClient(e:Employee,c:Client,staff:Employee[]){return e.role==='admin'||e.role==='operator'&&c.owner===e.id||e.role==='department_head'&&!!e.department&&staff.some(x=>x.id===c.owner&&x.role==='operator'&&managesWorkDepartment(e,x.department,staff));}
 export function seesOrder(e:Employee,o:Order,staff:Employee[]){
