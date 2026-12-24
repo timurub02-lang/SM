@@ -11,8 +11,8 @@ const item={id:'incoming-test',clientId:'client-test',clientName:'Synthetic clie
 function render(role,itemPatch={},clients=[],tab='free'){
  globalThis.__incomingTab=tab;const opened=[];
  const tree=IncomingInbox({items:[{...item,...itemPatch}],clients,employees:[],employee:{id:'actor',role},busy:false,onOpenClient:(...args)=>opened.push(args)});
- const history=[],cards=[],buttons=[],ndTabs=[],ndActions=[],callTargets=[];function walk(node){if(Array.isArray(node)){node.forEach(walk);return;}if(!node||typeof node!=='object')return;if(node.type==='button'&&node.props.children==='История звонков')history.push(node);if(node.props?.target?.mode)callTargets.push(node.props.target);if(node.type==='details'&&node.props.className?.includes('incoming-card'))cards.push(node);if(node.type==='button'&&node.props.children==='Карточка клиента')buttons.push(node);if(node.type==='button'&&node.props['aria-label']?.startsWith('НД:'))ndTabs.push(node);if(node.type==='button'&&node.props.children==='Недозвон')ndActions.push(node);walk(node.props?.children);}
- walk(tree);return {history,buttons,opened,cards,ndTabs,ndActions,callTargets};
+ const phones=[],history=[],cards=[],buttons=[],ndTabs=[],ndActions=[],callTargets=[];function walk(node){if(Array.isArray(node)){node.forEach(walk);return;}if(!node||typeof node!=='object')return;if(node.props?.className==='incoming-caller-phone')phones.push(node);if(node.type==='button'&&node.props.children==='История звонков')history.push(node);if(node.props?.target?.mode)callTargets.push(node.props.target);if(node.type==='details'&&node.props.className?.includes('incoming-card'))cards.push(node);if(node.type==='button'&&node.props.children==='Карточка клиента')buttons.push(node);if(node.type==='button'&&node.props['aria-label']?.startsWith('НД:'))ndTabs.push(node);if(node.type==='button'&&node.props.children==='Недозвон')ndActions.push(node);walk(node.props?.children);}
+ walk(tree);return {phones,history,buttons,opened,cards,ndTabs,ndActions,callTargets};
 }
 for(const [patch,tab] of [[{},'free'],[{clientOwnerId:'other'},'known'],[{closedAt:'2026-11-14T13:00:00Z'},'closed']]){
  const view=render('admin',patch,[],tab);assert.equal(view.buttons.length,1,'Admin card navigation must not depend on the client cache');
@@ -42,3 +42,15 @@ assert.equal(nd.cards.length,0,'Deferred card is hidden from its ordinary catego
 assert.equal(nd.ndTabs.length,3,'Each active admin category has a paired ND tab');
 for(const role of ['admin','operator','department_head','logistic','chief_logistic','redemption'])assert.equal(render(role,{clientOwnerId:'actor'},[],'known').ndActions.length,1,'ND action for '+role);
 assert.equal(render('admin',{closedAt:'closed'},[],'closed').ndActions.length,0,'Closed incoming cannot be marked ND');
+
+// Selecting the caller in the summary must not toggle the card or expose hidden numbers.
+const unknown={clientId:undefined,phone:'+79990000123',calledNumber:'+78000000000'};
+const caller=render('admin',unknown,[],'unknown').phones;
+assert.equal(caller.length,1);
+assert.equal(caller[0].type,'span');
+assert.equal(caller[0].props.children,unknown.phone);
+let prevented=false;
+caller[0].props.onClick({preventDefault(){prevented=true;}});
+assert.ok(prevented);
+for(const role of ['operator','department_head'])assert.equal(render(role,unknown,[],'unknown').phones.length,0);
+assert.equal(render('admin',{...unknown,phone:''},[],'unknown').phones.length,0);
