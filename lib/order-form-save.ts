@@ -8,6 +8,7 @@ export const orderFormSchema=z.array(z.discriminatedUnion('action',[
  z.object({action:z.literal('updateMoscowDetails'),...name,address:z.string().trim().min(1).max(500),addressParts:addressPartsSchema,logisticComment:z.string().trim().max(3000),addressConfirmed:z.boolean().optional()}),
  z.object({action:z.literal('updateRecipientName'),...name}),
  z.object({action:z.literal('updateDelivery'),delivery:deliverySchema,postalReason:postalReasonSchema.optional()}),
+ z.object({action:z.literal('saveCourierReward'),amount:z.number().finite().positive('Введите сумму вознаграждения курьера').max(1000000).refine(n=>Math.abs(n*100-Math.round(n*100))<1e-6,'Укажите сумму с точностью до копеек')}),
  z.object({action:z.literal('saveManualDeliveryCost'),amount:z.number().finite().min(0).max(1000000)}),
  z.object({action:z.literal('savePostalTracking'),trackingNumber:z.string().transform(v=>v.replace(/\s+/g,'').toUpperCase()).pipe(z.string().max(40).regex(/^[A-Z0-9]*$/,'Трек-номер должен содержать только латинские буквы и цифры'))}),
  z.object({action:z.literal('updateLogisticComment'),text:z.string().trim().max(3000)}),

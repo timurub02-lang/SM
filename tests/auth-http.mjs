@@ -513,6 +513,11 @@ try{
   if(delivery==='moscow_courier')await manualStep('check',400);else await manualStep('extra',400);await manualStep('refused',400);
   let saved=await manualStep(delivery==='moscow_courier'?'packing':'check');assert.equal(saved.adminReviewedAt,undefined);assert.ok(saved.confirmedAt);assert.equal(saved.finalHandoffAt,undefined);
   await manualStep('refused',400);if(delivery==='russian_post'){await manualStep('packing',400);saved=await manualStep('packing',200,cookies.admin);assert.ok(saved.adminReviewedAt);}assert.equal(saved.delivery,delivery);assert.equal(saved.cdekTariff,undefined);assert.equal(saved.manualDeliveryCost,undefined);assert.equal(saved.packingWaybillAt,undefined);
+  if(delivery==='moscow_courier'){
+   const version=db.prepare('SELECT version FROM orders WHERE id=?').get(id).version;
+   const fee=await call('/api/crm',{cookie:editor.cookie,body:{action:'saveOrder',id,version,changes:[{action:'saveCourierReward',amount:600}]}});
+   assert.equal(fee.status,200,fee.text);
+  }
   await manualStep('shipping',400);
   const version=db.prepare('SELECT version FROM orders WHERE id=?').get(id).version;
   assert.equal((await call('/api/crm',{cookie:editor.cookie,body:{action:'markPackingWaybill',id,version}})).status,200);
@@ -561,6 +566,7 @@ try{
  const courierReturnId='courier-return';
  db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(courierReturnId,'one-c-confirm',JSON.stringify({...flow,id:courierReturnId,clientId:'one-c-confirm',status:'packing',delivery:'moscow_courier',address:'101000, Москва, ул. Тестовая, дом 1',addressParts:undefined,packingWaybillAt:new Date().toISOString(),items:[{name:'Test',quantity:1,price:1}]}));
  async function courierAction(cookie,body,expected=200){const version=db.prepare('SELECT version FROM orders WHERE id=?').get(courierReturnId).version;const r=await call('/api/crm',{cookie,body:{id:courierReturnId,version,...body}});assert.equal(r.status,expected,r.text);return r;}
+ await courierAction(editor.cookie,{action:'saveOrder',changes:[{action:'saveCourierReward',amount:600}]});
  await courierAction(editor.cookie,{action:'transition',to:'shipping'},400);
  await courierAction(editor.cookie,{action:'transition',to:'shipping',courierId:editor.e.id},400);
  db.prepare("UPDATE employees SET data=json_set(data,'$.role','operator') WHERE id=?").run(strangerCourier.e.id);

@@ -62,7 +62,7 @@ try{
  await save('log',[{action:'updateLogisticComment',text:'Must not save'}, {action:'savePostalTracking',trackingNumber:'INVALID!'}],{},400);assert.deepEqual(order(),before);assert.equal(eventCount(),count);
  await save('log',[{action:'updateLogisticComment',text:'Must not save'}, {action:'saveManualDeliveryCost',amount:-1}],{},400);assert.deepEqual(order(),before);
  db.prepare("UPDATE orders SET data=? WHERE id='post'").run(JSON.stringify({...before,delivery:'moscow_courier',status:'shipping',courier:{id:'courier',name:'courier',amount:10000}}));
- await save('log',[{action:'updateMoscowDetails',name:'Получатель Москва',clientVersion:clientRow().version,address:'101000, Москва, Тестовая, д4',addressParts:{...initial.addressParts,house:'4'},logisticComment:'Moscow combined'}]);
+ await save('log',[{action:'updateMoscowDetails',name:'Получатель Москва',clientVersion:clientRow().version,address:'101000, Москва, Тестовая, д4',addressParts:{...initial.addressParts,house:'4'},logisticComment:'Moscow combined'},{action:'saveCourierReward',amount:600}]);assert.equal(order().courierReward,600);
  assert.equal(clientRow().name,'Получатель Москва');assert.equal(order().addressParts.house,'4');assert.equal(order().logisticComment,'Moscow combined');
  before=order();await save('log',[{action:'updateLogisticComment',text:'Must not save'},{action:'saveManualDeliveryCost',amount:999}],{},400);assert.deepEqual(order(),before);
  // Sent orders keep a single save for comments, but still reject recipient/data changes.
