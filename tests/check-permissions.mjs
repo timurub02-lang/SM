@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import {canOpenClientCard,seesOrder,authorizeCrm,visibleState} from '../lib/permissions.ts';
-import {orderEditingLocked} from '../lib/crm.ts';
+import {canUseMobileWorkspace,canOpenClientCard,seesOrder,authorizeCrm,visibleState} from '../lib/permissions.ts';
+import {roles,orderEditingLocked} from '../lib/crm.ts';
+for(const role of Object.keys(roles)){
+ assert.equal(canUseMobileWorkspace({role}),role==='admin',role);
+}
 for(const role of ['operator','logistic','department_head','redemption']) assert.equal(orderEditingLocked({id:'a',role},{status:'check',manager:'a'}),true);
 assert.equal(orderEditingLocked({id:'a',role:'admin'},{status:'check',manager:'a'}),false);
 for(const status of ['confirm','extra','packing']) assert.equal(orderEditingLocked({id:'a',role:'logistic'},{status,manager:'a'}),false);
