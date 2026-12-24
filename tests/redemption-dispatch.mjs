@@ -53,7 +53,7 @@ for(const scenario of ['success','wrong-phone','write-failure','close-unconfirme
    const url=new URL(raw);let value;
    if(url.pathname.endsWith('/oauth/token'))value={access_token:'fake'};
    else if(url.pathname.endsWith('/call_projects'))value=[{id:123},{id:456}];
-   else if(url.pathname.endsWith('/leads')){assert.equal(url.searchParams.get('call_project_id'),'123');value=url.searchParams.get('case_state')==='completed'&&(++closeChecks===1||scenario==='close-unconfirmed')?[]:cards;}
+   else if(url.pathname.endsWith('/leads')){assert.equal(url.searchParams.get('call_project_id'),'123');const state=url.searchParams.get('case_state');value=state==='completed'?(++closeChecks===1||scenario==='close-unconfirmed'?[]:cards.filter(r=>[2,3].includes(r.id))):state==='failed'?[]:cards;}
    else if(url.pathname.endsWith('/update_leads')){assert.equal(url.pathname,'/api/v2/call_projects/123/update_leads');const body=JSON.parse(opts.body);writes.push(body);return new Response(' ');}
    else if(url.pathname.endsWith('/leads/1')){assert.equal(opts.method,'PUT');if(scenario==='write-failure')return new Response('fail',{status:503});Object.assign(cards[0],JSON.parse(opts.body));writes.push({updated:1});value=cards[0];}
    else if(url.pathname.endsWith('/leads/import')){const body=JSON.parse(opts.body);assert.equal(body.data.length,1);assert.equal(body.data[0].custom_fields.FIELD_50000022937,'missing');cards.push({...body.data[0],id:4});writes.push({imported:1});value={id:99};}

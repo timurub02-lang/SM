@@ -58,14 +58,15 @@ export async function runRedemptionDay(d:Db,now=new Date(),request:typeof fetch=
   }
   if(reused.size){await beforeWrite();await journal('reopening');await api('call_projects/'+cfg.projectId+'/update_leads',{leads:Object.fromEntries([...reused.values()].map(row=>[String(row.id),'new']))});}
   for(let i=0;i<missing.length;i+=100){if(i)await pause(31000);await beforeWrite();await journal('sending','',{batch:i});const uploaded=await api('leads/import',{call_project_id:cfg.projectId,duplicates:'ignore',data:missing.slice(i,i+100)});if(!uploaded.id)throw Error('СК не подтвердил импорт');snapshot.imports.push(uploaded.id);await journal('waiting');const status=await poll('leads/import/'+uploaded.id,'loaded',['enqueued','processing','duplicates','indexing']);if(Number(status.invalid_count)||Number(status.invalid_phones)||Number(status.duplicates_count))throw Error('Часть контактов СК не принята');}
-  if(obsolete.length){
+  if(obsolete.length||reused.size){
    let closed=false;
    for(let i=0;i<12;i++){
     const completed=new Set((await pages('leads?call_project_id='+cfg.projectId+'&case_state=completed')).map(row=>String(row.id)));
-    if(obsolete.every(row=>completed.has(String(row.id)))){closed=true;break;}
+    const failed=new Set((await pages('leads?call_project_id='+cfg.projectId+'&case_state=failed')).map(row=>String(row.id)));
+    if(obsolete.every(row=>completed.has(String(row.id)))&&[...selected].every(id=>!completed.has(id)&&!failed.has(id))){closed=true;break;}
     await pause(5000);
    }
-   if(!closed)throw Error('СК ещё не подтвердил завершение старых заданий проекта');
+   if(!closed)throw Error('СК ещё не подтвердил завершение старых заданий и возврат актуальных в обзвон');
   }
   const actual=await pages('leads?call_project_id='+cfg.projectId);
   for(const row of actual){const key=String(row.custom_fields?.FIELD_50000022937),wanted=expected.get(key);if(!wanted||reused.has(key)&&String(reused.get(key).id)!==String(row.id))continue;if(row.homepage!==wanted.homepage||Object.entries(wanted.custom_fields).some(([k,v])=>String(row.custom_fields?.[k]??'')!==v))throw Error('Поля заказа в СК не совпали');expected.delete(key);}
