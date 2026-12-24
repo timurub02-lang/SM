@@ -2,10 +2,14 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {cashSpendPurposes} from '@/lib/cash';
 import {money,stamp} from '@/lib/crm';
+import {ChevronRight} from 'lucide-react';
+import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle,DialogTrigger} from '@/components/ui/dialog';
 import {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from '@/components/ui/table';
 export type Operation={id:string;kind:string;sender:string|null;recipient:string|null;amount:number;purpose:string;date:string;created_at:string;accepted_at:string|null;sender_name:string;recipient_name:string};
 type CashData={cashDisabled?:boolean;balance:number;operations:Operation[];recipients:{id:string;name:string;login:string}[]};
-export function Cash({actorId,compactHistory=false}:{actorId:string;compactHistory?:boolean}){
+export function Cash({actorId,historyMode='full'}:{actorId:string;historyMode?:'latest'|'compact'|'full'}){
+ const compactHistory=historyMode==='compact';
+ const latestOnly=historyMode==='latest';
  const [historyOpen,setHistoryOpen]=useState(false);const historyId=useId();
  const [data,setData]=useState<CashData|null>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const [kind,setKind]=useState('');const [amount,setAmount]=useState('');const [purpose,setPurpose]=useState('');const [customPurpose,setCustomPurpose]=useState('');const [recipient,setRecipient]=useState('');
@@ -24,8 +28,27 @@ export function Cash({actorId,compactHistory=false}:{actorId:string;compactHisto
   else {const operation={kind,amount:Number(amount),date,purpose:operationPurpose,...(kind==='transfer'?{recipient}:{})};const key=JSON.stringify(operation);if(retry.current?.key!==key)retry.current={key,id:crypto.randomUUID()};setData(await request({action:'create',operation:{...operation,id:retry.current.id}}));retry.current=null;setAmount('');setPurpose('');setCustomPurpose('');setSuccess(kind==='transfer'?'Перевод создан. Деньги списаны из вашей кассы и ожидают подтверждения получателя.':kind==='spend'?'Деньги списаны. Операция сохранена в истории.':'Касса пополнена. Операция сохранена в истории.');setKind('');}
  window.dispatchEvent(new Event('cash-refresh'));}catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить');}finally{setBusy(false);}}
  if(data?.cashDisabled)return <section className="card"><h2>Моя касса</h2><strong>Х</strong><p className="muted">Касса отключена</p></section>;
+ const operations=data?.operations??[];
+ const visibleOperations=latestOnly?operations.slice(0,1):compactHistory&&!historyOpen?operations.slice(0,3):operations;
+ const balance=data?money(data.balance/100):'Загрузка…';
+ const balanceLabel=<><span>Остаток в кассе</span><strong>{balance}</strong></>;
  return <section className="stack table-panel cash-panel personal-cash-panel"><div className="cash-overview"><div><h2>Моя касса</h2><p className="muted">Ваши деньги и переводы сотрудникам</p></div>
- <div className="cash-summary"><div className="cash-balance"><span>Остаток в кассе</span><strong>{data?money(data.balance/100):'Загрузка…'}</strong><small>После списания или перевода остаток может стать отрицательным.</small></div><div><span>Вам передают</span><strong>{money(pending.reduce((n,o)=>n+o.amount,0)/100)}</strong><small>Добавится в кассу после получения денег.</small></div><div><span>Вы передали</span><strong>{money(outgoing.reduce((n,o)=>n+o.amount,0)/100)}</strong><small>Уже списано. Получатели ещё не подтвердили.</small></div></div>
+ <div className="cash-summary">
+  {latestOnly?<Dialog>
+   <DialogTrigger className="cash-balance cash-history-trigger" disabled={!data}>
+    {balanceLabel}<small>Все операции <ChevronRight size={14} aria-hidden="true"/></small>
+   </DialogTrigger>
+   <DialogContent className="client-detail-dialog employee-cash-dialog personal-cash-history-dialog">
+    <DialogHeader>
+     <DialogTitle>Моя касса · История операций</DialogTitle>
+     <DialogDescription>Остаток в кассе {balance} · Всего операций {operations.length}</DialogDescription>
+    </DialogHeader>
+    <div className="sheet-body" tabIndex={0} role="region" aria-label="Все операции кассы">
+     <CashHistory operations={operations} actorId={actorId}/>
+    </div>
+   </DialogContent>
+  </Dialog>:<div className="cash-balance">{balanceLabel}<small>После списания или перевода остаток может стать отрицательным.</small></div>}
+  <div><span>Вам передают</span><strong>{money(pending.reduce((n,o)=>n+o.amount,0)/100)}</strong><small>Добавится в кассу после получения денег.</small></div><div><span>Вы передали</span><strong>{money(outgoing.reduce((n,o)=>n+o.amount,0)/100)}</strong><small>Уже списано. Получатели ещё не подтвердили.</small></div></div>
  <button className="secondary" disabled={busy} onClick={()=>{setError('');request().then(setData).catch(e=>setError(e.message));}}>Обновить</button></div>
  {error&&<p role="alert" className="notice amber">{error}</p>}{success&&<p role="status" className="notice">{success}</p>}
  {pending.length>0&&<section className="cash-pending stack"><h3>Подтвердите деньги, которые вам привезли</h3><p>Нажимайте «Деньги получены» только после фактического получения.</p>{pending.map(o=><div className="cash-pending-row" key={o.id}><div><b>{money(o.amount/100)}</b><p>От: {o.sender_name}</p><small>{o.date.split('-').reverse().join('.')} · Ожидает получения</small></div><button className="primary" disabled={busy} onClick={()=>void submit(o.id)}>Деньги получены · {money(o.amount/100)}</button></div>)}</section>}
@@ -49,6 +72,32 @@ export function Cash({actorId,compactHistory=false}:{actorId:string;compactHisto
   {kind!=='add'&&<small>Остаток: {money((data?.balance||0)/100)}</small>}
   <div className="action-buttons"><button className="primary" disabled={busy||!data||!operationPurpose}>{busy?'Сохранение…':kind==='add'?'Внести деньги в кассу':kind==='spend'?'Списать деньги':'Создать перевод'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>setKind('')}>Отмена</button></div>
  </form>}
- <div className="cash-history-heading"><h3>История операций</h3>{compactHistory&&(data?.operations.length||0)>3&&<button type="button" className="secondary" aria-expanded={historyOpen} aria-controls={historyId} onClick={()=>setHistoryOpen(!historyOpen)}>{historyOpen?'Свернуть':'Показать все операции'}</button>}</div><div id={historyId} role="region" aria-label="История операций кассы" tabIndex={compactHistory&&historyOpen?0:undefined} className={compactHistory&&historyOpen?"cash-history-scroll":undefined}><Table><TableHeader><TableRow><TableHead>Дата операции</TableHead><TableHead>Назначение</TableHead><TableHead>Отправитель / получатель</TableHead><TableHead>Сумма</TableHead><TableHead>Получение</TableHead></TableRow></TableHeader><TableBody>{(compactHistory&&!historyOpen?data?.operations.slice(0,3):data?.operations)?.map(o=>{const incoming=o.recipient===actorId;const pending=o.kind==='transfer'&&!o.accepted_at;return <TableRow key={o.id} style={pending?{background:'#f1f3f5',color:'#64748b'}:undefined}><TableCell>{o.date.split('-').reverse().join('.')}<small className="block muted">Записано: {stamp(o.created_at)}</small></TableCell><TableCell>{o.purpose}</TableCell><TableCell>{incoming?o.sender_name||'Пополнение':o.recipient_name||'Выдача из кассы'}</TableCell><TableCell>{incoming?'+':'−'}{money(o.amount/100)}</TableCell><TableCell>{pending?<><span>В пути · ожидает получения</span></>:o.accepted_at?`${o.kind==='spend'?'Списано':!incoming?'Получатель подтвердил':'Зачислено'} ${stamp(o.accepted_at)}`:'—'}</TableCell></TableRow>;})}</TableBody></Table></div>{data&&!data.operations.length&&<p className="muted">Операций пока нет. Начальный баланс — 0 ₽.</p>}
+ <div className="cash-history-heading">
+  <h3>{latestOnly?'Последняя операция':'История операций'}</h3>
+  {compactHistory&&operations.length>3&&<button type="button" className="secondary" aria-expanded={historyOpen} aria-controls={historyId} onClick={()=>setHistoryOpen(!historyOpen)}>{historyOpen?'Свернуть':'Показать все операции'}</button>}
+ </div>
+ <div id={historyId} role="region" aria-label="История операций кассы" tabIndex={compactHistory&&historyOpen?0:undefined} className={compactHistory&&historyOpen?"cash-history-scroll":undefined}>
+  {data&&<CashHistory operations={visibleOperations} actorId={actorId}/>}
+ </div>
  </section>;
+}
+
+function CashHistory({operations,actorId}:{operations:Operation[];actorId:string}){
+ if(!operations.length)return <p className="muted">Операций пока нет. Начальный баланс — 0 ₽.</p>;
+ return <Table>
+  <TableHeader><TableRow>
+   <TableHead>Дата операции</TableHead><TableHead>Назначение</TableHead><TableHead>Отправитель / получатель</TableHead><TableHead>Сумма</TableHead><TableHead>Получение</TableHead>
+  </TableRow></TableHeader>
+  <TableBody>{operations.map(o=>{
+   const incoming=o.recipient===actorId;
+   const pending=o.kind==='transfer'&&!o.accepted_at;
+   return <TableRow key={o.id} style={pending?{background:'#f1f3f5',color:'#64748b'}:undefined}>
+    <TableCell>{o.date.split('-').reverse().join('.')}<small className="block muted">Записано: {stamp(o.created_at)}</small></TableCell>
+    <TableCell>{o.purpose}</TableCell>
+    <TableCell>{incoming?o.sender_name||'Пополнение':o.recipient_name||'Выдача из кассы'}</TableCell>
+    <TableCell>{incoming?'+':'−'}{money(o.amount/100)}</TableCell>
+    <TableCell>{pending?<span>В пути · ожидает получения</span>:o.accepted_at?`${o.kind==='spend'?'Списано':!incoming?'Получатель подтвердил':'Зачислено'} ${stamp(o.accepted_at)}`:'—'}</TableCell>
+   </TableRow>;
+  })}</TableBody>
+ </Table>;
 }
