@@ -1174,3 +1174,9 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 .sk-sheet-grid .sk-refill input{flex:none;width:18px;height:18px;margin:1px 0;accent-color:#4388ed}
 .sk-refill small{display:block;color:#718198;font-size:12px;line-height:18px;margin-top:4px}
 @media(max-width:700px){.base-settings-dialog .sk-sheet-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* The review history scrolls independently of the action controls. */
+.review-actions-layout{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(240px,.8fr);align-items:start;gap:16px}
+.review-actions-layout>.order-main-actions:not([hidden]){min-width:0;grid-template-columns:minmax(0,1fr)}
+@media(max-width:1100px){.review-actions-layout{grid-template-columns:minmax(0,1fr)}}
+.large-order-text .review-actions-layout{grid-template-columns:minmax(0,1fr)}

@@ -5,10 +5,11 @@ import {redemptionTransferText} from './redemption-transfer-history.ts';
 import type {ActivityDb} from './activity-store.ts';
 import {initCrmReadIndexes} from './crm-read-indexes.ts';
 import type {Employee,Client,Order,Event} from './crm.ts';
-import {clientHistoryEntries} from './client-order-history.ts';
+import {canReviewOrders} from './order-review-access.ts';
+import {clientHistoryEntries,reviewOrderHistory} from './client-order-history.ts';
 import {visibleState,canOpenClientCard} from './permissions.ts';
 
-export type HistoryQuery={incomingId?:string;clientId?:string;orderId?:string;employeeId?:string;page:number;handoff?:boolean;legacy?:boolean};
+export type HistoryQuery={reviewOrderId?:string;incomingId?:string;clientId?:string;orderId?:string;employeeId?:string;page:number;handoff?:boolean;legacy?:boolean};
 export async function readCrmHistory(d:ActivityDb,actor:Employee,q:HistoryQuery){
  await initCrmReadIndexes(d);
  if(['courier','purchasing'].includes(actor.role))throw Error('История недоступна');
@@ -27,6 +28,7 @@ export async function readCrmHistory(d:ActivityDb,actor:Employee,q:HistoryQuery)
  const clientArgs=actor.role==='admin'?[]:[...ownArgs,...roleArgs];
  const eventScope=actor.role==='admin'?'1':`(${shared} OR ((e.order_id='' OR EXISTS(SELECT 1 FROM orders x WHERE x.id=e.order_id AND (${own} OR ${orderRole}))) AND ${clientScope}))`;
  const eventArgs=actor.role==='admin'?[]:[...ownArgs,...roleArgs,...clientArgs];
+ if(q.reviewOrderId&&(!q.legacy||q.incomingId||!canReviewOrders(actor)))throw Error('История проверки недоступна');
  if(q.legacy){
   const row=await d.prepare(`SELECT c.data,c.version FROM clients c WHERE c.id=? AND ${clientScope}`).bind(q.clientId,...clientArgs).first();
   if(!row)throw Error('Клиент недоступен');const client:Client={...JSON.parse(row.data),version:row.version};
@@ -34,6 +36,10 @@ export async function readCrmHistory(d:ActivityDb,actor:Employee,q:HistoryQuery)
   const orders:Order[]=(await d.prepare('SELECT data,version FROM orders WHERE client_id=?').bind(client.id).all()).results.map((r:{data:string;version:number})=>({...JSON.parse(r.data),version:r.version}));
   const visible=visibleState({clients:[client],orders,employees:staff,events:[],settings:{retentionDays:0}},actor);
   const rows=clientHistoryEntries(client.legacyOrderHistory||[],incomingAccess?orders:visible.orders);
+  if(q.reviewOrderId){
+   if(!visible.orders.some(o=>o.id===q.reviewOrderId&&o.status==='check'))throw Error('Заказ не на проверке');
+   return reviewOrderHistory(q.reviewOrderId,visible.orders,rows,q.page);
+  }
   return {rows:rows.slice(q.page*50,(q.page+1)*50),total:rows.length,page:q.page};
  }
  const clauses=[eventScope],args:unknown[]=[...eventArgs];
