@@ -86,9 +86,14 @@ class BlueGreen(unittest.TestCase):
                     with self.assertRaises(RuntimeError):d.activate_slots(self.new,self.old,self.deployment)
                 self.assertEqual(d.current(),self.old);self.assertEqual(d.slots()['active'],'blue')
     def test_pending_call_does_not_send_candidate_traffic(self):
-        with patch.object(d,'prepare_slot'),patch.object(d,'healthy'),patch.object(d,'nginx_workers',return_value=[]),patch.object(d,'route_slot') as route,patch.object(d,'restart_workers'),patch.object(d,'idle',return_value=False):
-            with self.assertRaisesRegex(RuntimeError,'Active call'):d.activate_slots(self.new,self.old,self.deployment)
-            self.assertEqual([c.args[0] for c in route.call_args_list],['blue'])
+        with patch.object(d,'prepare_slot'),patch.object(d,'healthy'),patch.object(d,'nginx_workers',return_value=[]),patch.object(d,'route_slot') as route,patch.object(d,'restart_workers') as restart,patch.object(d,'idle',return_value=False),patch.object(d.time,'monotonic',side_effect=[0,121]):
+            self.assertFalse(d.activate_slots(self.new,self.old,self.deployment))
+            route.assert_not_called()
+            restart.assert_not_called()
+            self.assertEqual(d.current(),self.old)
+            self.assertEqual(d.slots()['active'],'blue')
+            self.assertFalse((self.base/'deploy-paused').exists())
+            self.assertFalse((self.base/'blue-green-pending.json').exists())
     def test_manual_rollback_reuses_live_legacy_slot_before_drain(self):
         self.state={'active':'green','slots':{'blue':{'release':self.old.name,'legacy':True},'green':{'release':self.new.name}},'draining':{'slot':'blue','workers':[[1,'2','3']]}}
         self.deployment={'current':self.new.name,'history':[self.new.name,self.old.name]}
