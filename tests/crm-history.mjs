@@ -37,5 +37,36 @@ try{
  assert.match(redemptionTransferText({...transfer,changeKind:'operator_nd'}),/недозвон/);
  assert.match(redemptionTransferText({...transfer,changeKind:'action',result:'date',resultDate:'2026-11-14',operatorReturn:{...transfer.operatorReturn,resolvedAt:transfer.updatedAt}}),/Обработка возвращённого заказа завершена/);
  assert.equal(redemptionTransferText({...transfer,changeKind:'comment',updatedAt:'2026-11-13T11:00:00Z'}),'');
+ // The review rail is limited to the currently checked client's visible orders.
+ const review={legacy:true,clientId:'one',reviewOrderId:'o-one',page:0};
+ await assert.rejects(readCrmHistory(d,admin,review));
+ await d.prepare("UPDATE orders SET data=json_set(data,'$.status','check') WHERE id='o-one'").run();
+ await assert.rejects(readCrmHistory(d,operator,review));
+ await assert.rejects(readCrmHistory(d,head,review));
+ await assert.rejects(readCrmHistory(d,admin,{...review,clientId:'two'}));
+ const previous=[
+  {id:'LV-one-0',status:'redeemed',createdAt:'2026-01-03',items:[{name:'Товар',price:100,quantity:2}]},
+  {id:'older',status:'returned',createdAt:'2026-01-01',items:[]},
+  {id:'newer',status:'shipping',createdAt:'2026-02-01',items:[]}
+ ];
+ for(const o of previous)await d.prepare("INSERT INTO orders(id,client_id,data) VALUES(?,'one',?)").bind(o.id,JSON.stringify({...o,clientId:'one',manager:'one',comment:'private'})).run();
+ const firstReview=await readCrmHistory(d,admin,review);
+ assert.deepEqual(firstReview.crm.map(o=>o.id),['newer','LV-one-0','older']);
+ assert.equal(firstReview.crm[1].amount,200);
+ assert.equal(firstReview.crm[1].products,'Товар × 2 шт.');
+ assert.equal(firstReview.crmTotal,3);
+ assert.equal(firstReview.archiveTotal,60);
+ assert.equal(firstReview.paid,61);
+ assert.equal(firstReview.returned,1);
+ assert.equal(firstReview.archive.length,50);
+ assert.ok(!JSON.stringify(firstReview).includes('private'));
+ const nextReview=await readCrmHistory(d,admin,{...review,page:1});
+ assert.equal(nextReview.archive.length,10);
+ assert.equal(nextReview.crm.length,0);
+ assert.equal(new Set([...firstReview.archive,...nextReview.archive].map(o=>o.id)).size,60);
+ await d.prepare("UPDATE orders SET data=json_set(data,'$.status','check') WHERE id='o-two'").run();
+ await d.prepare("UPDATE clients SET data=json_remove(data,'$.legacyOrderHistory') WHERE id='two'").run();
+ const empty=await readCrmHistory(d,admin,{...review,clientId:'two',reviewOrderId:'o-two'});
+ assert.deepEqual(empty,{paid:0,returned:0,crmTotal:0,archiveTotal:0,crm:[],archive:[]});
  console.log('History: pagination, tied timestamps, operator/head scopes, actor journals and legacy access passed');
 }finally{d.close();}
