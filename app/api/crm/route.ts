@@ -78,6 +78,7 @@ import {orderSettings} from '@/lib/order-policy-store';
 import {orderDataEditingEnabled} from '@/lib/order-policy';
 import {canEditMoscowOrderDetails,courierDoorRefusal,canHandleCourierDoor,applyCourierCommand,canEditCourierOrder,canEditRecalledCourierOrder,courierRecalledAtWarehouse,pauseCourierOperatorBudget,courierPhase,courierStage,courierDeadline,courierWarehouseReturn,cancelCourierWork,courierOutstanding} from '@/lib/courier';
 import {initReminders,orderDecisionReminder,saveReminders,employeeReminders} from '@/lib/reminders';
+import {canSetReward,feeMessage,rewardTasks,validReward} from '@/lib/courier-rewards';
 import {initCash} from '@/lib/cash-db';
 import {clearCashGuard} from '@/lib/cash';
 import {normalizePhone,total,canReceivePayment,isLogistic,scheduledCalls} from '@/lib/crm';
@@ -157,10 +158,10 @@ async function responseState(user:Awaited<ReturnType<typeof identity>>,fanout=fa
  // Paged lists retain their selectors' inputs; full-screen tasks and account metadata are not returned.
  if(entityOnly||list==='orders')return {...visible,...(entityOnly?{incoming:incoming.filter(i=>state.clients.some(c=>c.id===i.clientId))}:{}),redemptionResults:await readRedemptionSummaries(db(),visible.orders.map(o=>o.id)),redemptionStatuses:(await redemptionConfig(db())).statuses};
  const clientReminders=await personalClientReminders(db(),state,user.employee);
- if(list==='tasks'){await initReminders();return {...visible,incoming,tasks:[...clientReminderTasks(clientReminders,state),...(user.employee.role==='admin'?await adminNotificationTasks(db()):[]),...employeeTasks(state,user.employee),...incoming.filter(i=>!i.closedAt&&!i.spam).map(i=>({kind:'incoming' as const,id:'task:incoming:'+i.id,incomingId:i.id,clientId:i.clientId,title:!i.clientId?'Неизвестный клиент перезвонил':'Клиент перезвонил — свяжитесь с ним',text:i.clientName+' · '+i.assigneeName,at:i.at}))],reminders:await employeeReminders(state,user.employee)};}
+ if(list==='tasks'){await initReminders();return {...visible,incoming,tasks:[...clientReminderTasks(clientReminders,state),...(user.employee.role==='admin'?await adminNotificationTasks(db()):[]),...await rewardTasks(db(),user.employee),...employeeTasks(state,user.employee),...incoming.filter(i=>!i.closedAt&&!i.spam).map(i=>({kind:'incoming' as const,id:'task:incoming:'+i.id,incomingId:i.id,clientId:i.clientId,title:!i.clientId?'Неизвестный клиент перезвонил':'Клиент перезвонил — свяжитесь с ним',text:i.clientName+' · '+i.assigneeName,at:i.at}))],reminders:await employeeReminders(state,user.employee)};}
  if(list==='mine')return {...visible,clientReminders,clientWork:await readClientWork(db(),user.employee)};
  const incomingOperators=['admin','department_head'].includes(user.employee.role)?state.employees.filter(e=>e.role==='operator').map(({id,name,alias,department,login})=>({id,name,alias,department,login})):[];
- return {...visible,redemptionResults:await readRedemptionSummaries(db(),visible.orders.map(o=>o.id)),redemptionStatuses:(await redemptionConfig(db())).statuses,incoming,incomingOperators,clientReminders,clientWork:await readClientWork(db(),user.employee),...(includeTasks?{tasks:[...clientReminderTasks(clientReminders,state),...(user.employee.role==='admin'?await adminNotificationTasks(db()):[]),...employeeTasks(state,user.employee),...incoming.filter(i=>!i.closedAt&&!i.spam).map(i=>({kind:'incoming' as const,id:'task:incoming:'+i.id,incomingId:i.id,clientId:i.clientId,title:!i.clientId?'Неизвестный клиент перезвонил':'Клиент перезвонил — свяжитесь с ним',text:i.clientName+' · '+i.assigneeName,at:i.at}))],reminders:await employeeReminders(state,user.employee)}:{}),currentEmployeeId:user.employee.id,personalAuth:true};
+ return {...visible,redemptionResults:await readRedemptionSummaries(db(),visible.orders.map(o=>o.id)),redemptionStatuses:(await redemptionConfig(db())).statuses,incoming,incomingOperators,clientReminders,clientWork:await readClientWork(db(),user.employee),...(includeTasks?{tasks:[...clientReminderTasks(clientReminders,state),...(user.employee.role==='admin'?await adminNotificationTasks(db()):[]),...await rewardTasks(db(),user.employee),...employeeTasks(state,user.employee),...incoming.filter(i=>!i.closedAt&&!i.spam).map(i=>({kind:'incoming' as const,id:'task:incoming:'+i.id,incomingId:i.id,clientId:i.clientId,title:!i.clientId?'Неизвестный клиент перезвонил':'Клиент перезвонил — свяжитесь с ним',text:i.clientName+' · '+i.assigneeName,at:i.at}))],reminders:await employeeReminders(state,user.employee)}:{}),currentEmployeeId:user.employee.id,personalAuth:true};
 }
 const listSchema=z.object({manualSort:z.enum(['0','1']).default('0'),clientSort:z.enum(['default','name','amount','release']).default('default'),sort:z.enum(orderSortKeys).default('stageDate'),direction:z.enum(['asc','desc']).default('desc'),list:z.enum(['orders','mine']),view:z.enum(['mine',...orderListViews]),filter:z.string().max(80).default('all'),query:z.string().max(150).default(''),next:z.enum(['0','1']).default('0'),timeZone:z.string().max(100).default('Europe/Moscow').refine(value=>{try{new Intl.DateTimeFormat('en',{timeZone:value});return true;}catch{return false;}}),clientWorkFilter:z.enum(['all','needed','planned','done']).default('all'),page:z.coerce.number().int().min(0).max(100000).default(0)});
 async function handleGET(request:Request){
@@ -256,11 +257,12 @@ async function handlePOST(request:Request){
   if(o.cdekDeleting)throw Error('СДЭК обрабатывает удаление. Дождитесь подтверждения');
   const shipment=await d.prepare("SELECT data FROM settings WHERE id=?").bind('cdek-shipment-'+o.id).first<{data:string}>(),shipmentState=shipment?JSON.parse(shipment.data).state:null;
   for(const change of form){
+   if(change.action==='saveCourierReward'&&!canSetReward(employee.role,{...o,delivery:form.find(c=>c.action==='updateDelivery'||c.action==='updateOrder')?.delivery??o.delivery}))throw Error('Вознаграждение доступно логисту для активного заказа Курьер Москва');
    if(change.action==='transition'&&(o.delivery!=='russian_post'||!['shipping','pickup'].includes(o.status)))throw Error('Совместное сохранение и смена статуса доступны отправленному заказу Почты России');
    authorizeCrm(employee,{...change,id:o.id},s);
    if(o.zvd&&!['comment','updateLogisticComment','updateRecipientName','updateMoscowDetails'].includes(change.action))throw Error('Заказ на ЗВД. Сначала администратор должен разрешить отправку');
    if(['updateOrder','updateDelivery','updateRecipientName','updateMoscowDetails'].includes(change.action)&&!orderDataEditingEnabled(employee.role,change.action==='updateOrder'&&change.operatorFollowup===true&&canOperatorAmendMissed(employee,o,s.employees)?'draft':canEditRecalledCourierOrder(o,employee,s.employees)?'rework':o.status,s.settings.orderPolicy))throw Error('Редактирование данных заказа отключено администратором');
-   if(orderEditingLocked(employee,o)&&!['updateRecipientName','updateMoscowDetails','updateLogisticComment'].includes(change.action)&&!(change.action==='updateOrder'&&(isLogistic(employee.role)&&canLogisticEditOrder(o)||change.operatorFollowup===true&&canOperatorAmendMissed(employee,o,s.employees)||canEditRecalledCourierOrder(o,employee,s.employees))))throw Error('Этот заказ доступен вам только для просмотра');
+   if(orderEditingLocked(employee,o)&&!['updateRecipientName','updateMoscowDetails','updateLogisticComment','saveCourierReward'].includes(change.action)&&!(change.action==='updateOrder'&&(isLogistic(employee.role)&&canLogisticEditOrder(o)||change.operatorFollowup===true&&canOperatorAmendMissed(employee,o,s.employees)||canEditRecalledCourierOrder(o,employee,s.employees))))throw Error('Этот заказ доступен вам только для просмотра');
    if(['updateOrder','updateDelivery','saveManualDeliveryCost','selectOrderPickupPoint'].includes(change.action)&&shipmentState&&shipmentState!=='invalid')throw Error('Заказ уже выгружен или отправляется в СДЭК');
    if(change.action==='updateRecipientName'&&(!canEditOrderRecipientName(employee,o)||['sending','pending','ready','unknown','deleting'].includes(shipmentState)))throw Error('Изменение ФИО недоступно');
    if(change.action==='saveManualDeliveryCost'&&(!canManageDelivery(employee.role,o.status)||!['moscow_courier','russian_post'].includes(o.delivery||'')||o.courier))throw Error('Стоимость доступна логисту до отправки заказа');
@@ -271,6 +273,13 @@ async function handlePOST(request:Request){
  }
  const applyFormFields=async(o:Order,next:Order)=>{
   let text='';let name:string|undefined;let clientVersion:number|undefined;
+  const fee=form?.find(change=>change.action==='saveCourierReward');
+  if(fee){
+   if(!employee||!canSetReward(employee.role,next)||!validReward(fee.amount))throw Error(feeMessage);
+   next.courierReward=fee.amount;
+   if(p.action!=='saveCourierReward')text+=' · Вознаграждение курьера '+fee.amount+' ₽';
+  }
+  if(form&&employee&&canSetReward(employee.role,next)&&!validReward(next.courierReward??0))throw Error(feeMessage);
   for(const change of form||[]){
    if(change.action==='updateRecipientName'){name=change.name;clientVersion=change.clientVersion;}
    if(change.action===p.action)continue;
@@ -573,8 +582,8 @@ async function handlePOST(request:Request){
    d.prepare("INSERT INTO events(id,client_id,order_id,at,data) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND json_extract(data,'$._mutation')=?)").bind(e.id,o.clientId,o.id,e.at,json(e),o.id,next._mutation)
   ]);
   if(!result[0].meta.changes)throw Error('Заказ изменён или началась выгрузка. Обновите карточку');
- }else if(["confirmByHead","selectOrderPickupPoint","reportPostalBuyout","keepPostalSent","incomingBuyoutInfo","requestShipmentReturn","requestShipmentChange","resolveShipmentRequest","requestOrderEdit","resolveOrderEdit","completeOrderEdit","requestOrderCancellation","resolveOrderCancellation","updateLogisticComment","clientWaiting","markZvd","markPV","markBlacklist","courierAccept","courierOutcome","courierWorkflow","receivePayment","savePostalTracking","saveManualDeliveryCost","reconcileWarehouseReturn","returnToWarehouse","markPackingWaybill","updateWaybillComment","selectCdekTariff","updateDelivery","updateOrder","transition","contact","comment"].includes(p.action)){
-  const o=s.orders.find(x=>x.id===p.id);if(!o)throw new Error("Заказ не найден");const c=s.clients.find(c=>c.id===o.clientId)!;if(!employee||(orderEditingLocked(employee,o)&&!["incomingBuyoutInfo","requestShipmentReturn","requestShipmentChange","resolveShipmentRequest","requestOrderEdit","resolveOrderEdit","completeOrderEdit","requestOrderCancellation","resolveOrderCancellation"].includes(p.action)&&!(p.action==='reportPostalBuyout')&&!(p.action==='updateLogisticComment'&&['admin','logistic','chief_logistic'].includes(employee.role))&&!(p.action==='clientWaiting'&&canOperatorReachClient(employee,o,s.employees))&&!(p.action==='updateOrder'&&p.operatorFollowup===true&&canOperatorAmendMissed(employee,o,s.employees))&&!(p.action==='updateOrder'&&canEditRecalledCourierOrder(o,employee,s.employees))&&!(p.action==='courierWorkflow'&&['claimDoor','resolveDoor'].includes(p.operation)&&canHandleCourierDoor(o,employee,s.employees))&&!(employee.role==="courier"&&["courierAccept","courierOutcome","courierWorkflow","contact"].includes(p.action))&&!(isLogistic(employee.role)&&p.action==="updateOrder"&&canLogisticEditOrder(o))))throw new Error("Этот заказ доступен вам только для просмотра");if(o.cdekDeleting)throw Error("СДЭК обрабатывает удаление. Дождитесь подтверждения");let next:Order & {_mutation:string}={...o,refusalHandoffAt:o.refusalHandoffAt||o.finalHandoffAt,updatedAt:now,_mutation:id("M-")};let text="";let cancellationIncoming:Awaited<ReturnType<typeof incomingForAction>>|undefined;let cashReceipt:ReturnType<typeof d.prepare>[]=[];let stockReturn:ReturnType<typeof d.prepare>[]=[];let incomingBuyout:Awaited<ReturnType<typeof incomingBuyoutUpdate>>|undefined;
+ }else if(["confirmByHead","selectOrderPickupPoint","reportPostalBuyout","keepPostalSent","incomingBuyoutInfo","requestShipmentReturn","requestShipmentChange","resolveShipmentRequest","requestOrderEdit","resolveOrderEdit","completeOrderEdit","requestOrderCancellation","resolveOrderCancellation","saveCourierReward","updateLogisticComment","clientWaiting","markZvd","markPV","markBlacklist","courierAccept","courierOutcome","courierWorkflow","receivePayment","savePostalTracking","saveManualDeliveryCost","reconcileWarehouseReturn","returnToWarehouse","markPackingWaybill","updateWaybillComment","selectCdekTariff","updateDelivery","updateOrder","transition","contact","comment"].includes(p.action)){
+  const o=s.orders.find(x=>x.id===p.id);if(!o)throw new Error("Заказ не найден");const c=s.clients.find(c=>c.id===o.clientId)!;if(!employee||(orderEditingLocked(employee,o)&&!["incomingBuyoutInfo","requestShipmentReturn","requestShipmentChange","resolveShipmentRequest","requestOrderEdit","resolveOrderEdit","completeOrderEdit","requestOrderCancellation","resolveOrderCancellation"].includes(p.action)&&!(p.action==='reportPostalBuyout')&&!(['updateLogisticComment','saveCourierReward'].includes(p.action)&&['admin','logistic','chief_logistic'].includes(employee.role))&&!(p.action==='clientWaiting'&&canOperatorReachClient(employee,o,s.employees))&&!(p.action==='updateOrder'&&p.operatorFollowup===true&&canOperatorAmendMissed(employee,o,s.employees))&&!(p.action==='updateOrder'&&canEditRecalledCourierOrder(o,employee,s.employees))&&!(p.action==='courierWorkflow'&&['claimDoor','resolveDoor'].includes(p.operation)&&canHandleCourierDoor(o,employee,s.employees))&&!(employee.role==="courier"&&["courierAccept","courierOutcome","courierWorkflow","contact"].includes(p.action))&&!(isLogistic(employee.role)&&p.action==="updateOrder"&&canLogisticEditOrder(o))))throw new Error("Этот заказ доступен вам только для просмотра");if(o.cdekDeleting)throw Error("СДЭК обрабатывает удаление. Дождитесь подтверждения");let next:Order & {_mutation:string}={...o,refusalHandoffAt:o.refusalHandoffAt||o.finalHandoffAt,updatedAt:now,_mutation:id("M-")};let text="";let cancellationIncoming:Awaited<ReturnType<typeof incomingForAction>>|undefined;let cashReceipt:ReturnType<typeof d.prepare>[]=[];let stockReturn:ReturnType<typeof d.prepare>[]=[];let incomingBuyout:Awaited<ReturnType<typeof incomingBuyoutUpdate>>|undefined;
   if(o.zvd&&!['markZvd','markPV','markBlacklist','comment','updateLogisticComment'].includes(p.action)&&!(canReviewOrders(employee)&&p.action==='transition'&&p.to==='packing'))throw Error('Заказ на ЗВД. Сначала администратор должен разрешить отправку');
   if(["updateOrder","updateDelivery"].includes(p.action)&&!orderDataEditingEnabled(employee.role,p.operatorFollowup===true&&canOperatorAmendMissed(employee,o,s.employees)?'draft':canEditRecalledCourierOrder(o,employee,s.employees)?'rework':o.status,s.settings.orderPolicy))throw Error("Редактирование данных заказа отключено администратором");
   if(courierDoorRefusal(o)){
@@ -673,6 +682,11 @@ async function handlePOST(request:Request){
      next.paymentReceipt={amount,operatorLogin:s.employees.find(e=>e.id===o.manager)?.login||'',receivedByName:employee.name,delivery:'moscow_courier'};
      text='Курьер подтвердил оплату картой · '+amount+' ₽ · без передачи наличных';
     }else text='Курьер получил оплату клиента наличными · '+o.courier.amount+' ₽';
+    // Same transaction as delivery. Previously dispatched parcels may still lack a fee.
+    await initCash();
+    cashReceipt.push(d.prepare(`INSERT INTO courier_rewards(order_id,courier_id,courier_name,fee,paid_at,order_amount,method)
+     SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND json_extract(data,'$._mutation')=?)
+     ON CONFLICT(order_id) DO NOTHING`).bind(o.id,o.courier.id,o.courier.name,o.courierReward?Math.round(o.courierReward*100):null,next.redeemedAt!,Math.round(o.courier.amount*100),method,o.id,next._mutation));
    }
   }else if(p.action==="selectOrderPickupPoint"){
    if(!canSelectOrderPickupPoint(o,employee,s.employees))throw Error("Выбор ПВЗ недоступен");
@@ -724,6 +738,9 @@ async function handlePOST(request:Request){
    if(!employee||!["admin","logistic","chief_logistic"].includes(employee.role))throw Error("Нет доступа к накладным");
    if(o.courierRepackRequest&&!o.courierRepackRequest.completedAt)throw Error('Сначала оператор или администратор должен сохранить исправленный заказ после приёма посылки');
    next.packingWaybillAt=o.packingWaybillAt||now;text="Подготовлена накладная на сборку";
+  }else if(p.action==="saveCourierReward"){
+   if(!form||!canSetReward(employee.role,o))throw Error('Вознаграждение сохраняется в карточке активного заказа');
+   text='Вознаграждение курьера '+p.amount+' ₽';
   }else if(p.action==="updateLogisticComment"){
    if(!["admin","logistic","chief_logistic"].includes(employee.role))throw Error("Комментарий доступен только логисту");
    next.logisticComment=z.string().trim().max(3000).parse(p.text);text="Комментарий логиста: "+(next.logisticComment||"удалён");
@@ -779,6 +796,7 @@ async function handlePOST(request:Request){
     if(personalAuth()&&!account?.enabled)throw Error('У курьера должен быть включён вход в CRM');
     if(o.courierRepackRequest&&!o.courierRepackRequest.completedAt)throw Error('Ожидаются правки корзины после пересборки');
     if(!o.items.length)throw Error('В заказе нет товаров');
+    if(!validReward(o.courierReward??0))throw Error(feeMessage);
     next.courier={id:courier.id,name:courier.name,assignedAt:now,amount:total(o),phase:"pending",operatorBudgetMs:o.courierRecall?.operatorBudgetMs};
    }
    if(to==="extra"&&o.status!=="rework"){delete next.finalHandoffAt;delete next.reworkDeadline;delete next.returnReason;}if(o.status==="rework"&&["confirm","extra"].includes(to)){if(isRefusalRework(o)&&p.finalHandoffConfirmed!==true)throw Error("Подтвердите завершение работы с отказом клиента");Object.assign(next,reworkHandoff(o,now,s.settings.orderPolicy!));}if(["confirm","extra"].includes(to)&&o.status!=="rework"){next.confirmationStartedAt=now;next.confirmationHours=to==="extra"?s.settings.orderPolicy!.extraConfirmationHours:s.settings.orderPolicy!.confirmationHours;}
@@ -840,7 +858,7 @@ async function handlePOST(request:Request){
   const confirmed=p.action==='transition'&&(o.status==='confirm'&&['check','extra','packing'].includes(next.status)||o.status==='extra'&&next.status==='packing'||o.status==='rework'&&['confirm','extra','packing'].includes(next.status))||p.action==='courierWorkflow'&&(p.operation==='confirm'||p.operation==='resolveDoor'&&p.result==='deliver');
   if(confirmed){next.confirmationAuthor={id:employee.id,name:employee.name,role:employee.role,at:now};if(employee.role==='department_head')text='Подтверждено руководителем · '+employee.name+' · '+text.replace(/^Подтверждено руководителем · /,'');}
   if(next.status==='refused'&&o.status!=='refused'){next.cancellationAuthor={id:employee.id,name:employee.name,role:employee.role,at:now};if(employee.role==='department_head')text='Отменено руководителем · '+employee.name+' · '+text;}
-  if(next.delivery!=='moscow_courier')delete next.moscowCardExpected;
+  if(next.delivery!=='moscow_courier'){delete next.moscowCardExpected;delete next.courierReward;}
   if(deliveryChangedAfterHandoff(o,next.delivery)){
    next.deliveryChange={from:o.delivery!,to:next.delivery!,at:now,by:employee.id,name:employee.name};
    text+=` · Способ доставки изменён: ${deliveryLabels[o.delivery!]} → ${deliveryLabels[next.delivery!]}`;

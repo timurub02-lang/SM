@@ -33,7 +33,7 @@ export function visibleState(s:State,e:Employee):State{
  if(e.role==='admin')return s;
  if(e.role==='purchasing')return {clients:[],orders:[],employees:[e],...(managesMnvTeam(e)?mnvTeamSnapshot(s,e):{}),events:[],incoming:[],settings:{retentionDays:0}};
  if(e.role==='courier'){
-  const orders=s.orders.filter(o=>seesOrder(e,o,s.employees)).map(o=>({...o,paymentReceipt:undefined,manager:'',logistic:'',paymentReceivedBy:undefined}));
+  const orders=s.orders.filter(o=>seesOrder(e,o,s.employees)).map(o=>({...o,paymentReceipt:undefined,courierReward:undefined,manager:'',logistic:'',paymentReceivedBy:undefined}));
   return {orders,clients:s.clients.filter(c=>orders.some(o=>o.clientId===c.id)).map(c=>({id:c.id,name:c.name,phone:c.phone,city:c.city,address:c.address,source:'',owner:'',assignedUntil:'',createdAt:c.createdAt,version:c.version})),employees:[e],events:[],incoming:[],settings:{retentionDays:0,orderPolicy:s.settings?.orderPolicy}};
  }
  const ownedClientIds=new Set(s.clients.filter(c=>ownsClient(e,c,s.employees)).map(c=>c.id));
@@ -50,7 +50,7 @@ export function visibleState(s:State,e:Employee):State{
  }
  const hidePhone=e.role==='operator'||e.role==='department_head';
  const reviewClients=new Set(canReviewOrders(e)?orders.filter(o=>o.status==='check').map(o=>o.clientId):[]);
- return {...s,clients:clients.map(c=>hidePhone?{...hideClientNumbers(c),phone:reviewClients.has(c.id)?c.phone:''}:c),orders:orders.map(o=>{if(isLogistic(e.role))return o;const {paymentReceipt,...rest}=o;return {...rest,paymentReceivedAmount:paymentReceipt?.amount};}),employees,events:s.events.filter(x=>ids.has(x.clientId)&&(!x.orderId||orderIds.has(x.orderId))).map(x=>({...x,text:visibleOrderHistoryText(x.text,e.role)})),incoming:(s.incoming||[]).filter(x=>ids.has(x.clientId||''))};
+ return {...s,clients:clients.map(c=>hidePhone?{...hideClientNumbers(c),phone:reviewClients.has(c.id)?c.phone:''}:c),orders:orders.map(o=>{if(isLogistic(e.role))return o;const {paymentReceipt,courierReward,...rest}=o;return {...rest,paymentReceivedAmount:paymentReceipt?.amount};}),employees,events:s.events.filter(x=>ids.has(x.clientId)&&(!x.orderId||orderIds.has(x.orderId))).map(x=>({...x,text:visibleOrderHistoryText(x.text,e.role)})),incoming:(s.incoming||[]).filter(x=>ids.has(x.clientId||''))};
 }
 export function authorizeCrm(e:Employee,p:any,s:State){
  const allow=(ok:boolean)=>{if(!ok)throw Error('Недостаточно прав для этого действия');};
@@ -94,7 +94,7 @@ export function authorizeCrm(e:Employee,p:any,s:State){
  if(p.action==='savePostalTracking')return allow(isLogistic(e.role)&&order.delivery==='russian_post');
  if(p.action==='updateRecipientName')return allow(canEditOrderRecipientName(e,order));
  if(p.action==='updateMoscowDetails')return allow(canEditMoscowOrderDetails(e,order));
- if(p.action==='updateLogisticComment')return allow(isLogistic(e.role));
+ if(p.action==='saveCourierReward'||p.action==='updateLogisticComment')return allow(isLogistic(e.role));
  if(p.action==='updateOrder'&&p.operatorFollowup===true)return allow(canOperatorAmendMissed(e,order,s.employees));
  if(p.action==='clientWaiting')return allow(canOperatorReachClient(e,order,s.employees));
  if(p.action==='incomingResult')return;

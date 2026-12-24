@@ -1182,7 +1182,7 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 .large-order-text .review-actions-layout{grid-template-columns:minmax(0,1fr)}
 
 /* Moscow courier — payment preference is separate from the payment receipt. */
-.order-detail-tabs:has(.moscow-card-toggle){flex-direction:row;align-items:center;flex-wrap:wrap;gap:12px}
+.order-detail-tabs:has(.moscow-card-toggle,.courier-reward-input){flex-direction:row;align-items:center;flex-wrap:wrap;gap:12px}
 button.secondary.moscow-card-toggle{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;flex-shrink:0}
 button.secondary.moscow-card-toggle[aria-pressed=true],
 .courier-confirm .courier-payment-options label:has(input:checked){
@@ -1196,3 +1196,11 @@ button.secondary.moscow-card-toggle[aria-pressed=true],
 .courier-confirm .courier-payment-options input[type=radio]{appearance:auto;width:20px;height:20px;min-height:0;margin:0 0 0 auto;padding:0;accent-color:#7251d8;cursor:pointer}
 .courier-confirm .courier-payment-options label:focus-within{outline:2px solid #7251d8;outline-offset:2px}
 .courier-confirm .courier-payment-options p{font-size:15px;line-height:1.5}
+.courier-reward-input{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;font-size:14px;font-weight:600}
+.courier-reward-input input{width:112px;min-width:0;padding:8px 10px}
+.cash-panel tr.reward-pending td{background:color-mix(in srgb,#ffb530 13%,transparent)}
+.cash-panel tr.reward-pending td:first-child{box-shadow:inset 3px 0 #e89c21}
+.cash-panel tr.reward-fee td{font-weight:600}
+.cash-panel tr.reward-paid td{background:color-mix(in srgb,#21a96a 8%,transparent)}
+.cash-panel tr.reward-paid td:first-child{box-shadow:inset 3px 0 #269460}
+.cash-panel tr.reward-fee button{white-space:nowrap}

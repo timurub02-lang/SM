@@ -4,6 +4,7 @@ import {authenticated} from '@/lib/api-auth';
 import {personalAuth} from '@/lib/auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
+import {expenseId,rewardsForCash,validReward,feeMessage} from '@/lib/courier-rewards';
 import {cashInput,hasCash} from '@/lib/cash';
 import {initCash} from '@/lib/cash-db';
 import {type Employee,type Order} from '@/lib/crm';
@@ -46,6 +47,20 @@ async function handle(req:Request){
     const row=await d.prepare("SELECT recipient,accepted_at FROM cash_operations WHERE id=? AND kind='transfer'").bind(id).first<{recipient:string;accepted_at:string|null}>();
     if(!row||row.recipient!==actor.id)throw Error('Перевод недоступен');
     await d.prepare('UPDATE cash_operations SET accepted_at=? WHERE id=? AND recipient=? AND accepted_at IS NULL').bind(new Date().toISOString(),id,actor.id).run();
+   }else if(p.action==='payCourier'){
+    if(actor.role!=='chief_logistic')return Response.json({error:'Рассчитаться с курьером может главный логист'},{status:403});
+    const {orderId,courierId,paidAt,fee}=z.object({orderId:z.string().min(1),courierId:z.string().min(1),paidAt:z.string(),confirmed:z.literal(true),fee:z.number().int().positive().refine(n=>validReward(n/100),feeMessage)}).parse(p);
+    const now=new Date().toISOString(),date=new Date(now).toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});
+    // One expense ID per order. order_id is unique and reserved for the incoming receipt.
+    const result=await d.prepare(`INSERT INTO cash_operations(id,kind,sender,amount,purpose,date,created_at,accepted_at,actor,sender_name,recipient_name)
+     SELECT ?,'spend',?,COALESCE(r.fee,?),'Вознаграждение курьера · '||r.order_id,?,?,?,?,?,r.courier_name
+     FROM courier_rewards r JOIN orders o ON o.id=r.order_id
+     WHERE r.order_id=? AND r.courier_id=? AND r.paid_at=? AND (r.fee IS NULL OR r.fee=?)
+     AND json_extract(o.data,'$.delivery')='moscow_courier' AND json_extract(o.data,'$.status')='redeemed'
+     AND json_extract(o.data,'$.redeemedAt')=r.paid_at AND json_extract(o.data,'$.courier.id')=r.courier_id
+     AND EXISTS(SELECT 1 FROM employees WHERE id=? AND version=?)
+     ON CONFLICT(id) DO NOTHING`).bind(expenseId(orderId),actor.id,fee,date,now,now,actor.id,actor.name,orderId,courierId,paidAt,fee,actor.id,actor.version).run();
+    if(!result.meta.changes)throw Error('Выплата уже проведена или данные изменились. Обновите кассу.');
    }else if(p.action==='create'){
     const input=cashInput.parse(p.operation);const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});
     if(input.date>today)throw Error('Дата операции не может быть в будущем');
@@ -74,7 +89,8 @@ async function handle(req:Request){
    )
    ORDER BY o.created_at DESC,o.id DESC`).bind(actor.id,actor.id,actor.role).all();
   const staff=await d.prepare("SELECT id,data FROM employees WHERE json_extract(data,'$.role') IN ('admin','department_head','chief_logistic','purchasing')"+(personalAuth()?" AND EXISTS(SELECT 1 FROM auth_accounts a WHERE a.employee_id=employees.id AND a.enabled=1)":"")+" ORDER BY id").all<{id:string;data:string}>();
-  return Response.json({balance:balance?.balance||0,operations:rows.results,recipients:staff.results.map(r=>JSON.parse(r.data) as Employee).filter(e=>e.id!==actor.id&&e.accessEnabled!==false&&!e.cashDisabled&&!isEmil(e)).map(e=>({id:e.id,name:e.name,login:e.login}))},{headers:{'Cache-Control':'no-store'}});
+  const rewards=actor.role==='chief_logistic'?await rewardsForCash(d,actor.id):undefined;
+  return Response.json({balance:balance?.balance||0,operations:rows.results,rewards,recipients:staff.results.map(r=>JSON.parse(r.data) as Employee).filter(e=>e.id!==actor.id&&e.accessEnabled!==false&&!e.cashDisabled&&!isEmil(e)).map(e=>({id:e.id,name:e.name,login:e.login}))},{headers:{'Cache-Control':'no-store'}});
  }catch(e){return Response.json({error:e instanceof z.ZodError?e.issues.map(i=>i.message).join('; '):e instanceof Error?e.message:'Не удалось сохранить операцию'},{status:400});}
 }
 export const GET=authenticated(handle);

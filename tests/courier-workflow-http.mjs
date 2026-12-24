@@ -1,3 +1,4 @@
+import {groupCourierHistory} from '../lib/courier-rewards.ts';
 import {applyPremiumStages,payPeriod,nextPremiumPreview} from '../lib/premium-ledger.ts';
 import {orderFinancialGroup} from '../lib/order-premium-stage.ts';
 import {premiumOrders} from '../lib/premium-orders.ts';
@@ -61,7 +62,8 @@ try{
   if(read){await call('courier','/api/crm',{action:'readReminder',id:notice.id});const seen=(await call('courier')).data.reminders.find(r=>r.id===notice.id);assert.ok(seen.readAt);assert.equal(courierReminderNeedsAction(seen,order(id)),false);}
   return notice.id;
  }
- async function assembled(id){await act(id,'operator',{action:'transition',to:'confirm'});await act(id,'logistic',{action:'transition',to:'extra'},400);await act(id,'logistic',{action:'transition',to:'refused',reason:'No'},400);await act(id,'logistic',{action:'transition',to:'packing'});await act(id,'logistic',{action:'transition',to:'shipping',courierId:'courier'},400);await act(id,'logistic',{action:'markPackingWaybill'});await act(id,'logistic',{action:'transition',to:'shipping',courierId:'courier'});assert.equal(order(id).status,'packing');assert.equal(order(id).shippedAt,undefined);}
+ const reward=(amount=600)=>({action:'saveOrder',changes:[{action:'saveCourierReward',amount}]});
+ async function assembled(id){await act(id,'operator',{action:'transition',to:'confirm'});await act(id,'logistic',{action:'transition',to:'extra'},400);await act(id,'logistic',{action:'transition',to:'refused',reason:'No'},400);await act(id,'logistic',{action:'transition',to:'packing'});await act(id,'logistic',{action:'transition',to:'shipping',courierId:'courier'},400);await act(id,'logistic',reward());await act(id,'logistic',{action:'markPackingWaybill'});await act(id,'logistic',{action:'transition',to:'shipping',courierId:'courier'});assert.equal(order(id).status,'packing');assert.equal(order(id).shippedAt,undefined);}
  const reviewId=await create();
  await act(reviewId,'operator',{action:'transition',to:'confirm'});
  const reviewOrder=order(reviewId),reviewClient=reviewOrder.clientId;
@@ -284,7 +286,7 @@ try{
   await act(switchId,'logistic',{action:'contact',contact:'callback',reason:'Later',due:hours(1)});
   const action=from==='russian_post'?{action:'updateDelivery',delivery:'moscow_courier'}:{action:'updateOrder',delivery:'moscow_courier',addressConfirmed:true};
   await act(switchId,'logistic',action);const switched=order(switchId);assert.equal(switched.status,'packing');assert.equal(switched.extra,false);assert.equal(switched.due,'');assert.equal(switched.noAnswerDeadline,undefined);assert.equal(switched.confirmationStartedAt,undefined);assert.equal(switched.packingWaybillAt,undefined);assert.equal(switched.deliveryChange.to,'moscow_courier');
-  await act(switchId,'logistic',{action:'markPackingWaybill'});await act(switchId,'logistic',{action:'transition',to:'shipping',courierId:'courier'});await act(switchId,'courier',{action:'courierAccept',confirmed:true});assert.equal(order(switchId).courier.phase,'confirmation');
+  await act(switchId,'logistic',reward());await act(switchId,'logistic',{action:'markPackingWaybill'});await act(switchId,'logistic',{action:'transition',to:'shipping',courierId:'courier'});await act(switchId,'courier',{action:'courierAccept',confirmed:true});assert.equal(order(switchId).courier.phase,'confirmation');
  }
  const firstId=await create();
  await act(firstId,'operator',{action:'updateOrder',delivery:'russian_post',items:order(firstId).items,addressConfirmed:true},400);
@@ -553,6 +555,12 @@ try{
   assert.equal(order(cardId).moscowCardExpected,true);
   assert.equal(order(cardId).paymentReceivedAt,undefined);
   await act(cardId,'logistic',{action:'markPackingWaybill'});
+  await act(cardId,'logistic',{action:'transition',to:'shipping',courierId:'courier'},400);
+  await act(cardId,'logistic',{action:'saveOrder',changes:[{action:'updateLogisticComment',text:'missing fee'}]},400);
+  await act(cardId,'logistic',reward(0),400);
+  await act(cardId,'operator',reward(),400);
+  await act(cardId,'chief',reward(625.5));
+  assert.equal(order(cardId).courierReward,625.5);
   await act(cardId,'logistic',{action:'transition',to:'shipping',courierId:'courier'});
   const courierOrder=async()=> (await call('courier')).data.orders.find(o=>o.id===cardId);
   assert.equal((await courierOrder()).moscowCardExpected,true);
@@ -609,6 +617,54 @@ try{
   assert.equal(premiumOrders([order(cashId)],operator,staff).length,0);
   await act(cashId,'chief',{action:'receivePayment'});
   assert.equal(db.prepare('SELECT amount FROM cash_operations WHERE order_id=?').get(cashId).amount,1000000);
+  const ledger=async()=> (await call('chief','/api/cash')).data;
+  const before=await ledger();
+  const taskId='task:courier-fee:'+cardId;
+  assert.ok((await call('chief')).data.tasks.some(t=>t.id===taskId&&t.title.includes(cardId)&&t.text.includes('625')));
+  assert.ok(!(await call('logistic')).data.tasks.some(t=>t.id===taskId));
+  const pending=before.rewards.find(r=>r.order_id===cardId);
+  assert.equal(pending.fee,62550);
+  assert.equal(pending.method,'card');
+  assert.equal(before.rewards.find(r=>r.order_id===cashId).fee,60000);
+  assert.equal(groupCourierHistory(before.operations,before.rewards)[0].pending,true);
+  const pay=(id,fee)=>({action:'payCourier',orderId:id,courierId:'courier',paidAt:order(id).redeemedAt,fee,confirmed:true});
+  await call('chief','/api/cash',pay(cardId,1),400);
+  await call('chief','/api/cash',{...pay(cardId,62550),confirmed:false},400);
+  await call('logistic','/api/cash',pay(cardId,62550),403);
+  assert.equal((await ledger()).balance,before.balance);
+  await call('chief','/api/cash',pay(cardId,62550));
+  await call('chief','/api/cash',pay(cardId,62550),400);
+  assert.ok(!(await call('chief')).data.tasks.some(t=>t.id===taskId));
+  await call('chief','/api/cash',pay(cashId,60000));
+  const after=await ledger();
+  assert.equal(after.balance,before.balance-62550-60000);
+  const rows=groupCourierHistory(after.operations,after.rewards);
+  const pair=rows.find(r=>r.reward?.order_id===cashId);
+  assert.equal(pair.receipt.amount,1000000);assert.equal(pair.expense.amount,60000);
+  assert.equal(pair.pending,false);
+  const direct=rows.find(r=>r.reward?.order_id===cardId);
+  assert.equal(direct.receipt,undefined);assert.equal(direct.expense.amount,62550);
+  assert.equal(after.operations.filter(o=>o.id==='courier-fee:'+cardId).length,1);
+  // Parcels already dispatched before rollout can still be delivered. A chief
+  // enters the missing amount once, without re-opening the paid order.
+  const legacy=await create();await assembled(legacy);
+  db.prepare("UPDATE orders SET data=json_remove(data,'$.courierReward'),version=version+1 WHERE id=?").run(legacy);
+  await act(legacy,'courier',{action:'courierAccept',confirmed:true});
+  await act(legacy,'courier',{action:'courierWorkflow',operation:'confirm'});
+  await act(legacy,'courier',{...paid,paymentMethod:'cash'});
+  const oldLedger=await ledger();
+  assert.equal(oldLedger.rewards.find(r=>r.order_id===legacy).fee,null);
+  await call('chief','/api/cash',pay(legacy,0),400);
+  await call('chief','/api/cash',pay(legacy,40000));
+  await call('chief','/api/cash',pay(legacy,45000),400);
+  assert.equal((await ledger()).balance,oldLedger.balance-40000);
+  assert.equal(courierBalance([order(legacy)],'courier').cash,10000);
+  await act(legacy,'chief',{action:'receivePayment'});
+  const legacyLedger=await ledger();
+  const legacyPair=groupCourierHistory(legacyLedger.operations,legacyLedger.rewards).find(r=>r.reward?.order_id===legacy);
+  assert.equal(legacyPair.receipt.amount,1000000);assert.equal(legacyPair.expense.amount,40000);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM courier_rewards r JOIN orders o ON o.id=r.order_id WHERE json_extract(o.data,'$.status')='returned'").get().n,0);
+  console.log('Courier rewards: required fee, permissions, tasks, grouping, exact amount and one expense per order passed.');
   console.log('Moscow card payment: permissions, changes, cash fallback, direct receipt, duplicate guards and premium period rollover passed.');
  }
  console.log('Cash handover: assigned courier only, confirmation, unchanged accountability/cash, duplicate protection, logistics notice and separate chief receipt passed.');
