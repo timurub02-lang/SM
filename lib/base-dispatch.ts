@@ -105,7 +105,18 @@ export async function runBaseDispatch(d:Db,request:typeof fetch=fetch,now=new Da
   }catch(e){const error=e instanceof Error?e.message:'Ошибка импорта';await d.batch([d.prepare("UPDATE base_dispatch_imports SET state='unknown',error=? WHERE id=?").bind(error,id),d.prepare("UPDATE base_dispatch_items SET state='unknown',error=? WHERE job_id=? AND state='sending' AND client_id IN (SELECT json_extract(value,'$.clientId') FROM json_each(?))").bind(error,batch.job_id,batch.data)]);return {sent:0};}
  }
  try{
-  const status=await api('/leads/import/'+batch.upload_id);if(status?.state!=='loaded')return {sent:0};
+  const status=await api('/leads/import/'+batch.upload_id);
+  if(status?.state==='failed'){
+   // A terminal failure must not block other jobs. Retry only proven empty imports.
+   let empty=false;
+   if(status.inserted_count===0)try{empty=(await pages('stored_file_id='+encodeURIComponent(batch.upload_id),JSON.parse(batch.data).length)).length===0;}catch{/* Unverifiable failure stays locked for review, not for the whole queue. */}
+   const failures=await d.prepare("SELECT COUNT(*) AS n FROM base_dispatch_imports WHERE job_id=? AND state='failed'").bind(batch.job_id).first();
+   const retry=empty&&Number(failures?.n||0)<2,state=retry?'pending':empty?'failed':'unknown';
+   const error=retry?'СК завершил импорт с ошибкой без добавления контактов. Повтор в очереди':empty?'СК повторно отклонил импорт. Требуется проверка':'СК завершил импорт с ошибкой; возможна частичная загрузка. Повтор запрещён';
+   await d.batch([d.prepare("UPDATE base_dispatch_imports SET state='failed',error=? WHERE id=?").bind(error,batch.id),d.prepare("UPDATE base_dispatch_items SET state=?,error=?,updated_at=? WHERE job_id=? AND state='sending' AND client_id IN (SELECT json_extract(value,'$.clientId') FROM json_each(?))").bind(state,error,now.toISOString(),batch.job_id,batch.data)]);
+   return {sent:0};
+  }
+  if(status?.state!=='loaded')return {sent:0};
   const expected=JSON.parse(batch.data) as {clientId:string;phone:string;name:string;city:string}[];
   // SK intersects these filters. Scanning the whole project can outlive the worker timeout.
   const filters=new URLSearchParams({stored_file_id:String(batch.upload_id),call_project_id:String(batch.project)});
