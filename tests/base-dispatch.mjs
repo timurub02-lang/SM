@@ -130,3 +130,35 @@ console.log('HTML-escaped SK text accepted; real mismatches blocked; no resend o
  await db.prepare("UPDATE clients SET data=json_set(data,'$.owner','op') WHERE id='79990000000'").run();
  db.close();
 }
+
+// Terminal failed imports must release the queue, with bounded retries only after zero-result proof.
+for(const scenario of ['empty','partial','listed','missing-count','proof-error']){
+ const db=openDatabase(':memory:');
+ await db.prepare('CREATE TABLE clients(id TEXT PRIMARY KEY,phone TEXT UNIQUE,data TEXT,version INTEGER DEFAULT 1)').run();
+ await db.prepare('CREATE TABLE settings(id TEXT PRIMARY KEY,data TEXT)').run();
+ await db.prepare("INSERT INTO settings VALUES('skorozvon','{}')").run();
+ for(const id of ['a','b'])await db.prepare('INSERT INTO clients(id,phone,data) VALUES(?,?,?)').bind(id,id,JSON.stringify({name:id,phone:id==='a'?'79990000001':'79990000002',sheet:'П',baseType:'M',owner:''})).run();
+ await queueBaseDispatch(db,{base:'M',sheet:'П',project:'1',count:1},new Date('2026-10-03T09:00:00Z'));
+ await queueBaseDispatch(db,{base:'M',sheet:'П',project:'2',count:1},new Date('2026-10-03T09:01:00Z'));
+ let posts=0;
+ const request=async(u,o)=>{
+  if(u.includes('oauth'))return Response.json({access_token:'test'});
+  if(o.method==='POST'){posts++;return Response.json({id:posts});}
+  if(u.includes('/leads/import/'))return Response.json({state:'failed',...(scenario==='missing-count'?{}:{inserted_count:scenario==='partial'?1:0})});
+  assert.ok(new URL(u).searchParams.has('stored_file_id'));assert.ok(!new URL(u).searchParams.has('call_project_id'));
+  if(scenario==='proof-error')return new Response('unavailable',{status:503});
+  return Response.json({data:scenario==='listed'&&new URL(u).searchParams.get('page')==='1'?[{id:99}]:[]});
+ };
+ await runBaseDispatch(db,request,new Date('2026-10-03T09:02:00Z'));
+ assert.equal((await db.prepare("SELECT state FROM base_dispatch_items WHERE client_id='a'").first()).state,scenario==='empty'?'pending':'unknown');
+ await runBaseDispatch(db,request,new Date('2026-10-03T09:03:00Z'));
+ assert.equal(posts,2,'other job progresses without resending the first job');
+ if(scenario==='empty'){
+  for(let i=0;i<4;i++)await runBaseDispatch(db,request,new Date('2026-10-03T09:04:00Z'));
+  assert.equal(posts,6);assert.equal((await db.prepare("SELECT count(*) n FROM base_dispatch_items WHERE state='failed'").first()).n,2);
+  await runBaseDispatch(db,request,new Date('2026-10-03T09:05:00Z'));assert.equal(posts,6);
+ }else{await runBaseDispatch(db,request,new Date('2026-10-03T09:04:00Z'));assert.equal(posts,2);}
+ assert.equal((await db.prepare("SELECT count(*) n FROM clients WHERE json_extract(data,'$.distributedAt') IS NOT NULL").first()).n,0);
+ db.close();
+}
+console.log('Failed import queue isolation, empty proof, partial-result protection and bounded retry passed');
