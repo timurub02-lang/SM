@@ -1180,3 +1180,19 @@ body.large-order-text [data-slot=dialog-close]{width:44px;height:44px;min-width:
 .review-actions-layout>.order-main-actions:not([hidden]){min-width:0;grid-template-columns:minmax(0,1fr)}
 @media(max-width:1100px){.review-actions-layout{grid-template-columns:minmax(0,1fr)}}
 .large-order-text .review-actions-layout{grid-template-columns:minmax(0,1fr)}
+
+/* Moscow courier — payment preference is separate from the payment receipt. */
+.order-detail-tabs:has(.moscow-card-toggle){flex-direction:row;align-items:center;flex-wrap:wrap;gap:12px}
+button.secondary.moscow-card-toggle{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;flex-shrink:0}
+button.secondary.moscow-card-toggle[aria-pressed=true],
+.courier-confirm .courier-payment-options label:has(input:checked){
+ background:#eeebff;color:#5133ac;border:1px solid #9279ef;box-shadow:0 0 0 3px #8b70e529;font-weight:650
+}
+.courier-app .courier-orders .courier-order.courier-card-order{border:2px solid #8361e8;box-shadow:inset 5px 0 #7551dc}
+.courier-card-tag{display:inline-flex;align-items:center;width:fit-content;gap:7px;align-self:start;padding:5px 10px;border-radius:8px;background:#6542cb;color:white;font-size:15px;font-weight:650;line-height:1.45}
+.courier-design-tiles .courier-card-tag{margin-bottom:12px}
+.courier-confirm .courier-payment-options{display:grid;gap:12px;min-width:0}
+.courier-confirm .courier-payment-options label{display:flex;flex-direction:row;align-items:center;gap:10px;padding:14px;border:1px solid #dbe3ee;border-radius:12px;background:white;color:#22314c;font-size:17px;font-weight:550;cursor:pointer}
+.courier-confirm .courier-payment-options input[type=radio]{appearance:auto;width:20px;height:20px;min-height:0;margin:0 0 0 auto;padding:0;accent-color:#7251d8;cursor:pointer}
+.courier-confirm .courier-payment-options label:focus-within{outline:2px solid #7251d8;outline-offset:2px}
+.courier-confirm .courier-payment-options p{font-size:15px;line-height:1.5}

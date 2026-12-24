@@ -101,6 +101,7 @@ export function courierWaitingSince(o:Order,now=Date.now()){
 export function courierLabel(o:Order){
  const stage=courierStage(o),c=o.courier;
  if(o.delivery!=='moscow_courier')return '';
+ if(o.courierPaidByCard&&o.status==='redeemed')return 'Оплачено картой · без передачи наличных';
  if(!c){
   if(o.status==='refused')return 'Заказ отменён';
   if(o.status==='redeemed')return o.paymentReceivedAt?'Деньги приняты логистом':'Оплачен · ожидается приём денег';
@@ -163,9 +164,20 @@ export function cancelCourierWork(o:Order,at:string){
 export const canEditRecalledCourierOrder=(o:Order,e:Pick<Employee,'id'|'role'|'department'>,staff:Employee[]=[])=>o.delivery==='moscow_courier'&&!o.courier&&['packing','rework'].includes(o.status)&&!!o.courierRecall?.completedAt&&!o.packingWaybillAt&&(e.role==='admin'||isOrderOperator(e,o,staff));
 export const canEditMoscowOrderDetails=(employee:Pick<Employee,'role'>,order:Pick<Order,'delivery'|'status'>)=>['admin','logistic','chief_logistic'].includes(employee.role)&&order.delivery==='moscow_courier'&&!['redeemed','returned','refused'].includes(order.status);
 export const canEditCourierOrder=(o:Order,e:Pick<Employee,'id'|'role'|'department'>,staff:Employee[]=[])=>o.delivery==='moscow_courier'&&o.courier?.phase==='operator'&&o.status==='rework'&&(e.role==='admin'||isOrderOperator(e,o,staff));
-export type CourierCommand={action:'courierAccept'|'courierWorkflow';operation?:'handoverMoney'|'confirm'|'toOperator'|'resume'|'recall'|'returnRecall'|'receiveRecall'|'requestRepack'|'doorRefusal'|'claimDoor'|'resolveDoor';deliveryInstruction?:CourierAssignment['deliveryInstruction'];reason?:string;confirmed?:boolean;result?:'deliver'|'return'};
+export function canPlanCardPayment(o:Order,role:Employee['role']){
+ return role==='chief_logistic'&&o.delivery==='moscow_courier'&&!o.zvd&&!o.paymentReceivedAt&&!o.importedPayment&&!o.priorPremiumPaid?.paymentAccepted
+  &&!courierDoorRefusal(o)&&!['check','redeemed','returned','refused'].includes(o.status);
+}
+export type CourierCommand={action:'courierAccept'|'courierWorkflow';cardExpected?:boolean;operation?:'planCardPayment'|'handoverMoney'|'confirm'|'toOperator'|'resume'|'recall'|'returnRecall'|'receiveRecall'|'requestRepack'|'doorRefusal'|'claimDoor'|'resolveDoor';deliveryInstruction?:CourierAssignment['deliveryInstruction'];reason?:string;confirmed?:boolean;result?:'deliver'|'return'};
 // Shared by the API and tests; ordinary shipping cannot bypass this workflow.
 export function applyCourierCommand(order:Order,p:CourierCommand,e:Pick<Employee,'id'|'role'|'name'|'department'>,policy:OrderPolicy,at:string,staff:Employee[]=[]){
+ if(p.operation==='planCardPayment'){
+  if(p.action!=='courierWorkflow'||!canPlanCardPayment(order,e.role)||typeof p.cardExpected!=='boolean')throw Error('Отметку об оплате картой может изменить только главный логист до завершения доставки по Москве');
+  const next={...order,updatedAt:at};
+  if(p.cardExpected)next.moscowCardExpected=true;
+  else delete next.moscowCardExpected;
+  return {order:next,text:p.cardExpected?'Главный логист указал оплату картой при доставке':'Главный логист снял отметку об оплате картой'};
+ }
  if(p.operation==='handoverMoney'){
   if(p.action!=='courierWorkflow'||e.role!=='courier'||order.courier?.id!==e.id||!order.courier.acceptedAt||courierStage(order)!=='money'||order.importedPayment)throw Error('Передача денег доступна только курьеру своего оплаченного заказа');
   if(p.confirmed!==true)throw Error('Подтвердите фактическую передачу денег логисту');
