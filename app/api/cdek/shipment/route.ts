@@ -13,7 +13,8 @@ import {eligibleRecipientPoint} from '@/lib/cdek-points';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
 import {cdekToken} from '@/lib/cdek';
-import {courierRetryCityCode,importedCdekShipment,shipmentFormSchema,shipmentPayload,shipmentResult,cdekErrors,deletionRequestKey,type Shipment} from '@/lib/cdek-shipment';
+import {courierCityCode} from '@/lib/cdek-locality';
+import {importedCdekShipment,shipmentFormSchema,shipmentPayload,shipmentResult,cdekErrors,deletionRequestKey,type Shipment} from '@/lib/cdek-shipment';
 import {money,isLogistic,type Order,type Client,type Employee} from '@/lib/crm';
 import {isDepartmentOrder} from '@/lib/department-orders';
 import {basketAmount} from '@/lib/basket-total';
@@ -156,14 +157,14 @@ async function handlePOST(req:Request){
    const senderAlias=managerRow?String(JSON.parse(managerRow.data).alias||"").trim():"";
    if(!senderAlias)throw Error("Укажите псевдоним оператора в карточке сотрудника перед выгрузкой в СДЭК");
    const t=c.order.cdekTariff!,routing=await orderRouting(c.order);
-   const payload=shipmentPayload(c.order,JSON.parse(clientRow.data) as Client,products.results.map(x=>JSON.parse(x.data)),form,senderAlias,routing.config.shipmentComment);
    const slot=routing.choice?.slot??t.slot,account=routing.accounts.find(a=>a.slot===slot)?.name||t.account;
    if(!routing.accounts.some(a=>a.configured&&a.slot===slot))throw Error('СДЭК: пересчитайте доставку с аккаунтом этого отдела');
    const api=await apiFor(slot);
-   if('to_location' in payload&&c.shipment?.state==='invalid'&&c.shipment.error?.includes('v2_recipient_location_not_recognized')){
-    const code=await courierRetryCityCode(c.order.addressParts,async path=>json(await api(path)));
-    Object.assign(payload.to_location,{code});
-   }
+   // Verify old quotes too, before reserving a shipment or allocating a phone.
+   const cityCode=c.order.delivery==='cdek_courier'
+    ?await courierCityCode(c.order.addressParts,async path=>json(await api(path)))
+    :undefined;
+   const payload=shipmentPayload(c.order,JSON.parse(clientRow.data) as Client,products.results.map(x=>JSON.parse(x.data)),form,senderAlias,routing.config.shipmentComment,cityCode);
    for(const [code,side] of [[form.shipmentPoint,'sender'],[form.deliveryPoint,'recipient']]){
     if(side==='sender'&&t.params.originMode!=='warehouse'||side==='recipient'&&c.order.delivery!=='cdek_pickup')continue;
     const filters=new URLSearchParams({code,country_code:'RU',type:'PVZ',weight_max:String(Math.ceil(t.params.weight)),length:String(t.params.length),width:String(t.params.width),height:String(t.params.height)});

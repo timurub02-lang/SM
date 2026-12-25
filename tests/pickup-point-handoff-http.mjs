@@ -63,6 +63,8 @@ try{
  await call('other-head',estimate,newDraft,403);
  assert.deepEqual((await call('op',pickupQuery.replace('point=MSK1','point=NO-COD'))).data,{min:null,max:null});
  const upstream=JSON.parse(readFileSync(upstreamFile,'utf8'));
+ const estimates=upstream.calls.filter(c=>c.path==='/v2/calculator/tarifflist');
+ assert.deepEqual(estimates.slice(-3).map(c=>c.body.to_location.code),[undefined,44,44]);
  writeFileSync(upstreamFile,JSON.stringify({...upstream,tariffs:[]}));
  assert.deepEqual((await call('op',pickupQuery)).data,{min:null,max:null});
  assert.equal(db.prepare("SELECT id FROM settings WHERE id='cdek-quote-post'").get(),undefined);

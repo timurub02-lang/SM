@@ -25,7 +25,7 @@ const options=await recipientPoints(new URLSearchParams({postal_code:address.pos
 });
 const selected=tariffPoint(options,'MUR9');
 assert.equal(selected.code,'MUR9');
-assert.equal(calculationPayload({originPostalCode:'101000',weight:0.875},selected.postalCode).to_location.postal_code,'183032');
+assert.equal(calculationPayload({delivery:'cdek_pickup',originPostalCode:'101000',weight:0.875},selected.postalCode).to_location.postal_code,'183032');
 assert.equal(address.postalCode,'184382');
 assert.throws(()=>tariffPoint(options,'blocked'),/выберите доступный/);
 assert.throws(()=>tariffPoint(options,'local'),/индекс ПВЗ/);

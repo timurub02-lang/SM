@@ -14,7 +14,7 @@ import {hashPassword} from '../lib/auth-crypto.ts';
 const dir=mkdtempSync(join(tmpdir(),'crm-cdek-delete-')),file=join(dir,'upstream.json'),db=new DatabaseSync(join(dir,'test.sqlite'));
 const port=process.env.CDEK_TEST_PORT||'3096',base='http://127.0.0.1:'+port,origin='https://crm.test',password='synthetic-password-123';
 const upstream=()=>JSON.parse(readFileSync(file,'utf8')),change=fn=>{const s=upstream();fn(s);writeFileSync(file,JSON.stringify(s));};
-writeFileSync(file,JSON.stringify({mode:'pending',orders:{},calls:[]}));
+writeFileSync(file,JSON.stringify({mode:'pending',orders:{},calls:[],cities:[{city:'Другой',code:33},{city:'Москва',code:44}]}));
 let server,logs='';
 try{
  db.exec(readFileSync(new URL('../drizzle/0000_cynical_monster_badoon.sql',import.meta.url),'utf8'));for(const sql of [...authSchema,...inventorySQL])db.exec(sql);
@@ -101,7 +101,7 @@ try{
  assert.equal(upstream().calls.filter(x=>x.path==='/v2/orders'&&x.method==='POST').length,0,'Masking outage must block CDEK create');
  db.prepare("INSERT INTO settings VALUES('phone-replacement-health',?)").run(JSON.stringify({at:new Date().toISOString(),numbers:['79000000098']}));
  const corrected=readOrder(f.order.id);r=await call(path,'admin',{action:'create',orderId:f.order.id,version:corrected.version,form:JSON.parse(archived[0].data).form});assert.equal(r.status,200,r.text);assert.equal(r.data.shipment.state,'ready');assert.notEqual(r.data.shipment.uuid,f.uuid);assert.equal(r.data.shipment.printId,undefined);assert.equal(r.data.shipment.downloadedAt,undefined);
- const created=upstream().calls.find(x=>x.path==='/v2/orders'&&x.method==='POST');assert.equal(created.body.number,f.order.id,'Reuse CRM number after confirmed deletion');assert.equal(created.body.recipient.phones[0].number,'+79000000098');assert.equal(shipment(f.order.id).recipientPhone,'+79000000098');assert.equal(db.prepare('SELECT uses FROM replacement_numbers').get().uses,1);
+ const created=upstream().calls.find(x=>x.path==='/v2/orders'&&x.method==='POST');assert.equal(created.body.to_location.code,44,'Legacy quote must also export with the verified code');assert.equal(created.body.number,f.order.id,'Reuse CRM number after confirmed deletion');assert.equal(created.body.recipient.phones[0].number,'+79000000098');assert.equal(shipment(f.order.id).recipientPhone,'+79000000098');assert.equal(db.prepare('SELECT uses FROM replacement_numbers').get().uses,1);
  db.prepare("UPDATE settings SET data=json_set(data,'$.enabled',json('false')) WHERE id='phone-replacement'").run();
  // CDEK refusal leaves the order, invoice and stock unchanged.
  const reject=fixture('SM-REJECT');change(s=>s.mode='reject');r=await remove(reject.order.id);assert.equal(r.data.shipment.state,'ready');assert.match(r.data.shipment.error,/Warehouse/);assert.equal(readOrder(reject.order.id).status,'shipping');assert.equal(readOrder(reject.order.id).cdekReturnedAt,undefined);assert.equal(notices(reject.order.id).length,2);assert.match(JSON.parse(notices(reject.order.id)[0].data).text,/Warehouse/);
@@ -179,6 +179,39 @@ try{
  assert.equal(exported.data.shipment.form.deliveryPoint,'PVZ-ONE');
  assert.equal(upstream().calls.filter(c=>c.path==='/v2/orders'&&c.method==='POST').at(-1).body.delivery_point,'PVZ-ONE');
  console.log('Quote PVZ passed: available points, required selection, saved address/hours, confirmation and authoritative export point.');
+ // Shared index: never create a shipment by postal code alone or trust a client-supplied code.
+ const locality=fixture('SM-LOCALITY').order;
+ db.prepare('DELETE FROM settings WHERE id=?').run('cdek-shipment-'+locality.id);
+ const door={...locality,status:'packing',delivery:'cdek_courier',cdekStatus:undefined,cdekTransferredAt:undefined,shippedAt:undefined,cdekTariff:undefined};
+ db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify(door),door.id);
+ const doorInput={...quoteInput,orderId:door.id,delivery:'cdek_courier',recipientCityCode:999};
+ const cityRows=[{city:'Другой',code:33},{city:'Москва',code:44}];
+ const count=path=>upstream().calls.filter(c=>c.path===path&&c.method==='POST').length;
+ const quotesBefore=count('/v2/calculator/tarifflist'),shipmentsBefore=count('/v2/orders');
+ change(s=>{s.cities=cityRows.slice(0,1);s.tariffs=[{tariff_code:137,tariff_name:'Courier',delivery_mode:3,delivery_sum:400,period_min:1,period_max:2}]});
+ const mismatch=await call('/api/cdek/calculate','logistic',doorInput);
+ assert.equal(mismatch.status,400,mismatch.text);assert.match(mismatch.data.error,/совпадений нет/);
+ assert.equal(count('/v2/calculator/tarifflist'),quotesBefore);
+ change(s=>s.cities=cityRows);
+ const deliveryQuote=await call('/api/cdek/calculate','logistic',doorInput);
+ assert.equal(deliveryQuote.status,200,deliveryQuote.text);
+ assert.equal(upstream().calls.filter(c=>c.path==='/v2/calculator/tarifflist').at(-1).body.to_location.code,44);
+ const deliverySelection=await call('/api/crm','logistic',{action:'selectCdekTariff',id:door.id,version:readOrder(door.id).version,quoteId:deliveryQuote.data.quoteId,code:137});
+ assert.equal(deliverySelection.status,200,deliverySelection.text);
+ assert.equal(readOrder(door.id).cdekTariff.params.recipientCityCode,44);
+ const sendDoor=()=>call(path,'logistic',{action:'create',orderId:door.id,version:readOrder(door.id).version,form:{shipmentPoint:'',deliveryPoint:'',senderAddress:'Synthetic warehouse',payment:'cod',deliveryCost:0,recipientCityCode:999}});
+ for(const cities of [[],[...cityRows,{city:'Москва',code:99}],[{city:'Москва',code:99}]]){
+  change(s=>s.cities=cities);
+  const refused=await sendDoor();
+  assert.equal(refused.status,400,refused.text);assert.match(refused.data.error,/СДЭК (не подтвердил|определил другой)/);
+  assert.equal(shipment(door.id),undefined);assert.equal(count('/v2/orders'),shipmentsBefore);
+ }
+ change(s=>s.cities=cityRows);
+ const sentDoor=await sendDoor();assert.equal(sentDoor.status,200,sentDoor.text);
+ assert.equal(count('/v2/orders'),shipmentsBefore+1);
+ const destination=upstream().calls.filter(c=>c.path==='/v2/orders'&&c.method==='POST').at(-1).body.to_location;
+ assert.equal(destination.code,44);assert.equal(destination.address,door.address);
+ console.log('Courier locality: ambiguous and changed destinations blocked before booking, exact quote and first shipment verified.');
  // Old cached two-copy PDFs are regenerated once, then reused for repeat and batch downloads.
  const printing=fixture('SYNTHETIC-PRINT');
  const previousPrint=shipment(printing.order.id);

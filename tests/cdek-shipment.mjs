@@ -1,4 +1,4 @@
-import {courierRetryCityCode} from '../lib/cdek-shipment.ts';
+import {courierCityCode} from '../lib/cdek-locality.ts';
 import assert from 'node:assert/strict';
 import {shipmentPayload,shipmentFormSchema,shipmentResult,shipmentDeletionResult} from '../lib/cdek-shipment.ts';
 const client={name:'Получатель',phone:'+79991234567'};
@@ -40,7 +40,11 @@ assert.equal(shipmentPayload(order,client,products,{...form,payment:'prepaid'}).
 assert.throws(()=>shipmentPayload(order,client,products,{...form,deliveryPoint:''}),/ПВЗ/);
 assert.throws(()=>shipmentPayload({...order,status:'draft'},client,products,form),/упаковке/);
 assert.throws(()=>shipmentPayload(order,client,[],form),/артикул/);
-const courier=shipmentPayload({...order,delivery:'cdek_courier',cdekTariff:{...order.cdekTariff,params:{...order.cdekTariff.params,delivery:'cdek_courier',originMode:'door'}}},client,products,{...form,senderAddress:'Москва, ул. Складская, д. 1'});
+const courierOrder={...order,delivery:'cdek_courier',cdekTariff:{...order.cdekTariff,params:{...order.cdekTariff.params,delivery:'cdek_courier',originMode:'door'}}};
+const send=code=>shipmentPayload(courierOrder,client,products,{...form,senderAddress:'Москва, ул. Складская, д. 1'},undefined,undefined,code);
+for(const invalid of [undefined,0,-1,'44',2.5])assert.throws(()=>send(invalid),/код населённого пункта/);
+const courier=send(44);
+assert.deepEqual(courier.to_location,{code:44,country_code:'RU',postal_code:'101000',address:order.address});
 assert.equal(courier.comment,payload.comment);assert(!('delivery_point' in courier));assert(!('shipment_point' in courier));assert(courier.to_location);assert(courier.from_location);
 assert.equal(shipmentResult({entity:{uuid:'x'},requests:[{type:'CREATE',state:'ACCEPTED'}]}).state,'pending');
 assert.equal(shipmentResult({entity:{uuid:'x',cdek_number:'123'},requests:[{type:'CREATE',state:'SUCCESSFUL'}]}).state,'ready');
@@ -73,16 +77,27 @@ assert.equal(shipmentResult({entity:{delivery_point:'TEST'}}).deliveryPoint,'TES
 
 const retryAddress={postalCode:'123456',city:'г Тестовый'};
 const directoryCity={city:'Тестовый',code:42};
-assert.equal(await courierRetryCityCode(retryAddress,async path=>{
+assert.equal(await courierCityCode(retryAddress,async path=>{
  const params=new URL(path,'https://example.com').searchParams;
  assert.equal(params.get('postal_code'),retryAddress.postalCode);
  assert.equal(params.get('country_codes'),'RU');
  return [directoryCity];
 }),42);
 for(const cities of [[],[{city:'Другой',code:42}],[directoryCity,{...directoryCity,code:43}]]){
- await assert.rejects(courierRetryCityCode(retryAddress,async()=>cities),/не подтвердил/);
+ await assert.rejects(courierCityCode(retryAddress,async()=>cities),/не подтвердил/);
 }
 
+const locations=[{city:'Заборье',code:1},{city:'Требухино',code:2},{city:'Кельцы',code:3},{city:'Ласково',code:4},{city:'Ласковский',code:5},{city:'Передельцы',code:6}];
+for(const city of ['поселок Ласковский','посёлок Ласковский','п. Ласковский','пос.ЛАСКОВСКИЙ','р-н Тестовый, пос Ласковский']){
+ assert.equal(await courierCityCode({...retryAddress,city},async()=>locations),5);
+}
+assert.equal(await courierCityCode({...retryAddress,city:'с Ласково'},async()=>locations),4);
+assert.equal(await courierCityCode({postalCode:'101000',region:'г Москва'},async()=>[{city:'Москва',code:44}]),44);
+for(const city of ['п Ласковый','тер. СНТ Самородок','г Тестовый, д Другая']){
+ await assert.rejects(courierCityCode({...retryAddress,city},async()=>locations),/совпадений нет/);
+}
+await assert.rejects(courierCityCode(retryAddress,async()=>{throw Error('offline')}),/Повторите попытку/);
+await assert.rejects(courierCityCode({city:'город'},async()=>locations),/индекс/);
 const pickup=shipmentPayload({...order,addressParts:{postalCode:'184382',city:'нп Песчаный'}},client,products,{...form,deliveryPoint:'MUR9'});
 assert.equal(pickup.delivery_point,'MUR9');
 assert.ok(!('to_location' in pickup));

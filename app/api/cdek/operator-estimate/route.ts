@@ -1,3 +1,5 @@
+import {quoteCityCode} from '@/lib/cdek-locality';
+import {clientOrderAddress} from '@/lib/address';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {authenticated} from '@/lib/api-auth';
 import {db} from '@/lib/db';
@@ -64,11 +66,11 @@ export const POST=authenticated(async(req:Request)=>{
  const incoming=draft.incomingId?await incomingForAction(d,draft.incomingId,actor,staff,client.id).catch(()=>null):null;
  if(!incoming&&actor.role!=='admin'&&!assignedClients([client],staff,actor).length)return Response.json({error:'Нет доступа'},{status:403});
  try{
-  return await estimate({id:'',manager:client.owner||incoming?.assignee_id||actor.id,items:draft.items},orderPostalCode(client),'cdek_courier');
+  return await estimate({id:'',addressParts:clientOrderAddress(client).addressParts,manager:client.owner||incoming?.assignee_id||actor.id,items:draft.items},orderPostalCode(client),'cdek_courier');
  }catch{return unavailable();}
 });
 
-async function estimate(order:Pick<Order,'id'|'manager'|'items'>,destination:string,delivery:'cdek_pickup'|'cdek_courier'){
+async function estimate(order:Pick<Order,'id'|'manager'|'items'|'addressParts'>,destination:string,delivery:'cdek_pickup'|'cdek_courier'){
   const d=db();
   const origin=await d.prepare("SELECT json_extract(data,'$.postalCode') postal FROM settings WHERE id='warehouse-address'").first<{postal:string}>();
   if(!origin||!/^\d{6}$/.test(origin.postal)||!/^\d{6}$/.test(destination))throw Error();
@@ -76,9 +78,10 @@ async function estimate(order:Pick<Order,'id'|'manager'|'items'>,destination:str
   const parcel=parcelDefaults(order.items.filter(item=>!isBasketTotal(item)),products);
   // CDEK accepts weight alone when warehouse dimensions are unavailable.
   const params={originPostalCode:origin.postal,weight:cdekParcelWeight,length:parcel?.length||undefined,width:parcel?.width||undefined,height:parcel?.height||undefined};
-  const payload=calculationPayload(params,destination);
   const mode=tariffMode({delivery,originMode:parcel?.originMode||'warehouse'});
   const token=await operatorCdekToken(order);
+  const cityCode=delivery==='cdek_courier'?await quoteCityCode({...order.addressParts,postalCode:destination},token):undefined;
+  const payload=calculationPayload({...params,delivery},destination,cityCode);
   const res=await fetch('https://api.cdek.ru/v2/calculator/tarifflist',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000),cache:'no-store'});
   if(!res.ok)throw Error();
   type Tariff={delivery_mode:number;delivery_sum:number;period_min:number;period_max:number};
