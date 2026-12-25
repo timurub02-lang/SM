@@ -28,49 +28,29 @@ export async function runRedemptionDay(d:Db,now=new Date(),request:typeof fetch=
   const leads=redemptionLeads(snapshot.rows,tomorrow,process.env.CRM_PUBLIC_URL||'https://crm.smanalytics.ru');
   const credentials=await d.prepare("SELECT data FROM settings WHERE id='skorozvon'").first();if(!credentials)throw Error('Скорозвон не подключён');
   const token=await skorozvonToken(JSON.parse(credentials.data),request);
-  async function api(path:string,body?:any,method=body===undefined?'GET':'POST'){const r=await request('https://api.skorozvon.ru/api/v2/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(20000),redirect:'error'});if(!r.ok)throw Error('Скорозвон: ошибка '+r.status);const text=(await r.text()).trim();return text?JSON.parse(text):null;}
+  async function api(path:string,body?:any){const r=await request('https://api.skorozvon.ru/api/v2/'+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(20000),redirect:'error'});if(!r.ok)throw Error('Скорозвон: ошибка '+r.status);return await r.json() as any;}
   async function pages(path:string){if(path.startsWith('leads?'))path+='&order[column]=leads.id&order[direction]=asc';const out:any[]=[],seen=new Set();for(let page=1;page<=10000;page++){const v=await api(path+(path.includes('?')?'&':'?')+'length=100&page='+page),rows=Array.isArray(v)?v:v.data;if(!Array.isArray(rows))throw Error('Неверный список СК');for(const row of rows){if(seen.has(String(row.id)))throw Error('Повтор страницы СК');seen.add(String(row.id));out.push(row);}if(Array.isArray(v)||rows.length<100||v.pagination&&page>=Number(v.pagination.total_pages))return out;}throw Error('Список СК слишком большой');}
   const projects=await pages('call_projects');if(!projects.some(p=>String(p.id)===cfg.projectId))throw Error('Выбранный проект СК не найден');
-  const old=await pages('leads?call_project_id='+cfg.projectId);
-  const expected=new Map(leads.map(x=>[x.custom_fields.FIELD_50000022937,x]));
-  if(expected.size!==leads.length)throw Error('Повтор заказа в подготовленной партии');
-  const reused=new Map<string,any>();
-  for(const row of old){
-   const key=String(row.custom_fields?.FIELD_50000022937||''),wanted=expected.get(key);
-   if(!wanted||reused.has(key))continue;
-   const phones=typeof row.phones==='string'?row.phones.split(','):row.phones;
-   if(!Array.isArray(phones)||!phones.some(p=>normalizePhone(String(p))===normalizePhone(wanted.phones[0]))||String(row.external_id)!==String(wanted.external_id))throw Error('Телефон или трек существующего заказа СК не совпал');
-   reused.set(key,row);
+  if(cfg.projectId!=='50000192327')throw Error('Полная перезагрузка разрешена только для проекта Выкуп AI');
+  if(new Set(leads.map(x=>x.custom_fields.FIELD_50000022937)).size!==leads.length)throw Error('Список заказов содержит повторы');
+  const old=await pages('leads?call_project_id='+cfg.projectId),ids=new Set(old.map(x=>String(x.id)));
+  // Bulk deletion affects a contact everywhere. Never delete a contact shared by another project.
+  if(ids.size){
+   const phones=[...new Set(old.flatMap(row=>{const values=typeof row.phones==='string'?row.phones.split(','):row.phones;if(!Array.isArray(values)||!values.length||values.some(p=>!String(p).trim()))throw Error('У старого контакта нет телефона для проверки других проектов');return values.map(p=>String(p).trim());}))];
+   for(const project of projects){if(String(project.id)===cfg.projectId)continue;for(let i=0;i<phones.length;i+=80){
+    const query=new URLSearchParams({call_project_id:String(project.id),filter_phones:phones.slice(i,i+80).join(',')});
+    const other=await pages('leads?'+query);if(other.some(x=>ids.has(String(x.id))))throw Error('В проекте есть общие контакты с другим проектом. Очистка остановлена');
+   }}
   }
-  const selected=new Set([...reused.values()].map(row=>String(row.id)));
-  const obsolete=old.filter(row=>!selected.has(String(row.id)));
-  const missing=leads.filter(row=>!reused.has(row.custom_fields.FIELD_50000022937));
   const beforeWrite=async()=>{const current=await redemptionConfig(d);if(!current.automatic||current.projectId!==cfg.projectId)throw Error('Отправка остановлена в настройках');};
   async function poll(path:string,finished:string,states:string[]){for(let i=0;i<120;i++){const v=await api(path);if(v.errors?.length)throw Error('СК сообщил об ошибке обработки');if(v.state===finished)return v;if(!states.includes(v.state))throw Error('Неизвестное состояние задания СК');await pause(5000);}throw Error('Обработка СК не завершена. Повторная отправка заблокирована');}
-  await journal('running','',{leads,oldContacts:old,imports:[],reusedIds:[...selected]});
-  // Cases belong to this project; deleting leads would also remove shared cards and history.
-  if(obsolete.length){await beforeWrite();await journal('closing');await api('call_projects/'+cfg.projectId+'/update_leads',{leads:Object.fromEntries(obsolete.map(row=>[String(row.id),'completed']))});}
-  for(const [key,row] of reused){
-   const wanted=expected.get(key)!;
-   if(row.name!==wanted.name||row.comment!==wanted.comment||row.homepage!==wanted.homepage||Object.entries(wanted.custom_fields).some(([k,v])=>String(row.custom_fields?.[k]??'')!==v)){
-    await beforeWrite();await journal('updating');await api('leads/'+row.id,{...wanted,custom_fields:{...row.custom_fields,...wanted.custom_fields}},'PUT');await pause(200);
-   }
-  }
-  if(reused.size){await beforeWrite();await journal('reopening');await api('call_projects/'+cfg.projectId+'/update_leads',{leads:Object.fromEntries([...reused.values()].map(row=>[String(row.id),'new']))});}
-  for(let i=0;i<missing.length;i+=100){if(i)await pause(31000);await beforeWrite();await journal('sending','',{batch:i});const uploaded=await api('leads/import',{call_project_id:cfg.projectId,duplicates:'ignore',data:missing.slice(i,i+100)});if(!uploaded.id)throw Error('СК не подтвердил импорт');snapshot.imports.push(uploaded.id);await journal('waiting');const status=await poll('leads/import/'+uploaded.id,'loaded',['enqueued','processing','duplicates','indexing']);if(Number(status.invalid_count)||Number(status.invalid_phones)||Number(status.duplicates_count))throw Error('Часть контактов СК не принята');}
-  if(obsolete.length||reused.size){
-   let closed=false;
-   for(let i=0;i<12;i++){
-    const completed=new Set((await pages('leads?call_project_id='+cfg.projectId+'&case_state=completed')).map(row=>String(row.id)));
-    const failed=new Set((await pages('leads?call_project_id='+cfg.projectId+'&case_state=failed')).map(row=>String(row.id)));
-    if(obsolete.every(row=>completed.has(String(row.id)))&&[...selected].every(id=>!completed.has(id)&&!failed.has(id))){closed=true;break;}
-    await pause(5000);
-   }
-   if(!closed)throw Error('СК ещё не подтвердил завершение старых заданий и возврат актуальных в обзвон');
-  }
-  const actual=await pages('leads?call_project_id='+cfg.projectId);
-  for(const row of actual){const key=String(row.custom_fields?.FIELD_50000022937),wanted=expected.get(key);if(!wanted||reused.has(key)&&String(reused.get(key).id)!==String(row.id))continue;if(row.homepage!==wanted.homepage||Object.entries(wanted.custom_fields).some(([k,v])=>String(row.custom_fields?.[k]??'')!==v))throw Error('Поля заказа в СК не совпали');expected.delete(key);}
-  if(expected.size)throw Error('Не все заказы появились в проекте СК');
+  await journal('running','',{leads,oldIds:[...ids],oldContacts:old,imports:[]});
+  if(old.length){await beforeWrite();await journal('deleting');const deleted=await api('leads/bulk_deletes',{ids:old.map(x=>x.id)});if(!deleted.id)throw Error('СК не подтвердил удаление');await journal('deleting','',{deleteId:deleted.id});await poll('bulk_deletes/'+deleted.id,'finished',['created','processing']);}
+  if((await pages('leads?call_project_id='+cfg.projectId)).length)throw Error('Проект не очищен');
+  for(let i=0;i<leads.length;i+=100){if(i)await pause(31000);await beforeWrite();await journal('sending','',{batch:i});const uploaded=await api('leads/import',{call_project_id:cfg.projectId,duplicates:'ignore',data:leads.slice(i,i+100)});if(!uploaded.id)throw Error('СК не подтвердил импорт');snapshot.imports.push(uploaded.id);await journal('waiting');const status=await poll('leads/import/'+uploaded.id,'loaded',['enqueued','processing','duplicates','indexing']);if(Number(status.invalid_count)||Number(status.duplicates_count))throw Error('Часть контактов СК не принята');}
+  const actual=await pages('leads?call_project_id='+cfg.projectId);if(actual.length!==leads.length)throw Error('Количество заказов в СК не совпало');
+  const expected=new Map(leads.map(x=>[x.custom_fields.FIELD_50000022937,x]));
+  for(const row of actual){const wanted=expected.get(String(row.custom_fields?.FIELD_50000022937));if(!wanted||row.homepage!==wanted.homepage||Object.entries(wanted.custom_fields).some(([k,v])=>String(row.custom_fields?.[k]??'')!==v))throw Error('Поля заказа в СК не совпали');expected.delete(wanted.custom_fields.FIELD_50000022937);}
   await journal('done');
  }catch(e){await journal('attention',e instanceof Error?e.message:'Ошибка отправки');throw e;}
 }
