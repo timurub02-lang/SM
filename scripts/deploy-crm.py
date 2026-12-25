@@ -365,7 +365,22 @@ def activate_slots(target,previous,deploy_state):
         publish_static([target.name]+deploy_state['history']+slot_releases())
         if reuse:healthy(SLOTS[candidate][0])
         else:prepare_slot(candidate,target)
-        if not idle():raise RuntimeError('Active call before traffic switch; candidate deferred')
+        paused_before=(BASE/'deploy-paused').exists()
+        # Allow a short call to finish without preparing the same slot again.
+        deadline=time.monotonic()+120
+        ready=idle()
+        while not ready and time.monotonic()<deadline:
+            time.sleep(2)
+            ready=idle()
+        if not ready or (not paused_before and (BASE/'deploy-paused').exists()):
+            # No routing change yet. Only a fresh candidate has no prior traffic.
+            # A reused slot must keep its original draining worker identities.
+            if not reuse:
+                state['slots'][candidate]=pending['slot']
+                state['draining']={'slot':candidate,'workers':[]}
+                write_json(BASE/'blue-green.json',state)
+            remove_journal(journal)
+            return False
         workers=nginx_workers();route_slot(candidate,pending['slot'])
         point_current(target);restart_workers()
         state['slots'][candidate]=pending['slot'];state['active']=candidate

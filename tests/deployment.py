@@ -8,6 +8,38 @@ deploy=module('deploy',root/'scripts/deploy-crm.py')
 pack=module('pack',root/'scripts/package-crm.py')
 
 class Deployment(unittest.TestCase):
+    def test_call_finishes_before_deadline(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(deploy,'BASE',pathlib.Path(d)):
+            target=deploy.BASE/('gh-'+'a'*40)
+            previous=deploy.BASE/('gh-'+'b'*40)
+            deploy.write_json(deploy.BASE/'blue-green.json',{'active':'green','slots':{'green':{'release':previous.name}}})
+            with patch.multiple(deploy,publish_static=MagicMock(),prepare_slot=MagicMock(),nginx_workers=MagicMock(return_value=[]),point_current=MagicMock(),restart_workers=MagicMock(),retain=MagicMock(),reap_slots=MagicMock()),patch.object(deploy,'idle',side_effect=[False,True]) as guard,patch.object(deploy.time,'sleep') as sleep,patch.object(deploy,'route_slot') as route:
+                self.assertTrue(deploy.activate_slots(target,previous,{'history':[]}))
+                self.assertEqual(guard.call_count,2)
+                sleep.assert_called_once_with(2)
+                route.assert_called_once()
+                self.assertEqual(deploy.slots()['active'],'blue')
+
+    def test_late_call_defers_without_recovery(self):
+        for reuse in [False,True]:
+            with tempfile.TemporaryDirectory() as d, patch.object(deploy,'BASE',pathlib.Path(d)):
+                target=deploy.BASE/('gh-'+'a'*40)
+                previous=deploy.BASE/('gh-'+'b'*40)
+                state={'active':'green','slots':{'green':{'release':previous.name}}}
+                if reuse:
+                    state['slots']['blue']={'release':target.name}
+                    state['draining']={'slot':'blue','workers':[[123,45]]}
+                deploy.write_json(deploy.BASE/'blue-green.json',state)
+                with patch.object(deploy.time,'monotonic',side_effect=[0,121]), patch.multiple(deploy,publish_static=MagicMock(),healthy=MagicMock(),prepare_slot=MagicMock(),idle=MagicMock(return_value=False)), patch.object(deploy,'recover_slots') as recover, patch.object(deploy,'route_slot') as route, patch.object(deploy,'restart_workers') as restart:
+                    self.assertFalse(deploy.activate_slots(target,previous,{'history':[]}))
+                    recover.assert_not_called()
+                    route.assert_not_called()
+                    restart.assert_not_called()
+                self.assertEqual(deploy.slots()['active'],'green')
+                self.assertEqual(deploy.slots()['draining'],{'slot':'blue','workers':[[123,45]] if reuse else []})
+                for name in ['deploy-paused','blue-green-pending.json']:
+                    self.assertFalse((deploy.BASE/name).exists())
+
     def test_phone_idle_checks_aggregate_and_fails_closed(self):
         for db_busy, payload, status, expected in [(0,{'busy':False},200,True),(0,{'busy':True},200,False),(1,{'busy':False},200,False),(0,{},200,None),(0,{'busy':'false'},200,None),(0,{'busy':False},503,None)]:
             with self.subTest(payload=payload,status=status), patch.object(deploy.sqlite3,'connect') as connect, patch.object(deploy.http.client.HTTPConnection,'request') as request, patch.object(deploy.http.client.HTTPConnection,'getresponse') as response:
