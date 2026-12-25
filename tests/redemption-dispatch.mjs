@@ -55,7 +55,7 @@ for(const scenario of ['success','shared','missing-phone']){
      const phones=url.searchParams.get('filter_phones');assert.ok(phones,'Never scan the whole other project');
      assert.ok(phones.split(',').length<=80);searches.push(phones);value=scenario==='shared'?[old[0]]:[];
     }else{const page=Number(url.searchParams.get('page'));value={data:deleted?[]:old.slice((page-1)*100,page*100),pagination:{total_pages:deleted?1:2}};}
-   }else if(url.pathname.endsWith('/update_leads')){assert.deepEqual(JSON.parse(opts.body).leads,{'1':'completed'});value={};}
+   }else if(url.pathname.endsWith('/update_leads')){assert.deepEqual(JSON.parse(opts.body).leads,{'1':'completed'});return new Response(null,{status:204});}
    else if(url.pathname.endsWith('/leads/bulk_deletes')){writes.push(JSON.parse(opts.body));deleted=true;value={id:9};}
    else if(url.pathname.endsWith('/bulk_deletes/9'))value={state:'finished'};
    else throw Error('Unexpected '+raw);
