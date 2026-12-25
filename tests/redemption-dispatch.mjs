@@ -51,20 +51,21 @@ for(const scenario of ['success','shared','missing-phone']){
    else if(url.pathname.endsWith('/call_projects'))value=[{id:50000192327,state:'paused'},{id:456,state:'active'}];
    else if(url.pathname.endsWith('/leads')){
     assert.equal(url.searchParams.get('order[column]'),'leads.id');assert.equal(url.searchParams.get('order[direction]'),'asc');
-    if(url.searchParams.get('call_project_id')==='456'){
+    if(url.searchParams.get('case_state')==='completed')value=[old[0]];else if(url.searchParams.get('call_project_id')==='456'){
      const phones=url.searchParams.get('filter_phones');assert.ok(phones,'Never scan the whole other project');
      assert.ok(phones.split(',').length<=80);searches.push(phones);value=scenario==='shared'?[old[0]]:[];
     }else{const page=Number(url.searchParams.get('page'));value={data:deleted?[]:old.slice((page-1)*100,page*100),pagination:{total_pages:deleted?1:2}};}
-   }else if(url.pathname.endsWith('/leads/bulk_deletes')){writes.push(JSON.parse(opts.body));deleted=true;value={id:9};}
+   }else if(url.pathname.endsWith('/update_leads')){assert.deepEqual(JSON.parse(opts.body).leads,{'1':'completed'});value={};}
+   else if(url.pathname.endsWith('/leads/bulk_deletes')){writes.push(JSON.parse(opts.body));deleted=true;value={id:9};}
    else if(url.pathname.endsWith('/bulk_deletes/9'))value={state:'finished'};
    else throw Error('Unexpected '+raw);
    return new Response(JSON.stringify(value));
   };
   await runRedemptionDay(db,new Date('2026-11-12T16:59:00Z'),fake,async()=>{});
   assert.equal(writes.length,0);assert.equal(searches.length,0);
-  if(scenario==='success'){
+  if(scenario!=='missing-phone'){
    await runRedemptionDay(db,new Date('2026-11-12T17:00:00Z'),fake,async()=>{});
-   assert.equal(writes.length,1);assert.equal(writes[0].ids.length,161);assert.deepEqual(searches.map(x=>x.split(',').length),[80,80,1]);
+   assert.equal(writes.length,1);assert.equal(writes[0].ids.length,scenario==='shared'?160:161);if(scenario==='shared')assert(!writes[0].ids.includes(1));assert.deepEqual(searches.map(x=>x.split(',').length),[80,80,1]);
    const job=await db.prepare("SELECT * FROM redemption_dispatch WHERE day='2026-11-13'").first();
    assert.equal(job.state,'done');assert.equal(JSON.parse(job.data).oldContacts.length,161);
    await runRedemptionDay(db,new Date('2026-11-12T17:01:00Z'),fake,async()=>{});assert.equal(writes.length,1);

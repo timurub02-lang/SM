@@ -35,20 +35,30 @@ export async function runRedemptionDay(d:Db,now=new Date(),request:typeof fetch=
   if(new Set(leads.map(x=>x.custom_fields.FIELD_50000022937)).size!==leads.length)throw Error('Список заказов содержит повторы');
   const old=await pages('leads?call_project_id='+cfg.projectId),ids=new Set(old.map(x=>String(x.id)));
   // Bulk deletion affects a contact everywhere. Never delete a contact shared by another project.
+  const shared=new Set<string>();
   if(ids.size){
    const phones=[...new Set(old.flatMap(row=>{const values=typeof row.phones==='string'?row.phones.split(','):row.phones;if(!Array.isArray(values)||!values.length||values.some(p=>!String(p).trim()))throw Error('У старого контакта нет телефона для проверки других проектов');return values.map(p=>String(p).trim());}))];
    for(const project of projects){if(String(project.id)===cfg.projectId)continue;for(let i=0;i<phones.length;i+=80){
     const query=new URLSearchParams({call_project_id:String(project.id),filter_phones:phones.slice(i,i+80).join(',')});
-    const other=await pages('leads?'+query);if(other.some(x=>ids.has(String(x.id))))throw Error('В проекте есть общие контакты с другим проектом. Очистка остановлена');
+    const other=await pages('leads?'+query);
+    for(const row of other)if(ids.has(String(row.id)))shared.add(String(row.id));
    }}
   }
   const beforeWrite=async()=>{const current=await redemptionConfig(d);if(!current.automatic||current.projectId!==cfg.projectId)throw Error('Отправка остановлена в настройках');};
   async function poll(path:string,finished:string,states:string[]){for(let i=0;i<120;i++){const v=await api(path);if(v.errors?.length)throw Error('СК сообщил об ошибке обработки');if(v.state===finished)return v;if(!states.includes(v.state))throw Error('Неизвестное состояние задания СК');await pause(5000);}throw Error('Обработка СК не завершена. Повторная отправка заблокирована');}
   await journal('running','',{leads,oldIds:[...ids],oldContacts:old,imports:[]});
-  if(old.length){await beforeWrite();await journal('deleting');const deleted=await api('leads/bulk_deletes',{ids:old.map(x=>x.id)});if(!deleted.id)throw Error('СК не подтвердил удаление');await journal('deleting','',{deleteId:deleted.id});await poll('bulk_deletes/'+deleted.id,'finished',['created','processing']);}
-  if((await pages('leads?call_project_id='+cfg.projectId)).length)throw Error('Проект не очищен');
+  // Shared cards must survive in the other projects. Close only this project's tasks.
+  if(shared.size){
+   await beforeWrite();await journal('closing','',{sharedIds:[...shared]});
+   await api('call_projects/'+cfg.projectId+'/update_leads',{leads:Object.fromEntries([...shared].map(id=>[id,'completed']))});
+   const closed=new Set((await pages('leads?call_project_id='+cfg.projectId+'&case_state=completed')).map(row=>String(row.id)));
+   if([...shared].some(id=>!closed.has(id)))throw Error('СК не подтвердил закрытие общих карточек');
+  }
+  const removable=old.filter(row=>!shared.has(String(row.id)));
+  if(removable.length){await beforeWrite();await journal('deleting');const deleted=await api('leads/bulk_deletes',{ids:removable.map(x=>x.id)});if(!deleted.id)throw Error('СК не подтвердил удаление');await journal('deleting','',{deleteId:deleted.id});await poll('bulk_deletes/'+deleted.id,'finished',['created','processing']);}
+  if((await pages('leads?call_project_id='+cfg.projectId)).some(row=>!shared.has(String(row.id))))throw Error('Проект не очищен');
   for(let i=0;i<leads.length;i+=100){if(i)await pause(31000);await beforeWrite();await journal('sending','',{batch:i});const uploaded=await api('leads/import',{call_project_id:cfg.projectId,duplicates:'ignore',data:leads.slice(i,i+100)});if(!uploaded.id)throw Error('СК не подтвердил импорт');snapshot.imports.push(uploaded.id);await journal('waiting');const status=await poll('leads/import/'+uploaded.id,'loaded',['enqueued','processing','duplicates','indexing']);if(Number(status.invalid_count)||Number(status.duplicates_count))throw Error('Часть контактов СК не принята');}
-  const actual=await pages('leads?call_project_id='+cfg.projectId);if(actual.length!==leads.length)throw Error('Количество заказов в СК не совпало');
+  const actual=(await pages('leads?call_project_id='+cfg.projectId)).filter(row=>!shared.has(String(row.id)));if(actual.length!==leads.length)throw Error('Количество заказов в СК не совпало');
   const expected=new Map(leads.map(x=>[x.custom_fields.FIELD_50000022937,x]));
   for(const row of actual){const wanted=expected.get(String(row.custom_fields?.FIELD_50000022937));if(!wanted||row.homepage!==wanted.homepage||Object.entries(wanted.custom_fields).some(([k,v])=>String(row.custom_fields?.[k]??'')!==v))throw Error('Поля заказа в СК не совпали');expected.delete(wanted.custom_fields.FIELD_50000022937);}
   await journal('done');
