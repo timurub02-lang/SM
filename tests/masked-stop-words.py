@@ -87,3 +87,20 @@ assert not events
 try_required(35, Speech('курьерский'),30)
 assert events[0]['action']=='missingWord' and commands[-1].startswith('channel request hangup')
 print('Required words, late match, caller time limit, early end, no partial word: passed')
+
+from concurrent.futures import Future
+active, finished = Future(), Future()
+finished.set_result(None)
+trims = []
+watch.malloc_trim = trims.append
+running = {'a': active, 'b': finished, 'c': finished}
+assert watch.reap_finished(running) == {'a': active}
+assert watch.reap_finished({'a': active}) == {'a': active}
+assert watch.reap_finished({}) == {}
+assert trims == [0]
+active.set_result(None)
+assert watch.reap_finished({'a': active}) == {}
+assert trims == [0, 0]
+watch.malloc_trim = None
+assert watch.reap_finished(running) == {}
+print('Release native memory after completed calls only: passed')

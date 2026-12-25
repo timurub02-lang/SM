@@ -1,6 +1,7 @@
 #!/opt/sm-call-analysis/bin/python
 """Read only the caller's bridged receive track. Never pass recognized text to the CLI."""
 import audioop
+import ctypes
 import json
 import logging
 import re
@@ -13,6 +14,12 @@ from pathlib import Path
 replacement = runpy.run_path(str(Path(__file__).with_name('crm-replacement.py')))
 ROOT = replacement['STOP_DIR']
 api = replacement['api']
+# Vosk releases its native buffers, but glibc may retain them in worker arenas.
+# The PBX uses glibc. Other runtimes need not expose malloc_trim.
+malloc_trim = getattr(ctypes.CDLL(None), 'malloc_trim', None)
+if malloc_trim is not None:
+    malloc_trim.argtypes = [ctypes.c_size_t]
+    malloc_trim.restype = ctypes.c_int
 
 
 def match(words, phrases):
@@ -178,6 +185,15 @@ def check_manual():
         jobs[call_id].unlink(missing_ok=True)
 
 
+def reap_finished(running):
+    active = {p: task for p, task in running.items() if not task.done()}
+    # A completed future has returned from watch and dropped its recognizer.
+    # Trim once per batch, never for individual audio chunks or manual polls.
+    if len(active) != len(running) and malloc_trim is not None:
+        malloc_trim(0)
+    return active
+
+
 def main():
     from vosk import Model, SetLogLevel
     SetLogLevel(-1)
@@ -193,7 +209,7 @@ def main():
                     logging.warning('Cannot refresh manual blocks')
                 check = pool.submit(check_manual)
                 next_check = time.monotonic() + 4
-            running = {p: task for p, task in running.items() if not task.done()}
+            running = reap_finished(running)
             for path in ROOT.glob('*.json'):
                 if path in running or not re.fullmatch('[a-f0-9]{32}', path.stem):
                     continue
