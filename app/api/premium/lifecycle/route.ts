@@ -1,8 +1,9 @@
+import {money,team} from '@/lib/finance-journal';
 import {authenticated} from '@/lib/api-auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {readPremiumState,savePremiumLedger} from '@/lib/premium-store';
 import {canRequestMnvSignature,financeReader} from '@/lib/mnv-finance';
-import {ledgerRows,freezePeriod,signPeriod,payPeriod,reopenPeriod} from '@/lib/premium-ledger';
+import {type PremiumLedger,ledgerRows,freezePeriod,signPeriod,payPeriod,reopenPeriod} from '@/lib/premium-ledger';
 import {z} from 'zod';
 export const dynamic='force-dynamic';
 export const POST=authenticated(async(req:Request)=>{
@@ -29,8 +30,16 @@ export const POST=authenticated(async(req:Request)=>{
     prepared={...s.ledger,periods:{...s.ledger.periods,[body.period]:{...p,rows}}};
    }
   }
-  const next=body.action==='reopen'?reopenPeriod(s.ledger,body.period,actor.id,at,body.department):body.action==='sign'?signPeriod(prepared,body.period,actor,at,head):payPeriod(s.ledger,body.period,actor.id,at);
-  if(next!==s.ledger)await savePremiumLedger(s,next,body.period);
+  const next:PremiumLedger=body.action==='reopen'?reopenPeriod(s.ledger,body.period,actor.id,at,body.department):body.action==='sign'?signPeriod(prepared,body.period,actor,at,head):payPeriod(s.ledger,body.period,actor.id,at);
+  if(next!==s.ledger){
+   const department=body.action==='sign'?head.department:body.action==='reopen'?body.department:undefined;
+   const rows=(next.periods[body.period].rows||[]).filter(r=>!department||r.department===department);
+   await savePremiumLedger(s,next,body.period,actor,{
+    area:'premium',period:body.period,department,target:department?'Отдел '+team(department):'Все отделы',
+    action:body.action==='sign'?'Ведомость подписана':body.action==='reopen'?'Возврат на исправление':'Период закрыт',
+    changes:body.action==='reopen'?[]:[{label:'К выплате',after:money(rows.reduce((n,r)=>n+Math.round((r.payout??0)*100),0)/100)}]
+   });
+  }
   return Response.json({ok:true});
  }catch(e){return Response.json({error:e instanceof z.ZodError?'Некорректное действие':e instanceof Error?e.message:'Ошибка ведомости'},{status:400});}
 });

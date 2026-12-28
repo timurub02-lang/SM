@@ -1,3 +1,4 @@
+import {financeBatch,diff,team} from '@/lib/finance-journal';
 import {authenticated} from '@/lib/api-auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {readLimitedText} from '@/lib/request-body';
@@ -23,7 +24,10 @@ async function handle(req:Request){
   if(!ledger)return Response.json({error:'Сначала откройте расчётный период премии'},{status:409});
   if(body.revision!==ledger.revision)return Response.json({error:'Расчёт или настройки изменились. Откройте настройки заново.'},{status:409});
   const next={...ledger,rounding:body.rounding,revision:crypto.randomUUID()};
-  const result=await d.prepare('UPDATE settings SET data=? WHERE id=? AND data=?').bind(JSON.stringify(next),ledgerKey,stored!.data).run();
+  const changes=[...new Set([...Object.keys(ledger.rounding||{}),...Object.keys(body.rounding)])].flatMap(id=>
+   diff('Отдел '+team(id),roundsPremium(id,ledger.rounding)?'До 50 ₽':'Без округления',roundsPremium(id,next.rounding)?'До 50 ₽':'Без округления'));
+  const [result]=await financeBatch(d,[d.prepare('UPDATE settings SET data=? WHERE id=? AND data=?').bind(JSON.stringify(next),ledgerKey,stored!.data)],actor,
+   changes.length?[{area:'premium',target:'Отделы',action:'Округление выплат',changes}]:[]);
   if(!result.meta.changes)return Response.json({error:'Расчёт изменился. Откройте настройки заново.'},{status:409});
   return Response.json(response(next));
  }catch{return Response.json({error:'Проверьте настройки округления'},{status:400});}

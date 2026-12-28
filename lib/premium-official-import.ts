@@ -1,3 +1,4 @@
+import {financeBatch,diff,money,person} from './finance-journal.ts';
 import {createHash,randomUUID} from 'node:crypto';
 import type {ActivityDb} from './activity-store.ts';
 import type {Employee} from './crm.ts';
@@ -52,7 +53,13 @@ export async function applyOfficialImport(d:ActivityDb,actor:string,period:strin
  const writes=changes.map(c=>d.prepare('INSERT INTO settings(id,data) SELECT ?,? WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind('premium-draft:'+period+':'+c.employeeId,JSON.stringify({...c.input,official:c.amount,revision:randomUUID(),updatedAt:at,updatedBy:actor,officialImport:id}),id,audit));
  const receipts=documents.map(doc=>d.prepare('INSERT INTO settings(id,data) SELECT ?,? WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?)').bind(documentKey(period,doc.hash),JSON.stringify({import:id,name:doc.name,at,actor}),id,audit));
  const exclusions=d.prepare("INSERT INTO settings(id,data) SELECT 'premium-official-outside-crm',? WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?) ON CONFLICT(id) DO UPDATE SET data=excluded.data").bind(JSON.stringify(outside),id,audit);
- const results=await d.batch([marker,...writes,...receipts,exclusions]);
+ const author=JSON.parse(state.staffRaw).find(([id]:[string])=>id===actor);
+ const results=await financeBatch(d,[marker,...writes,...receipts,exclusions],author?JSON.parse(author[1]):{id:actor,name:actor,login:''},
+  changes.filter(c=>c.before!==c.amount).map(c=>{
+   const target=state.candidates.find(e=>e.id===c.employeeId)!;
+   return {area:'premium',period,department:target.department,target:person(target),action:'Импорт из PDF',
+    changes:diff('Официальная часть',money(c.before),money(c.amount))};
+  }));
  if(!results[0].meta.changes)throw Error('Данные изменились во время подтверждения. Загрузите PDF заново');
  return {updated:changes.length,total:changes.reduce((sum,c)=>sum+Math.round(c.amount*100),0)/100};
 }

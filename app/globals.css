@@ -757,3 +757,30 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 .redemption-head-switch-track{display:inline-flex;align-items:center;width:26px;height:16px;padding:2px;border-radius:12px;background:#758297}
 .redemption-head-switch-track::before{content:"";width:12px;height:12px;border-radius:50%;background:white}
 .redemption-head-switch[aria-checked=true] .redemption-head-switch-track{background:#147d73;justify-content:flex-end}
+
+.finance-journal-trigger{margin-left:10px}
+.finance-journal{width:min(1360px,calc(100vw - 32px))!important;max-width:none!important;max-height:90dvh;display:flex;flex-direction:column;gap:16px;overflow:hidden}
+.finance-journal-tabs{display:flex;align-self:flex-start;background:var(--muted);padding:4px;border:1px solid var(--border);border-radius:12px}
+.finance-journal-tabs button{border:0;border-radius:9px;padding:8px 18px;font-size:15px;color:var(--muted-foreground);background:transparent;cursor:pointer}
+.finance-journal-tabs button[aria-pressed=true]{color:var(--foreground);background:var(--card);box-shadow:0 1px 5px #25406b1c;font-weight:600}
+.finance-journal-search{flex:1;min-width:215px}
+.finance-journal [data-slot=table-container]{min-height:0;overflow:auto;border:1px solid var(--border);border-radius:12px}
+.finance-journal-table{width:100%;min-width:870px;table-layout:fixed;font-size:14px}
+.finance-journal-table th,.finance-journal-table td{text-align:left;white-space:normal;overflow-wrap:anywhere;vertical-align:top;padding:13px 15px;line-height:1.45;border-color:var(--border)}
+.finance-journal-table th{position:sticky;top:0;background:var(--muted);z-index:1}
+.finance-journal-table th:first-child{width:122px}
+.finance-journal-table th:nth-child(3){width:23%}
+.finance-journal-table th:last-child{width:25%}
+.finance-journal-table summary{cursor:pointer;color:var(--primary)}
+.finance-journal-table small{display:block;font-size:13px}
+.finance-journal-change{font-variant-numeric:tabular-nums}
+.finance-journal-change+.finance-journal-change{margin-top:7px}
+.finance-journal-pages{display:flex;align-items:center;gap:10px;font-size:14px}
+.finance-journal-pages span{margin-right:auto}
+@media(max-width:680px),(max-height:550px){
+ .finance-journal{overflow:auto;padding:16px;gap:10px}
+ .finance-journal [data-slot=table-container]{min-height:210px}
+ .finance-journal form label{flex:1;min-width:120px}
+ .finance-journal input{width:100%;min-width:0}
+ .finance-journal-pages{flex-wrap:wrap}
+}

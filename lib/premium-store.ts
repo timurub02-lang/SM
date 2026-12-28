@@ -1,3 +1,4 @@
+import {cashAuthor,financeBatch,type FinanceEvent,money} from './finance-journal';
 import {readProductCosts,productCostsGuard} from './warehouse-cost';
 import {readPartnerBank} from './partner-bank';
 import {premiumPeriods} from './premium-periods';
@@ -10,7 +11,7 @@ import type {Employee,Order} from './crm';
 import {ledgerKey,type PremiumLedger} from './premium-ledger';
 import {defaultPremiumAdjustment,type PremiumSaved} from './premium-calculation';
 export async function readPremiumState(period:string){return readPremiumStateFrom(db(),period);}
-export async function savePremiumLedger(state:Awaited<ReturnType<typeof readPremiumState>>,next:PremiumLedger,period:string){
+export async function savePremiumLedger(state:Awaited<ReturnType<typeof readPremiumState>>,next:PremiumLedger,period:string,actor:Employee,event:FinanceEvent){
  const d=db(),paid=state.ledger?.periods[period]?.status!=='paid'&&next.periods[period]?.status==='paid';
  const spends=paid?premiumCashSpends(period,next.periods[period],state.employees):[];
  if(paid)await initCash();
@@ -34,6 +35,11 @@ export async function savePremiumLedger(state:Awaited<ReturnType<typeof readPrem
   return d.prepare("INSERT INTO settings(id,data) SELECT ?,? WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?) ON CONFLICT(id) DO UPDATE SET data=json_set(settings.data,'$.debt',round(COALESCE(json_extract(settings.data,'$.debt'),0)+?,2),'$.revision',?,'$.carriedFrom',?)").bind('premium-draft:'+next.activePeriod+':'+employee.id,data,ledgerKey,serialized,debt,revision,period);
  }):[];
  const partnerSnapshot=partnerReport?[d.prepare("INSERT OR IGNORE INTO settings(id,data) SELECT ?,? WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?)").bind('partner-cash-closed:'+period,JSON.stringify({...partnerReport,settings:partnerSettings}),ledgerKey,serialized)]:[];
- const [r]=await d.batch([update,...partnerSnapshot,...carry,...spends.map(s=>d.prepare("INSERT INTO cash_operations(id,kind,sender,recipient,amount,purpose,date,created_at,accepted_at,actor,sender_name,recipient_name) SELECT ?,'spend',?,NULL,?,?,?,?,NULL,?,?,'' WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?)").bind(s.id,s.sender,s.amount,s.purpose,s.date,s.at,s.actor,s.senderName,ledgerKey,serialized))]);
+ const events=[event];
+ if(paid)for(const row of next.periods[period].rows||[]){
+  if(row.result!==null&&row.result<0)events.push({area:'premium',action:'Перенос долга',target:row.login,
+   department:row.department,period:next.activePeriod,changes:[{label:'Добавлено к долгу',after:money(-row.result)}]});
+ }
+ const [r]=await financeBatch(d,[update,...partnerSnapshot,...carry,...spends.flatMap(s=>[d.prepare("INSERT INTO cash_operations(id,kind,sender,recipient,amount,purpose,date,created_at,accepted_at,actor,sender_name,recipient_name) SELECT ?,'spend',?,NULL,?,?,?,?,NULL,?,?,'' WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?)").bind(s.id,s.sender,s.amount,s.purpose,s.date,s.at,s.actor,s.senderName,ledgerKey,serialized),...cashAuthor(d,s.id)])],actor,events);
  if(!r.meta.changes)throw Error('Данные изменились. Обновите расчёт и повторите действие.');
 }

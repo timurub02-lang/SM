@@ -1,3 +1,4 @@
+import {financeBatch,diff,money,percent} from '@/lib/finance-journal';
 import {readProductCosts} from '@/lib/warehouse-cost';
 import {readPartnerBank,type PartnerAccountConfig} from '@/lib/partner-bank';
 import {minutesFinal} from '@/lib/partner-minutes';
@@ -43,7 +44,10 @@ async function handle(req:Request){
    const minutes=await readPartnerMinutes(calendar,d);
    const updated=JSON.stringify({...settings,minutes,revision:crypto.randomUUID()});
    const guard="EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger' AND data=?) AND COALESCE((SELECT data FROM settings WHERE id='partner-settlements'),'')=?";
-   const result=old?await d.prepare('UPDATE settings SET data=? WHERE id=? AND data=? AND '+guard).bind(updated,key,old.data,initial!.data,settlements?.data||'').run():await d.prepare('INSERT OR IGNORE INTO settings(id,data) SELECT ?,? WHERE '+guard).bind(key,updated,initial!.data,settlements?.data||'').run();
+   const write=old?d.prepare('UPDATE settings SET data=? WHERE id=? AND data=? AND '+guard).bind(updated,key,old.data,initial!.data,settlements?.data||''):d.prepare('INSERT OR IGNORE INTO settings(id,data) SELECT ?,? WHERE '+guard).bind(key,updated,initial!.data,settlements?.data||'');
+   const total=(m:PartnerSettings['minutes'])=>m?String(m.rows.reduce((n,r)=>n+r.billed,0)):'Нет данных';
+   const changes=diff('Минуты',total(settings.minutes),total(minutes));
+   const [result]=await financeBatch(d,[write],actor,changes.length?[{area:'cash',period,target:'Касса Эмиля',action:'Обновление минут',changes}]:[]);
    if(!result.meta.changes)throw Error('Данные изменились во время загрузки минут. Обновите окно.');
    return handle(new Request(req.url,{headers:req.headers}));
   }
@@ -57,11 +61,17 @@ async function handle(req:Request){
    if(bodyInput&&typeof bodyInput==='object'&&('productUnitPrice' in bodyInput||'productPrices' in bodyInput))return Response.json({error:'Себестоимость изменяется в карточке товара на складе'},{status:400});
    const body=z.object({revision:z.string(),taxRate:z.number().finite().min(0).max(100).nullable(),minutePrice:z.number().finite().min(0).max(100000).multipleOf(0.01).optional(),communication:z.number().finite().min(0).max(100000000),bank:z.number().finite().min(0).max(100000000)}).parse(bodyInput);
    if(body.revision!==settings.revision)return Response.json({error:'Данные изменились. Обновите окно.'},{status:409});
+   const changes=[
+    ...diff('Налог',percent(settings.taxRate),percent(body.taxRate)),
+    ...diff('Цена минуты',money(settings.minutePrice??0),money(body.minutePrice??0)),
+    ...diff('Связь',money(settings.communication),money(body.communication)),
+    ...diff('Банк',money(settings.bank),money(body.bank))
+   ];
    settings={...body,minutes:settings.minutes,expenses:settings.expenses,revision:crypto.randomUUID()};const data=JSON.stringify(settings);
    const guard="EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger' AND data=?) AND COALESCE((SELECT data FROM settings WHERE id='partner-cash-account'),'')=? AND COALESCE((SELECT data FROM settings WHERE id='partner-settlements'),'')=?";
    const change=old?d.prepare('UPDATE settings SET data=? WHERE id=? AND data=? AND '+guard).bind(data,key,old.data,initial!.data,account?.data||'',settlements?.data||''):d.prepare('INSERT OR IGNORE INTO settings(id,data) SELECT ?,? WHERE '+guard).bind(key,data,initial!.data,account?.data||'',settlements?.data||'');
    const accountValue=JSON.stringify({...accountData,startPeriod:accountData?.startPeriod||ledger.activePeriod,taxRate:settings.taxRate,bank:settings.bank});
-   const [result]=await d.batch([change,d.prepare("INSERT INTO settings(id,data) SELECT 'partner-cash-account',? WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?) ON CONFLICT(id) DO UPDATE SET data=excluded.data").bind(accountValue,key,data)]);
+   const [result]=await financeBatch(d,[change,d.prepare("INSERT INTO settings(id,data) SELECT 'partner-cash-account',? WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?) ON CONFLICT(id) DO UPDATE SET data=excluded.data").bind(accountValue,key,data)],actor,changes.length?[{area:'cash',period,target:'Касса Эмиля',action:'Настройки расходов',changes}]:[]);
    if(!result.meta.changes)return Response.json({error:'Данные изменились. Обновите окно.'},{status:409});
   }
   const state=await readPremiumState(period);
