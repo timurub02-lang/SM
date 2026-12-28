@@ -14,7 +14,7 @@ export const defaultPremiumRounding:PremiumRounding={'1':true,'2':true,'3':true,
 export const roundsPremium=(department:string|undefined,policy:PremiumRounding=defaultPremiumRounding)=>policy[department||'']??defaultPremiumRounding[department||'']??true;
 export const roundPremium=(amount:number,enabled:boolean)=>amount>0&&enabled?Math.round(amount/50)*50:amount;
 const round=(n:number)=>Math.round((n+Number.EPSILON)*100)/100;
-export function premiumCalculation(orders:Order[],actor:Employee,employees:Employee[],period:string,adjustments:Record<string,PremiumSaved>,rounding:PremiumRounding=defaultPremiumRounding){
+export function premiumCalculation(orders:Order[],actor:Employee,employees:Employee[],period:string,adjustments:Record<string,PremiumAdjustment>,rounding:PremiumRounding=defaultPremiumRounding){
  const eligible=premiumOrders(orders,actor,employees).filter(r=>(r.periodId||r.order.premiumStage?.periodId||periodForReceipt(r.date)?.id)===period);
  const amounts=new Map<string,number>();
  for(const r of eligible){const cents=r.order.importedPayment?Math.round(r.order.importedPayment.amount*100):isCdekOrder(r.order)?r.order.cdekRemittances![0].collectedCents:Math.round(r.amount*100);amounts.set(r.order.manager,(amounts.get(r.order.manager)||0)+cents);}
