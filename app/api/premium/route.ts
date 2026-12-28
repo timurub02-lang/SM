@@ -1,3 +1,4 @@
+import {financeBatch,adjustmentDiff,diff,percent,person,rateDiff} from '@/lib/finance-journal';
 import {hasMnvFinanceAccess,financeReader,canEditMnvHeadPay} from '@/lib/mnv-finance';
 import {editMnvLeaderRates,leaderRatesSchema} from '@/lib/leader-premium-edit';
 import {financeOrderRows} from '@/lib/finance-order-rows';
@@ -87,7 +88,12 @@ async function handle(req:Request){
     statements.push(d.prepare("UPDATE settings SET data=? WHERE id='premium-ledger' AND "+saved).bind(JSON.stringify(rates.ledger),id,data));
    }
    if(target.role==='operator'&&(body.rate!==undefined&&body.rate!==target.bonus||body.adjustment.sz!==target.sz))statements.push(d.prepare("UPDATE employees SET data=json_set(data,'$.bonus',?,'$.sz',json(?)),version=version+1 WHERE id=? AND version=? AND EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?)").bind(body.rate??target.bonus,JSON.stringify(body.adjustment.sz),target.id,body.employeeVersion,id,data));
-   const results=await d.batch(statements);
+   const changes=adjustmentDiff(udlPeriodInput(ledger,period,target.id,terms,{...current,sz:target.sz??current.sz}),adjustment);
+   if(body.rate!==undefined)changes.push(...diff('Ставка',percent(target.bonus),percent(body.rate)));
+   if(rates?.changed)changes.push(...rateDiff(target.leaderPremium,rates.terms));
+   const results=await financeBatch(d,statements,requester,changes.length?[{
+    area:'premium',period,department,target:person(target),action:'Расчёт выплаты',changes
+   }]:[]);
    if(delegated && results[1]?.meta.changes)editableVersions[target.id]=target.version+1;
    if(!results[0].meta.changes)return Response.json({error:'Расчёт уже изменён. Обновите данные.'},{status:409});
   }

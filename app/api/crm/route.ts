@@ -1,3 +1,4 @@
+import {cashAuthor,financeBatch,person as financePerson,diff as financeDiff,rateDiff,percent as financePercent} from '@/lib/finance-journal';
 import {checkEmployeeIdentity} from '@/lib/employee-identity';
 import {managesMnvTeam,teamManager} from '@/lib/mnv-team';
 import {requiresPostalReason,readPostalReason} from '@/lib/postal-delivery-reason';
@@ -704,7 +705,7 @@ async function handlePOST(request:Request){
    const chiefs=s.employees.filter(e=>e.role==='chief_logistic');
    const chief=employee.role==='chief_logistic'?employee:chiefs.length===1?chiefs[0]:null;
    if(!chief)throw Error('Для приёма денег нужен один назначенный главный логист');
-   if(next.paymentReceipt.amount>0)cashReceipt=[d.prepare("INSERT INTO cash_operations(id,kind,recipient,amount,purpose,date,created_at,accepted_at,actor,sender_name,recipient_name,order_id) SELECT ?,'receipt',?,?,?,?,?,?,?,'',?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND json_extract(data,'$._mutation')=?)").bind('receipt-'+o.id,chief.id,Math.round(next.paymentReceipt.amount*100),'Оплата заказа '+o.id+' · '+(o.delivery==='moscow_courier'?'Курьер Москва':'Почта России'),new Date(now).toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'}),now,now,employee.id,chief.name,o.id,o.id,next._mutation)];
+   if(next.paymentReceipt.amount>0)cashReceipt=[d.prepare("INSERT INTO cash_operations(id,kind,recipient,amount,purpose,date,created_at,accepted_at,actor,sender_name,recipient_name,order_id) SELECT ?,'receipt',?,?,?,?,?,?,?,'',?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND json_extract(data,'$._mutation')=?)").bind('receipt-'+o.id,chief.id,Math.round(next.paymentReceipt.amount*100),'Оплата заказа '+o.id+' · '+(o.delivery==='moscow_courier'?'Курьер Москва':'Почта России'),new Date(now).toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'}),now,now,employee.id,chief.name,o.id,o.id,next._mutation),...cashAuthor(d,'receipt-'+o.id)];
 
   }else if(p.action==="saveManualDeliveryCost"){
    if(!canManageDelivery(employee.role,o.status)||!["moscow_courier","russian_post"].includes(o.delivery||""))throw Error("Стоимость доступна логисту для курьера Москвы и Почты России до отправки");
@@ -1053,7 +1054,14 @@ async function handlePOST(request:Request){
    else statements.push(d.prepare(`UPDATE auth_accounts SET enabled=? WHERE employee_id=? AND ${guard}`).bind(enabled?1:0,eid,...args));
    if(passwordHash||!enabled||existing&&(existing.login!==data.login||existing.role!==data.role||existing.department!==data.department))statements.push(d.prepare(`DELETE FROM auth_sessions WHERE employee_id=? AND ${guard}`).bind(eid,...args));
   }
-  const results=await d.batch(statements);if(!results[0].meta.changes)throw Error("Карточка сотрудника уже изменена");
+  const changes=existing&&['department_head','operator'].includes(data.role)?[
+   ...financeDiff('Ставка',financePercent(existing.bonus),financePercent(data.bonus)),
+   ...financeDiff('Способ выплаты',existing.sz?'СЗ':'Н',data.sz?'СЗ':'Н'),
+   ...(rateEdit?.changed?rateDiff(existing.leaderPremium,rateEdit.terms):[])
+  ]:[];
+  const results=await financeBatch(d,statements,employee!,changes.length?[{
+   area:'premium',action:'Условия в карточке сотрудника',target:financePerson(data),department:data.department,changes
+  }]:[]);if(!results[0].meta.changes)throw Error("Карточка сотрудника уже изменена");
   message=restoring?"Сотрудник восстановлен":"Сотрудник сохранён";
  }else if(p.action==="setCMCallsMenuVisibility"){
   if(employee?.role!=="admin")throw Error("Настройка доступна администратору");

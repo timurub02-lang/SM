@@ -1,3 +1,4 @@
+import {cashAuthor} from '@/lib/finance-journal';
 import {isEmil} from '@/lib/partner-cash';
 import {courierBalance} from '@/lib/courier';
 import {authenticated} from '@/lib/api-auth';
@@ -46,20 +47,20 @@ async function handle(req:Request){
     const id=z.string().uuid().parse(p.id);
     const row=await d.prepare("SELECT recipient,accepted_at FROM cash_operations WHERE id=? AND kind='transfer'").bind(id).first<{recipient:string;accepted_at:string|null}>();
     if(!row||row.recipient!==actor.id)throw Error('Перевод недоступен');
-    await d.prepare('UPDATE cash_operations SET accepted_at=? WHERE id=? AND recipient=? AND accepted_at IS NULL').bind(new Date().toISOString(),id,actor.id).run();
+    await d.batch([d.prepare('UPDATE cash_operations SET accepted_at=? WHERE id=? AND recipient=? AND accepted_at IS NULL').bind(new Date().toISOString(),id,actor.id),...cashAuthor(d,id,true)]);
    }else if(p.action==='payCourier'){
     if(actor.role!=='chief_logistic')return Response.json({error:'Рассчитаться с курьером может главный логист'},{status:403});
     const {orderId,courierId,paidAt,fee}=z.object({orderId:z.string().min(1),courierId:z.string().min(1),paidAt:z.string(),confirmed:z.literal(true),fee:z.number().int().positive().refine(n=>validReward(n/100),feeMessage)}).parse(p);
     const now=new Date().toISOString(),date=new Date(now).toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});
     // One expense ID per order. order_id is unique and reserved for the incoming receipt.
-    const result=await d.prepare(`INSERT INTO cash_operations(id,kind,sender,amount,purpose,date,created_at,accepted_at,actor,sender_name,recipient_name)
+    const [result]=await d.batch([d.prepare(`INSERT INTO cash_operations(id,kind,sender,amount,purpose,date,created_at,accepted_at,actor,sender_name,recipient_name)
      SELECT ?,'spend',?,COALESCE(r.fee,?),'Вознаграждение курьера · '||r.order_id,?,?,?,?,?,r.courier_name
      FROM courier_rewards r JOIN orders o ON o.id=r.order_id
      WHERE r.order_id=? AND r.courier_id=? AND r.paid_at=? AND (r.fee IS NULL OR r.fee=?)
      AND json_extract(o.data,'$.delivery')='moscow_courier' AND json_extract(o.data,'$.status')='redeemed'
      AND json_extract(o.data,'$.redeemedAt')=r.paid_at AND json_extract(o.data,'$.courier.id')=r.courier_id
      AND EXISTS(SELECT 1 FROM employees WHERE id=? AND version=?)
-     ON CONFLICT(id) DO NOTHING`).bind(expenseId(orderId),actor.id,fee,date,now,now,actor.id,actor.name,orderId,courierId,paidAt,fee,actor.id,actor.version).run();
+     ON CONFLICT(id) DO NOTHING`).bind(expenseId(orderId),actor.id,fee,date,now,now,actor.id,actor.name,orderId,courierId,paidAt,fee,actor.id,actor.version),...cashAuthor(d,expenseId(orderId))]);
     if(!result.meta.changes)throw Error('Выплата уже проведена или данные изменились. Обновите кассу.');
    }else if(p.action==='create'){
     const input=cashInput.parse(p.operation);const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});
@@ -71,7 +72,7 @@ async function handle(req:Request){
     const old=await d.prepare('SELECT * FROM cash_operations WHERE id=?').bind(input.id).first<any>();
     if(old){if(old.actor!==actor.id||old.kind!==input.kind||old.amount!==input.amount||old.purpose!==input.purpose||old.date!==input.date||old.recipient!==(recipient?.id||null))throw Error('Операция уже сохранена с другими данными');}
     else {
-     const inserted=await d.prepare("INSERT INTO cash_operations(id,kind,sender,recipient,amount,purpose,date,created_at,accepted_at,actor,sender_name,recipient_name) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=? AND version=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM employees WHERE id=? AND version=?))").bind(input.id,input.kind,sender?.id||null,recipient?.id||null,input.amount,input.purpose,input.date,now,input.kind==='transfer'?null:now,actor.id,sender?.name||'',recipient?.name||'',actor.id,actor.version,recipient?.id||null,recipient?.id||null,recipient?.version??null).run();
+     const [inserted]=await d.batch([d.prepare("INSERT INTO cash_operations(id,kind,sender,recipient,amount,purpose,date,created_at,accepted_at,actor,sender_name,recipient_name) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=? AND version=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM employees WHERE id=? AND version=?))").bind(input.id,input.kind,sender?.id||null,recipient?.id||null,input.amount,input.purpose,input.date,now,input.kind==='transfer'?null:now,actor.id,sender?.name||'',recipient?.name||'',actor.id,actor.version,recipient?.id||null,recipient?.id||null,recipient?.version??null),...cashAuthor(d,input.id)]);
      if(!inserted.meta.changes)throw Error('Сотрудник изменён или удалён. Обновите кассу перед сохранением');
     }
    }else throw Error('Неизвестная операция');

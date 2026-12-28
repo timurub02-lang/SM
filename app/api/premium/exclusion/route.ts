@@ -1,3 +1,4 @@
+import {financeBatch,team} from '@/lib/finance-journal';
 import {z} from 'zod';
 import {authenticated} from '@/lib/api-auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
@@ -18,11 +19,12 @@ export const POST=authenticated(async(req:Request)=>{
   const at=new Date().toISOString(),next=changePremiumExclusion(s.ledger!,order,actor,b.exclude,b.reason,at,s.paidHistory),serialized=JSON.stringify(next.ledger);
   const event={id:crypto.randomUUID(),clientId:order.clientId,orderId:order.id,at,...journalAuthor(actor.name,actor.id),text:(b.exclude?'Заказ исключён из премии ОП и связанных РК':'Заказ возвращён в расчёт премии ОП и связанных РК')+' · Причина: '+b.reason};
   const gate="EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger' AND data=?)";
-  const [result]=await d.batch([
+  const [result]=await financeBatch(d,[
    d.prepare("UPDATE settings SET data=? WHERE id='premium-ledger' AND data=? AND COALESCE((SELECT data FROM settings WHERE id='premium-paid-history'),'')=? AND (SELECT json_group_array(json_array(id,version)) FROM (SELECT id,version FROM orders ORDER BY id))=? AND (SELECT json_group_array(json_array(id,version)) FROM (SELECT id,version FROM employees ORDER BY id))=? AND (SELECT json_group_array(json_array(id,data)) FROM (SELECT id,data FROM settings WHERE id LIKE ? ORDER BY id))=?").bind(serialized,s.raw,s.historyRaw,s.orderVersions,s.staffVersions,'premium-draft:'+s.ledger!.activePeriod+':%',s.draftVersions),
    d.prepare('UPDATE orders SET data=?,version=version+1 WHERE id=? AND '+gate).bind(JSON.stringify(next.order),order.id,serialized),
    d.prepare('INSERT INTO events(id,client_id,order_id,at,data) SELECT ?,?,?,?,? WHERE '+gate).bind(event.id,event.clientId,event.orderId,at,JSON.stringify(event),serialized)
-  ]);
+  ],actor,[{area:'premium',target:order.id,period:s.ledger!.activePeriod,department:next.affected.map(team).join(', '),
+   action:b.exclude?'Заказ исключён из премии ОП и РК':'Заказ возвращён в премию ОП и РК',note:b.reason}]);
   if(!result.meta.changes)return Response.json({error:'Данные изменились. Обновите карточку и повторите действие'},{status:409});
   return Response.json({ok:true,affected:next.affected});
  }catch(e){return Response.json({error:e instanceof z.ZodError?'Укажите причину':e instanceof Error?e.message:'Ошибка изменения премии'},{status:400});}

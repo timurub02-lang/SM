@@ -182,6 +182,20 @@ try{
  assert.equal((await call(premiumPath,{cookie:cookies.head,body:{...headChange,adjustment:{...adjustments,penalty:-1}}})).status,400);
  premiumResponse=await call(premiumPath,{cookie:cookies.head,body:headChange});assert.equal(premiumResponse.status,200,premiumResponse.text);
  assert.equal(JSON.parse(db.prepare('SELECT data FROM employees WHERE id=?').get('premium-op').data).bonus,8);
+ {
+  const path='/api/finance-journal?area=premium&search=premium-op';
+  assert.equal((await call(path)).status,401);
+  for(const cookie of [cookies.one,cookies.head])assert.equal((await call(path+'&actorId=admin',{cookie})).status,403);
+  const audit=await call(path,{cookie:cookies.admin});assert.equal(audit.status,200,audit.text);
+  assert.equal(audit.data.total,2,'Only the two successful edits appear');
+  const [last,first]=audit.data.rows;
+  assert.equal(last.period,'2026-10-2');assert.match(last.author,/Test head/);
+  assert.deepEqual(last.changes,[{label:'Ставка',before:'7 %',after:'8 %'}]);
+  assert.match(first.author,/Test admin/);assert.ok(first.changes.some(c=>c.label==='Штраф'&&c.before==='0 ₽'&&c.after==='10 ₽'));
+  assert.ok(!audit.text.includes('sentinel'));
+  for(const args of ['area=bogus','area=premium&from=2026-02-31','area=cash&page=-1','area=premium&from=2026-01-01&to=2026-12-31'])
+   assert.equal((await call('/api/finance-journal?'+args,{cookie:cookies.admin})).status,400);
+ }
  const premiumCard=(await call('/api/crm',{cookie:cookies.admin})).data.employees.find(e=>e.id==='premium-op');assert.equal(premiumCard.bonus,8);
  assert.equal((await call('/api/premium?period=2028-01-1',{cookie:cookies.admin})).status,400);
  db.prepare('DELETE FROM employees WHERE id=?').run('premium-op');db.prepare('DELETE FROM settings WHERE id=?').run('premium-draft:2026-10-2:premium-op');
@@ -688,6 +702,18 @@ try{
 
  assert.equal((await cash(chief.cookie,{action:'accept',id:cashTransfer.operation.id})).status,400);
  incoming=await cash(cashHead.cookie,{action:'accept',id:cashTransfer.operation.id});assert.equal(incoming.data.balance,30000);assert.ok(incoming.data.operations[0].accepted_at);
+ {
+  const path='/api/finance-journal?area=cash';
+  assert.equal((await call(path+'&actorId=admin',{cookie:cashHead.cookie})).status,403);
+  const audit=await call(path,{cookie:cookies.admin});assert.equal(audit.status,200,audit.text);
+  const movement=id=>audit.data.rows.find(r=>r.id===id+':'+cashTransfer.operation.id);
+  assert.match(movement('operation').author,/Test admin/);
+  assert.equal(movement('operation').changes[0].after,'−300 ₽');
+  assert.ok(movement('accepted').author.includes(cashHead.e.name));
+  assert.equal(movement('accepted').changes[0].after,'+300 ₽');
+  assert.equal(audit.data.rows.filter(r=>r.note?.includes('Opening cash')).length,1);
+  assert.ok(audit.data.rows.every(r=>r.area==='cash'));
+ }
  const confirmedCash=(await call('/api/cash?scope=all',{cookie:cookies.admin})).data.accounts.find(a=>a.id===cashHead.e.id);assert.equal(confirmedCash.balance,30000);assert.equal(confirmedCash.pending,0);
  assert.equal((await cash(cashHead.cookie,{action:'accept',id:cashTransfer.operation.id})).data.balance,30000);
  {

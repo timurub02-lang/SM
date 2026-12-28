@@ -1,3 +1,4 @@
+import {cashAuthor} from './finance-journal';
 import {z} from 'zod';
 import {db} from './db';
 import {partnerAccountView} from './partner-account';
@@ -26,6 +27,7 @@ export async function partnerExpense(actor:Employee,body:unknown){
  const guard="COALESCE((SELECT data FROM settings WHERE id=?),'')=? AND EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger' AND data=?) AND COALESCE((SELECT data FROM settings WHERE id='partner-settlements'),'')=?";
  const update=d.prepare('INSERT INTO settings(id,data) SELECT ?,? WHERE '+guard+' ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind(key,raw,key,old?.data||'',v.state.raw,v.stored?.data||'');
  const remove=b.action==='expense_remove';
- const movement=d.prepare('INSERT INTO cash_operations(id,kind,sender,recipient,amount,purpose,date,created_at,accepted_at,actor,sender_name,recipient_name) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?)').bind('partner-expense:'+b.period+':'+b.id+(remove?':reversal':''),remove?'add':'spend',remove?null:v.emil.id,remove?v.emil.id:null,amount,(remove?'Отмена расхода: ':'Разовый расход: ')+name+' · '+b.period,date,at,remove?at:null,actor.id,remove?'':v.emil.name,remove?v.emil.name:'',key,raw);
- const [result]=await d.batch([update,movement]);if(!result.meta.changes)throw Error('Данные изменились. Обновите кассу');
+ const movementId='partner-expense:'+b.period+':'+b.id+(remove?':reversal':'');
+ const movement=d.prepare('INSERT INTO cash_operations(id,kind,sender,recipient,amount,purpose,date,created_at,accepted_at,actor,sender_name,recipient_name) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM settings WHERE id=? AND data=?)').bind(movementId,remove?'add':'spend',remove?null:v.emil.id,remove?v.emil.id:null,amount,(remove?'Отмена расхода: ':'Разовый расход: ')+name+' · '+b.period,date,at,remove?at:null,actor.id,remove?'':v.emil.name,remove?v.emil.name:'',key,raw);
+ const [result]=await d.batch([update,movement,...cashAuthor(d,movementId)]);if(!result.meta.changes)throw Error('Данные изменились. Обновите кассу');
 }
