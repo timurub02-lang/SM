@@ -192,6 +192,23 @@ try{
  assert.equal(savedHead.status,200,savedHead.text);
  assert.deepEqual(savedHead.data.state.employees.find(e=>e.id==='head').leaderPremium,leaderTerms);
  staff[3].version=savedHead.data.state.employees.find(e=>e.id==='head').version;
+ // An old editor sending a rate as the first-period amount cannot change the archived commission.
+ {
+  const prior={employeeId:'head',id:'head',role:'department_head',department:staff[3].department,commission:125000.25,payout:45000};
+  const udlLedger={revision:'udl-test',activePeriod:'2026-11-2',initialPeriod:'2026-11-1',periods:{
+   '2026-11-1':{status:'paid',rows:[prior],orders:[],signatures:{}},
+   '2026-11-2':{status:'open',signatures:{}}
+  }};
+  db.prepare("INSERT INTO settings(id,data) VALUES('premium-ledger',?) ON CONFLICT(id) DO UPDATE SET data=excluded.data").run(JSON.stringify(udlLedger));
+  const saved=await call('/api/premium?period=2026-11-2',{cookie:cookies.admin,body:{employeeId:'head',employeeVersion:staff[3].version,revision:'',adjustment:{...adjustments,firstHalfBonus:7}}});
+  assert.equal(saved.status,200,saved.text);
+  assert.equal(saved.data.adjustments.head.firstHalfBonus,prior.commission);
+  assert.equal(saved.data.payroll.find(r=>r.employeeId==='head').input.firstHalfBonus,prior.commission);
+  assert.deepEqual(JSON.parse(db.prepare("SELECT data FROM settings WHERE id='premium-ledger'").get().data),udlLedger);
+  db.prepare("DELETE FROM settings WHERE id='premium-draft:2026-11-2:head'").run();
+  if(roundingBackup)db.prepare("UPDATE settings SET data=? WHERE id='premium-ledger'").run(roundingBackup.data);
+  else db.prepare("DELETE FROM settings WHERE id='premium-ledger'").run();
+ }
  assert.equal((await save('head',staff[2],{password:changed})).status,400);
  assert.equal((await save('head',staff[0],{password:changed})).status,400);
  const fresh={...staff[1],id:undefined,login:'new-member',name:'New member'};

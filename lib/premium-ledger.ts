@@ -1,6 +1,6 @@
 import {premiumRemittance,hasRemittanceConflict} from './cdek-remittance.ts';
 import type {Employee,Order} from './crm.ts';
-import {premiumCalculation,defaultPremiumRounding,roundsPremium,roundPremium,type PremiumRounding,type PremiumAdjustment,type PremiumSaved} from './premium-calculation.ts';
+import {premiumCalculation,defaultPremiumAdjustment,defaultPremiumRounding,roundsPremium,roundPremium,type PremiumRounding,type PremiumAdjustment,type PremiumSaved} from './premium-calculation.ts';
 import {premiumOrders} from './premium-orders.ts';
 import {premiumPeriods} from './premium-periods.ts';
 import {hasMnvFinanceAccess,isMnvFinanceHead} from './mnv-finance.ts';
@@ -60,20 +60,39 @@ export function partnerSigner(ledger:PremiumLedger|null,employees:Employee[]){
  return next;
 }
 export function departmentSigned(p:PayrollPeriod,department:string){return !!p.signers?.some(s=>s.department===department&&p.signatures[s.id]);}
+// The guarantee uses the first period's earned commission, before the fixed
+// advance, official pay and deductions. Never infer it from the net payout.
+export function udlPeriodInput(ledger:PremiumLedger|null,period:string,employeeId:string|undefined,terms:PayrollRow['terms'],input:PremiumAdjustment):PremiumAdjustment{
+ if(terms?.model!=='udl_guarantee'||!period.endsWith('-2'))return input;
+ const first=ledger?.periods[period.slice(0,-1)+'1'];
+ // Only a migrated opening period can predate the first available statement.
+ if(!first&&ledger?.initialPeriod===period)return input;
+ const matches=first?.status==='paid'&&employeeId
+  ?first.rows?.filter(r=>r.role==='department_head'&&r.employeeId===employeeId):undefined;
+ const earned=matches?.length===1?matches[0].commission:undefined;
+ const firstHalfBonus=typeof earned==='number'&&Number.isFinite(earned)&&earned>=0?earned:null;
+ return input.firstHalfBonus===firstHalfBonus?input:{...input,firstHalfBonus};
+}
 export function ledgerRows(ledger:PremiumLedger,period:string,orders:Order[],employees:Employee[],adjustments:Record<string,PremiumSaved>):PayrollRow[]{
  const p=ledger.periods[period];if(!p)return [];
  if(p.rows)return p.status!=='paid'?p.rows.map(r=>{
   if(departmentSigned(p,r.department))return r;
   const e=employees.find(e=>e.id===r.employeeId),saved=adjustments[r.employeeId||''];
   const roundTo50=roundsPremium(r.department,ledger.rounding);
-  const row=saved||(r.roundTo50??true)!==roundTo50?recalculateRow(r,saved??r.input,saved?e?.bonus??r.rate:r.rate,period,roundTo50):r;
+  const input=udlPeriodInput(ledger,period,r.employeeId,r.terms,saved??r.input);
+  const row=saved||input!==r.input||(r.roundTo50??true)!==roundTo50?recalculateRow(r,input,saved?e?.bonus??r.rate:r.rate,period,roundTo50):r;
   return {...row,input:{...row.input,sz:e?.sz??row.input.sz}};
  }):p.rows;
  const eligible=periodOrders(ledger,period,orders,employees),ids=new Set(eligible.map(o=>o.id));
  // Feed selected membership to the existing percentage calculation, including late receipts.
  const cutoff=premiumPeriods.find(p=>p.id===period)!.cutoff;
  const selected=orders.filter(o=>ids.has(o.id)).map(o=>({...o,cdekRemittances:o.cdekRemittances?.map(r=>({...r,paymentDate:cutoff,receivedAt:undefined})),paymentReceivedAt:o.paymentReceivedAt?cutoff+'T12:00:00Z':undefined}));
- return premiumCalculation(selected,admin,employees,period,adjustments,ledger.rounding??defaultPremiumRounding).rows.map(rowFromCalculation);
+ const inputs:Record<string,PremiumAdjustment>={...adjustments};
+ for(const e of employees){
+  if(e.leaderPremium?.model!=='udl_guarantee')continue;
+  inputs[e.id]=udlPeriodInput(ledger,period,e.id,e.leaderPremium,adjustments[e.id]??defaultPremiumAdjustment(e));
+ }
+ return premiumCalculation(selected,admin,employees,period,inputs,ledger.rounding??defaultPremiumRounding).rows.map(rowFromCalculation);
 }
 export function nextPremiumPreview(ledger:PremiumLedger|null,orders:Order[],employees:Employee[]){
  if(!ledger)return null;

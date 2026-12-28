@@ -5,7 +5,7 @@ import {readWorkspaceState} from '@/lib/crm-workspace-read';
 import {payrollApproval,payrollSigners} from '@/lib/premium-ledger';
 import {readPreparedFinancialPeriod} from '@/lib/crm-financial-projection';
 import {readPremiumState} from '@/lib/premium-store';
-import {rowFromCalculation,departmentSigned,ledgerRows,periodOrders,payrollVisible,ledgerKey,type PremiumLedger} from '@/lib/premium-ledger';
+import {rowFromCalculation,departmentSigned,udlPeriodInput,ledgerRows,periodOrders,payrollVisible,ledgerKey,type PremiumLedger} from '@/lib/premium-ledger';
 import {authenticated} from '@/lib/api-auth';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
@@ -67,7 +67,11 @@ async function handle(req:Request){
     if(protectedFields.some(key=>body.adjustment[key]!==current[key]))return Response.json({error:'Доступны только оклад, официальная часть и проценты руководителя МНВ'},{status:403});
    }else if(actor.role!=='admin'&&body.adjustment.official!==current.official)return Response.json({error:'Официальную часть изменяет администратор'},{status:403});
    const rates=headEdit&&ledger&&body.leaderRates?.length?editMnvLeaderRates(requester,target,employees,body.leaderRates,ledger):null;
-   const data=JSON.stringify({...(headEdit?current:{}),...body.adjustment,revision:crypto.randomUUID(),updatedAt:new Date().toISOString(),updatedBy:requester.id});
+   const terms=payrollRow?.terms??target.leaderPremium;
+   const adjustment=terms?.model==='udl_guarantee'&&period.endsWith('-2')
+    ?udlPeriodInput(ledger,period,target.id,terms,{...body.adjustment,firstHalfBonus:current.firstHalfBonus})
+    :body.adjustment;
+   const data=JSON.stringify({...(headEdit?current:{}),...adjustment,revision:crypto.randomUUID(),updatedAt:new Date().toISOString(),updatedBy:requester.id});
    let guard='EXISTS(SELECT 1 FROM employees WHERE id=? AND version=?) AND '+(stored?'EXISTS(SELECT 1 FROM settings WHERE id=\'premium-ledger\' AND data=?)':'NOT EXISTS(SELECT 1 FROM settings WHERE id=\'premium-ledger\')');
    const guardValues=stored?[target.id,body.employeeVersion,stored.data]:[target.id,body.employeeVersion];
    if(rates?.changed){

@@ -87,7 +87,12 @@ export function PremiumPayroll({orders,employee,employees,period,view,group,onGr
    {edit&&<Dialog open onOpenChange={open=>{if(!open&&!busy)setEdit(null);}}><DialogContent style={{width:'calc(100vw - 40px)',maxWidth:800}} className="max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle className="pr-6">{edit.employee.name}</DialogTitle><DialogDescription>{edit.employee.login}</DialogDescription></DialogHeader>{error&&<p role="alert">{error}</p>}<form className="stack" onSubmit={e=>{e.preventDefault();void save(e.currentTarget);}}><p>{headEdit?'Оклад и официальная часть действуют только в текущем периоде.':'Процент и СЗ сохраняются в карточке сотрудника. Остальные суммы относятся только к выбранному периоду.'}</p><div className="form-grid">
     {edit.employee.role==='operator'&&<label className="field">Процент оператора, %<input aria-label="Процент оператора" type="number" min="0" max="100" step="0.01" required value={edit.rate} onChange={e=>setEdit({...edit,rate:Number(e.target.value)})}/></label>}
     {fields.filter(([key])=>headEdit?key==='salary'||key==='official':key!=='salary'||edit.employee.leaderPremium?.model!=='udl_guarantee').map(([key,label])=><label className="field" key={key}>{label}, ₽<input aria-label={label} type="number" min="0" max="100000000" step="0.01" required disabled={busy||key==='official'&&employee.role!=='admin'&&!headEdit} value={edit.input[key]} onChange={e=>setEdit({...edit,input:{...edit.input,[key]:Number(e.target.value)}})}/></label>)}
-    {edit.employee.leaderPremium?.model==='udl_guarantee'&&period.endsWith('-2')&&<label className="field">Процентный бонус UDL первого периода, ₽<input type="number" min="0" max="100000000" step="0.01" required value={edit.input.firstHalfBonus??''} onChange={e=>setEdit({...edit,input:{...edit.input,firstHalfBonus:e.target.value===''?null:Number(e.target.value)}})}/></label>}
+    {edit.employee.leaderPremium?.model==='udl_guarantee'&&period.endsWith('-2')&&<div className="field">
+     <span>Бонус за первый период</span>
+     {edit.input.firstHalfBonus==null
+      ?<span role="alert">Нет суммы за первый период. Проверьте выплаченную ведомость.</span>
+      :<><strong>{money(edit.input.firstHalfBonus)}</strong><small className="muted">Из ведомости за первый период, до вычетов</small></>}
+    </div>}
    </div>
    {headEdit&&<section className="stack">
     <h3>Проценты руководителя МНВ</h3>
