@@ -182,10 +182,11 @@ try{
  // Shared index: never create a shipment by postal code alone or trust a client-supplied code.
  const locality=fixture('SM-LOCALITY').order;
  db.prepare('DELETE FROM settings WHERE id=?').run('cdek-shipment-'+locality.id);
- const door={...locality,status:'packing',delivery:'cdek_courier',cdekStatus:undefined,cdekTransferredAt:undefined,shippedAt:undefined,cdekTariff:undefined};
+ const door={...locality,address:'610010, г Киров, мкр Радужный, ул Тестовая, д 1',
+  addressParts:{...locality.addressParts,postalCode:'610010',city:'г Киров, мкр Радужный'},status:'packing',delivery:'cdek_courier',cdekStatus:undefined,cdekTransferredAt:undefined,shippedAt:undefined,cdekTariff:undefined};
  db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify(door),door.id);
  const doorInput={...quoteInput,orderId:door.id,delivery:'cdek_courier',recipientCityCode:999};
- const cityRows=[{city:'Другой',code:33},{city:'Москва',code:44}];
+ const cityRows=[{city:'Радужный',code:33},{city:'Киров',code:415}];
  const count=path=>upstream().calls.filter(c=>c.path===path&&c.method==='POST').length;
  const quotesBefore=count('/v2/calculator/tarifflist'),shipmentsBefore=count('/v2/orders');
  change(s=>{s.cities=cityRows.slice(0,1);s.tariffs=[{tariff_code:137,tariff_name:'Courier',delivery_mode:3,delivery_sum:400,period_min:1,period_max:2}]});
@@ -195,12 +196,12 @@ try{
  change(s=>s.cities=cityRows);
  const deliveryQuote=await call('/api/cdek/calculate','logistic',doorInput);
  assert.equal(deliveryQuote.status,200,deliveryQuote.text);
- assert.equal(upstream().calls.filter(c=>c.path==='/v2/calculator/tarifflist').at(-1).body.to_location.code,44);
+ assert.equal(upstream().calls.filter(c=>c.path==='/v2/calculator/tarifflist').at(-1).body.to_location.code,415);
  const deliverySelection=await call('/api/crm','logistic',{action:'selectCdekTariff',id:door.id,version:readOrder(door.id).version,quoteId:deliveryQuote.data.quoteId,code:137});
  assert.equal(deliverySelection.status,200,deliverySelection.text);
- assert.equal(readOrder(door.id).cdekTariff.params.recipientCityCode,44);
+ assert.equal(readOrder(door.id).cdekTariff.params.recipientCityCode,415);
  const sendDoor=()=>call(path,'logistic',{action:'create',orderId:door.id,version:readOrder(door.id).version,form:{shipmentPoint:'',deliveryPoint:'',senderAddress:'Synthetic warehouse',payment:'cod',deliveryCost:0,recipientCityCode:999}});
- for(const cities of [[],[...cityRows,{city:'Москва',code:99}],[{city:'Москва',code:99}]]){
+ for(const cities of [[],[...cityRows,{city:'Киров',code:99}],[{city:'Киров',code:99}]]){
   change(s=>s.cities=cities);
   const refused=await sendDoor();
   assert.equal(refused.status,400,refused.text);assert.match(refused.data.error,/СДЭК (не подтвердил|определил другой)/);
@@ -210,7 +211,8 @@ try{
  const sentDoor=await sendDoor();assert.equal(sentDoor.status,200,sentDoor.text);
  assert.equal(count('/v2/orders'),shipmentsBefore+1);
  const destination=upstream().calls.filter(c=>c.path==='/v2/orders'&&c.method==='POST').at(-1).body.to_location;
- assert.equal(destination.code,44);assert.equal(destination.address,door.address);
+ assert.equal(destination.code,415);assert.equal(destination.address,door.address);
+ assert.equal(readOrder(door.id).addressParts.city,door.addressParts.city);
  console.log('Courier locality: ambiguous and changed destinations blocked before booking, exact quote and first shipment verified.');
  // Old cached two-copy PDFs are regenerated once, then reused for repeat and batch downloads.
  const printing=fixture('SYNTHETIC-PRINT');

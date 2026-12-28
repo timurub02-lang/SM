@@ -87,6 +87,18 @@ for(const cities of [[],[{city:'Другой',code:42}],[directoryCity,{...direc
  await assert.rejects(courierCityCode(retryAddress,async()=>cities),/не подтвердил/);
 }
 
+// A microdistrict belongs in the door address, even if a town with its name exists.
+const kirov={postalCode:'610010',region:'Кировская обл',city:'г Киров, мкр Радужный'};
+const sharedIndex=[{city:'Кузнецы',code:77},{city:'Киров',code:415},{city:'Радужный',code:99}];
+for(const city of [kirov.city,'г. Киров, МКР. Радужный','Киров, микрорайон Радужный','г Киров, мкр.Радужный','г Киров, мкр 1','Киров, м-н Радужный','г Киров мкр-н Радужный','Киров, Радужный мкр.','г Киров, мкрн. Радужный','г Киров (мкр Радужный)']){
+ assert.equal(await courierCityCode({...kirov,city},async()=>sharedIndex),415,city);
+}
+assert.equal(await courierCityCode({...kirov,city:'г Киров, пос Радужный, мкр Южный'},async()=>sharedIndex),99);
+assert.equal(await courierCityCode({...kirov,city:'г Киров, пос Радужный'},async()=>sharedIndex),99);
+assert.equal(await courierCityCode({...kirov,city:'мкр Радужный',region:'г Москва'},async()=>[{city:'Москва',code:44}]),44);
+await assert.rejects(courierCityCode({...kirov,city:'мкр Радужный'},async()=>sharedIndex),/населённый пункт/);
+await assert.rejects(courierCityCode(kirov,async()=>[{city:'Радужный',code:99}]),/совпадений нет/);
+await assert.rejects(courierCityCode(kirov,async()=>[...sharedIndex,{city:'Киров',code:88}]),/несколько совпадений/);
 const locations=[{city:'Заборье',code:1},{city:'Требухино',code:2},{city:'Кельцы',code:3},{city:'Ласково',code:4},{city:'Ласковский',code:5},{city:'Передельцы',code:6}];
 for(const city of ['поселок Ласковский','посёлок Ласковский','п. Ласковский','пос.ЛАСКОВСКИЙ','р-н Тестовый, пос Ласковский']){
  assert.equal(await courierCityCode({...retryAddress,city},async()=>locations),5);
