@@ -1,6 +1,6 @@
 import {nameBase} from './name-base.ts';
 import {normalizedPhone} from './base-distribution.ts';
-export type ImportRow={row:number;phone:string;name:string;city?:string;linkedPhones?:string[];fields?:Record<string,string>};
+export type ImportRow={row:number;phone:string;name:string;city?:string;address?:string;linkedPhones?:string[];fields?:Record<string,string>};
 export type ExistingClient={id:string;phone:string;linkedPhones?:string[];baseType?:'M'|'J';sheet?:string;owner?:string;version:number;[key:string]:unknown};
 export function planImport(rows:ImportRow[],existing:ExistingClient[],base:'M'|'J',target:string,choices:Record<string,'M'|'J'>={},autoTargets?:Record<'M'|'J',string>,deduplicate=true){
  const byPhone=new Map<string,ExistingClient[]>();for(const c of existing)for(const raw of [c.phone,...c.linkedPhones||[]]){const n=normalizedPhone(raw);if(n)byPhone.set(n,[...byPhone.get(n)||[],c]);}
