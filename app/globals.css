@@ -329,6 +329,8 @@ td>.order-tracking-link{display:block;width:fit-content;margin-top:4px;white-spa
 
 /* Keep navigation anchored while sections and their toolbar contents change. */
 .premium-panel{min-height:100dvh;overflow-anchor:none}
+.premium-panel select.premium-order-stage{width:auto;min-width:9em;min-height:32px;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:inherit;font:inherit;cursor:pointer}
+.premium-panel select.premium-order-stage:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 .premium-heading{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center}
 .premium-heading .order-status-tabs{justify-self:start;min-width:0;max-width:100%}
 .premium-heading .tabs-line{justify-content:flex-start}

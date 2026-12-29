@@ -77,7 +77,15 @@ try{
  assert.equal((await act('head','sign')).status,200);
  assert.equal((await act('head2','sign')).status,200);
  const snapshot=structuredClone(ledger().periods[period]);
- let excluded=await exclude('admin',true);assert.equal(excluded.status,200,excluded.text);
+ const fromList=(who,selectedPeriod,orderId='o-one')=>call('/api/premium/exclusion',{cookie:cookies[who],body:{
+  id:orderId,version:db.prepare('SELECT version FROM orders WHERE id=?').get(orderId).version,exclude:true,period:selectedPeriod,reason:'Client return'
+ }});
+ assert.equal((await fromList('head',period)).status,403);
+ assert.equal((await fromList('admin','2026-11-1')).status,409);
+ assert.deepEqual(ledger().periods[period],snapshot);
+ const excluded=await fromList('admin',period);assert.equal(excluded.status,200,excluded.text);
+ assert.equal((await fromList('admin',period)).status,409);
+ assert.equal(db.prepare("SELECT count(*) n FROM finance_journal WHERE json_extract(data,'$.target')='o-one' AND json_extract(data,'$.note')='Client return'").get().n,1);
  const ep=ledger().periods[period];assert(!ep.orders.some(o=>o.id==='o-one'));assert.equal(ep.excludedOrders.length,1);
  assert.deepEqual(ep.signatures,{});
  for(const id of ['one','head','head2'])assert.equal(ep.rows.find(r=>r.employeeId===id).commission,0);

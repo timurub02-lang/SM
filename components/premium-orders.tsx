@@ -6,6 +6,7 @@ import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
 import {PremiumStatistics} from '@/components/premium-statistics';
 import {PremiumArchive} from '@/components/premium-archive';
 import {PremiumPayroll} from '@/components/premium-payroll';
+import {PremiumExclusionDialog} from '@/components/order-premium-exclusion';
 import {useEffect,useState,type ReactNode} from 'react';
 import {financeOrderRows} from '@/lib/finance-order-rows';
 import {hasMnvFinanceAccess} from '@/lib/mnv-finance';
@@ -50,6 +51,9 @@ export function PremiumOrders({orders,employee,employees,clients,onOpen,onReload
  const delegated=hasMnvFinanceAccess(employee);
  const [departmentRows,setDepartmentRows]=useState<ReturnType<typeof financeOrderRows>>([]);
  const [ordersError,setOrdersError]=useState('');
+ const [exclusion,setExclusion]=useState<{order:Order;period:string}|null>(null);
+ const [excludedVersions,setExcludedVersions]=useState<Record<string,number>>({});
+ const [notice,setNotice]=useState('');
  useEffect(()=>{
   if(!delegated||view!=='orders')return;
   const controller=new AbortController();
@@ -59,7 +63,9 @@ export function PremiumOrders({orders,employee,employees,clients,onOpen,onReload
    .catch(error=>{if(!controller.signal.aborted)setOrdersError(error.message);});
   return ()=>controller.abort();
  },[delegated,employee.id,view,activePeriod]);
- const all=(delegated?departmentRows:financeOrderRows(orders,employee,employees,clients))
+ // A prepared workspace can still contain the pre-save version until the next refresh.
+ const available=employee.role==='admin'?orders.filter(o=>!(excludedVersions[o.id]>=o.version)):orders;
+ const all=(delegated?departmentRows:financeOrderRows(available,employee,employees,clients))
   .filter(r=>(!fixedDepartment||r.department===fixedDepartment)&&(!ledgerPeriods.includes(r.periodId)||r.stage?.periodId===r.periodId));
  const showReceivedMoney=isEmil(employee)||(!delegated&&employee.role!=='operator'&&employee.role!=='department_head');
  const visiblePeriod=activePeriod;
@@ -83,9 +89,31 @@ export function PremiumOrders({orders,employee,employees,clients,onOpen,onReload
   </>}
   {view==='orders'&&<>
   {ordersError&&<p role="alert">{ordersError}</p>}
+  {notice&&<p className="notice" role="status">{notice}</p>}
+  {exclusion&&employee.role==='admin'&&<PremiumExclusionDialog order={exclusion.order} label="Не начислять" period={exclusion.period}
+   onClose={()=>setExclusion(null)} onSaved={()=>{
+    const {id,version}=exclusion.order;
+    setExcludedVersions(previous=>({...previous,[id]:version}));
+    setExclusion(null);
+    setNotice('Заказ '+id+' исключён из премии ОП и РК. Причина сохранена в истории заказа.');
+    setPeriodRetry(n=>n+1);
+    void onReload();
+   }}/>}
   <MissingPayrollOrders fixedDepartment={fixedDepartment} employees={employees} employeeId={employee.id} period={visiblePeriod}/>
   <p>Заказов: <strong>{rows.length}</strong> · Сумма заказов: <strong>{money(rows.reduce((sum,r)=>sum+Math.round((r.paid)*100),0)/100)}</strong></p>
-  <Table><TableHeader><TableRow><TableHead>Заказ / клиент</TableHead>{employee.role!=='operator'&&<TableHead>Оператор</TableHead>}<TableHead aria-sort={deliverySort===1?"ascending":deliverySort===-1?"descending":"none"}><button className="order-sort-heading" onClick={()=>setDeliverySort(value=>value===1?-1:1)}>Доставка {deliverySort===1?"↑":deliverySort===-1?"↓":"↕"}</button></TableHead><TableHead>Оплачено клиентом</TableHead>{showReceivedMoney&&<TableHead>Деньги получены</TableHead>}<TableHead>Основание</TableHead><TableHead>Премия</TableHead></TableRow></TableHeader><TableBody>{rows.map(r=><TableRow key={r.id}><TableCell>{delegated?r.id:<button className="text-button" onClick={()=>onOpen(r.id)}>{r.id}</button>}<div>{r.client||'Клиент'}</div></TableCell>{employee.role!=='operator'&&<TableCell>{r.managerName||r.manager}<div className="muted">{r.login}</div></TableCell>}<TableCell>{deliveryLabels[r.delivery||'']}</TableCell><TableCell>{money(r.paid)}</TableCell>{showReceivedMoney&&<TableCell>{money(r.amount)}<div>{r.date?dateLabel(r.date):'По ведомости'}</div></TableCell>}<TableCell>{r.source!==undefined?(r.registry?'Реестр №'+r.registry+' · ':'')+r.source:r.registry?'Реестр №'+r.registry:'Приём денег в CRM'}</TableCell><TableCell>{r.stage?.status==='paid'?'Выплачено':r.stage?.status==='accrued'?'Начислено':r.legacy?'Нужна сверка прошлых выплат':'Ожидает расчёта'}</TableCell></TableRow>)}</TableBody></Table>
+  <Table><TableHeader><TableRow><TableHead>Заказ / клиент</TableHead>{employee.role!=='operator'&&<TableHead>Оператор</TableHead>}<TableHead aria-sort={deliverySort===1?"ascending":deliverySort===-1?"descending":"none"}><button className="order-sort-heading" onClick={()=>setDeliverySort(value=>value===1?-1:1)}>Доставка {deliverySort===1?"↑":deliverySort===-1?"↓":"↕"}</button></TableHead><TableHead>Оплачено клиентом</TableHead>{showReceivedMoney&&<TableHead>Деньги получены</TableHead>}<TableHead>Основание</TableHead><TableHead>Премия</TableHead></TableRow></TableHeader><TableBody>{rows.map(r=><TableRow key={r.id}><TableCell>{delegated?r.id:<button className="text-button" onClick={()=>onOpen(r.id)}>{r.id}</button>}<div>{r.client||'Клиент'}</div></TableCell>{employee.role!=='operator'&&<TableCell>{r.managerName||r.manager}<div className="muted">{r.login}</div></TableCell>}<TableCell>{deliveryLabels[r.delivery||'']}</TableCell><TableCell>{money(r.paid)}</TableCell>{showReceivedMoney&&<TableCell>{money(r.amount)}<div>{r.date?dateLabel(r.date):'По ведомости'}</div></TableCell>}<TableCell>{r.source!==undefined?(r.registry?'Реестр №'+r.registry+' · ':'')+r.source:r.registry?'Реестр №'+r.registry:'Приём денег в CRM'}</TableCell><TableCell>
+   {employee.role==='admin'&&r.stage?.status==='accrued'&&r.stage.periodId===activePeriod?
+    <select className="premium-order-stage" aria-label={'Премия за заказ '+r.id} value="accrued" onChange={event=>{
+     if(event.target.value!=='exclude')return;
+     const order=available.find(o=>o.id===r.id);
+     if(!order)return;
+     setNotice('');
+     setExclusion({order,period:activePeriod});
+    }}>
+     <option value="accrued">Начислено</option>
+     <option value="exclude">Не начислять</option>
+    </select>
+   :r.stage?.status==='paid'?'Выплачено':r.stage?.status==='accrued'?'Начислено':r.legacy?'Нужна сверка прошлых выплат':'Ожидает расчёта'}</TableCell></TableRow>)}</TableBody></Table>
   {!rows.length&&<div className="empty"><h3>Нет подтверждённых заказов</h3><p>{selected.length?'Измените поиск или оператора.':'В текущем периоде пока нет подтверждённых поступлений. Прошлые выплаты находятся в архиве.'}</p></div>}
   </>}
   {(view==='calculation'||view==='employees')&&period&&<PremiumPayroll fixedDepartment={fixedDepartment} actionsTarget={actionsTarget} key={employee.id+period.id} orders={orders} employee={employee} employees={employees} period={period.id} view={view} group={group} onGroupChange={setGroup} onReload={onReload} onPeriodChange={id=>{setPeriodId(id);setActivePeriod(id);}}/>}
