@@ -58,7 +58,7 @@ import {requestOrderEdit,resolveOrderEdit,completeOrderEdit,handoffEditRequest} 
 import {requestOrderCancellation,resolveOrderCancellation} from '@/lib/order-cancellation';
 import {readLimitedText} from '@/lib/request-body';
 import {canCreateRedemptionStaff} from '@/lib/crm';
-import {applyPremiumStages,nextPremiumPreview,ledgerKey,type PremiumLedger} from '@/lib/premium-ledger';
+import {addNewPayrollOperator,applyPremiumStages,nextPremiumPreview,ledgerKey,type PremiumLedger} from '@/lib/premium-ledger';
 import {prepareOktellLink} from "@/lib/oktell-provisioning";
 import {readRedemptionSummaries} from '@/lib/redemption-summary';
 import {redemptionConfig} from '@/lib/redemption';
@@ -1028,13 +1028,19 @@ async function handlePOST(request:Request){
   if(p.employee.crmcallsLink!==undefined&&(!existing||!(manager?.role==='admin'||manager?.role==='department_head')))throw Error('Связь CRMCalls недоступна');
   const crmcallsLink=await prepareCRMCallsEmployeeSave(d,p.employee.crmcallsLink,eid,data.role,enabled);
   const oktell=prepareOktellLink(employee,data,existing,p.employee.oktellRequested);
-  const rateLedger=p.employee.leaderRates!==undefined?await d.prepare("SELECT data FROM settings WHERE id='premium-ledger'").first<{data:string}>():null;
-  const rateEdit=p.employee.leaderRates!==undefined?editLeaderRates(employee,existing,s.employees,p.employee.leaderRates,rateLedger?JSON.parse(rateLedger.data):null):null;
+  const newOperator=!p.id&&data.role==='operator';
+  const storedLedger=newOperator||p.employee.leaderRates!==undefined?await d.prepare("SELECT data FROM settings WHERE id='premium-ledger'").first<{data:string}>():null;
+  const payroll:PremiumLedger|null=storedLedger?JSON.parse(storedLedger.data):null;
+  const joined=newOperator?addNewPayrollOperator(payroll,{...data,id:eid,version:1}):null;
+  const rateEdit=p.employee.leaderRates!==undefined?editLeaderRates(employee,existing,s.employees,p.employee.leaderRates,payroll):null;
   if(rateEdit&&data.role!=='department_head')throw Error('Проценты доступны только руководителю');
   const saved=json({...data,_mutation:crypto.randomUUID(),cmcallsAccess,...(existing?.vacation&&data.role==="department_head"&&existing.department===data.department?{vacation:existing.vacation}:{}),...(existing?.cashDisabled?{cashDisabled:true}:{}),...(existing?.canCreateRedemptionStaff&&data.role==='redemption'?{canCreateRedemptionStaff:true}:{}),...(data.role==='department_head'&&existing?.leaderPremium?{leaderPremium:rateEdit?.terms??existing.leaderPremium}:{}),...(oktell?{oktell}:{}),id:eid,...(!p.id?{version:1}:{})});
-  const rateGuard=rateEdit?.changed?(rateLedger?" AND EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger' AND data=?)":" AND NOT EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger')"):'';
+  // Serialize enrolment with the first freeze and with this department's signature.
+  const checkLedger=newOperator||rateEdit?.changed;
+  const ledgerGuard=checkLedger?(storedLedger?" AND EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger' AND data=?)":" AND NOT EXISTS(SELECT 1 FROM settings WHERE id='premium-ledger')"):'';
+  const ledgerArgs=checkLedger&&storedLedger?[storedLedger.data]:[];
   const crmcallsGuard=crmcallsLink?" AND EXISTS(SELECT 1 FROM settings WHERE id='crmcalls-incoming-config' AND data=?)":'';
-  const statements=[p.id?d.prepare("UPDATE employees SET data=?,version=version+1 WHERE id=? AND version=? AND "+unchanged+rateGuard+crmcallsGuard).bind(saved,eid,p.version,staffRevision,...(rateEdit?.changed&&rateLedger?[rateLedger.data]:[]),...(crmcallsLink?[crmcallsLink.before]:[])):d.prepare("INSERT INTO employees(id,data) SELECT ?,? WHERE "+unchanged).bind(eid,saved,staffRevision)];
+  const statements=[p.id?d.prepare("UPDATE employees SET data=?,version=version+1 WHERE id=? AND version=? AND "+unchanged+ledgerGuard+crmcallsGuard).bind(saved,eid,p.version,staffRevision,...ledgerArgs,...(crmcallsLink?[crmcallsLink.before]:[])):d.prepare("INSERT INTO employees(id,data) SELECT ?,? WHERE "+unchanged+ledgerGuard).bind(eid,saved,staffRevision,...ledgerArgs)];
   const guard="EXISTS(SELECT 1 FROM employees WHERE id=? AND data=? AND version=?)";
   const args=[eid,saved,p.id?p.version+1:1];
   if(restoring){
@@ -1048,7 +1054,8 @@ async function handlePOST(request:Request){
    statements.push(d.prepare(`UPDATE settings SET data=? WHERE id='crmcalls-incoming-config' AND data=? AND ${guard}`).bind(crmcallsLink.after,crmcallsLink.before,...args));
    if(crmcallsLink.userId)statements.push(d.prepare(`UPDATE crmcalls_incoming SET state='pending',reason='' WHERE state='review' AND reason='Сопоставьте оператора CRMCalls с действующим оператором CRM' AND json_extract(data,'$.user.id')=? AND ${guard}`).bind(crmcallsLink.userId,...args));
   }
-  if(rateEdit?.changed&&rateLedger)statements.push(d.prepare(`UPDATE settings SET data=? WHERE id='premium-ledger' AND data=? AND ${guard}`).bind(json(rateEdit.ledger),rateLedger.data,...args));
+  const nextLedger=joined??(rateEdit?.changed?rateEdit.ledger:null);
+  if(nextLedger&&storedLedger)statements.push(d.prepare(`UPDATE settings SET data=? WHERE id='premium-ledger' AND data=? AND ${guard}`).bind(json(nextLedger),storedLedger.data,...args));
   if(personalAuth()){
    if(passwordHash)statements.push(d.prepare(`INSERT INTO auth_accounts(employee_id,password_hash,enabled) SELECT ?,?,? WHERE ${guard} ON CONFLICT(employee_id) DO UPDATE SET password_hash=excluded.password_hash,enabled=excluded.enabled`).bind(eid,passwordHash,enabled?1:0,...args));
    else statements.push(d.prepare(`UPDATE auth_accounts SET enabled=? WHERE employee_id=? AND ${guard}`).bind(enabled?1:0,eid,...args));
@@ -1059,9 +1066,12 @@ async function handlePOST(request:Request){
    ...financeDiff('Способ выплаты',existing.sz?'СЗ':'Н',data.sz?'СЗ':'Н'),
    ...(rateEdit?.changed?rateDiff(existing.leaderPremium,rateEdit.terms):[])
   ]:[];
-  const results=await financeBatch(d,statements,employee!,changes.length?[{
+  const results=await financeBatch(d,statements,employee!,joined?[{
+   area:'premium',action:'Новый оператор добавлен в расчёт',target:financePerson(data),department:data.department,period:joined.activePeriod,
+   changes:[{label:'Участие в расчёте',before:'Не включён',after:'Включён'},{label:'Ставка',after:financePercent(data.bonus)}]
+  }]:changes.length?[{
    area:'premium',action:'Условия в карточке сотрудника',target:financePerson(data),department:data.department,changes
-  }]:[]);if(!results[0].meta.changes)throw Error("Карточка сотрудника уже изменена");
+  }]:[]);if(!results[0].meta.changes)throw Error(newOperator?"Состав сотрудников или ведомость изменились. Обновите данные и повторите добавление.":"Карточка сотрудника уже изменена");
   message=restoring?"Сотрудник восстановлен":"Сотрудник сохранён";
  }else if(p.action==="setCMCallsMenuVisibility"){
   if(employee?.role!=="admin")throw Error("Настройка доступна администратору");

@@ -60,6 +60,18 @@ export function partnerSigner(ledger:PremiumLedger|null,employees:Employee[]){
  return next;
 }
 export function departmentSigned(p:PayrollPeriod,department:string){return !!p.signers?.some(s=>s.department===department&&p.signatures[s.id]);}
+// Called only for a newly allocated staff ID. Open periods without a snapshot
+// already read the live roster. Never rebuild a frozen period from live orders.
+export function addNewPayrollOperator(ledger:PremiumLedger|null,employee:Employee):PremiumLedger|null{
+ if(!ledger||employee.role!=='operator'||employee.dismissedAt||!employee.department)return null;
+ const period=ledger.activePeriod,p=ledger.periods[period];
+ if(!p?.rows||p.status==='paid'||departmentSigned(p,employee.department))return null;
+ if(p.status==='frozen'&&!p.signers?.some(s=>s.department===employee.department))return null;
+ if(p.rows.some(r=>r.employeeId===employee.id||r.id===employee.id||(!r.employeeId&&r.login===employee.login)))return null;
+ const [initial]=premiumCalculation([],admin,[employee],period,{},ledger.rounding).rows;
+ const updated={...p,rows:[...p.rows,rowFromCalculation(initial)]};
+ return {...ledger,revision:crypto.randomUUID(),periods:{...ledger.periods,[period]:updated}};
+}
 // The guarantee uses the first period's earned commission, before the fixed
 // advance, official pay and deductions. Never infer it from the net payout.
 export function udlPeriodInput(ledger:PremiumLedger|null,period:string,employeeId:string|undefined,terms:PayrollRow['terms'],input:PremiumAdjustment):PremiumAdjustment{

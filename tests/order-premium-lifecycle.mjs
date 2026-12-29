@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {applyPremiumStages,freezePeriod,signPeriod,payPeriod} from '../lib/premium-ledger.ts';
+import {addNewPayrollOperator,applyPremiumStages,freezePeriod,signPeriod,payPeriod} from '../lib/premium-ledger.ts';
 import {orderDisplayGroup} from '../lib/order-premium-stage.ts';
 import {mayCallEndpoint} from '../lib/permissions.ts';
 import {orderGroup,closedOrderCallBlocked} from '../lib/crm.ts';
@@ -58,6 +58,18 @@ const szStaff=staff.map(e=>e.id==='op'?{...e,sz:true}:e);
 const openSz={...ledger,activePeriod:'2026-10-2',periods:{'2026-10-2':{status:'open',signatures:{}}}};
 assert.equal(ledgerRows(openSz,'2026-10-2',[initial],szStaff,{}).find(r=>r.employeeId==='op').input.sz,true);
 const frozenSz=signPeriod(freezePeriod(openSz,'2026-10-2',[initial],szStaff,{},'admin','now'),'2026-10-2',head,'now');
+const recruit={...op,id:'new-op',login:'new-op',name:'New hire',department:'b',sz:true,salary:20000};
+assert.equal(addNewPayrollOperator(openSz,recruit),null,'No snapshot to update for a live roster');
+assert.equal(ledgerRows(openSz,openSz.activePeriod,[initial],[...staff,recruit],{}).filter(r=>r.employeeId===recruit.id).length,1);
+for(const patch of [{department:'a'},{department:'unknown'},{dismissedAt:'past'},{role:'logistic'}]){
+ assert.equal(addNewPayrollOperator(frozenSz,{...recruit,...patch}),null);
+}
+const joined=addNewPayrollOperator(frozenSz,recruit);
+assert.equal(addNewPayrollOperator(joined,recruit),null,'Duplicate hire is ignored');
+assert.equal(joined.periods[joined.activePeriod].rows.length,frozenSz.periods[frozenSz.activePeriod].rows.length+1);
+const paidHire=payPeriod(signPeriod(joined,joined.activePeriod,head2,'now'),joined.activePeriod,'admin','later');
+assert.equal(addNewPayrollOperator(paidHire,{...recruit,id:'next'}),null);
+assert.equal(paidHire.periods[joined.activePeriod].rows.filter(r=>r.employeeId===recruit.id).length,1);
 assert.equal(ledgerRows(frozenSz,'2026-10-2',[initial],staff.map(e=>({...e,sz:false})),{}).find(r=>r.employeeId==='op').input.sz,true);
 const importedSz={...openSz,periods:{'2026-10-2':{...frozenSz.periods['2026-10-2'],status:'open',signatures:{}}}};
 assert.equal(ledgerRows(importedSz,'2026-10-2',[initial],staff.map(e=>({...e,sz:false})),{}).find(r=>r.employeeId==='op').input.sz,false);

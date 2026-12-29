@@ -77,7 +77,15 @@ try{
  assert.equal((await act('head','sign')).status,200);
  assert.equal((await act('head2','sign')).status,200);
  const snapshot=structuredClone(ledger().periods[period]);
- let excluded=await exclude('admin',true);assert.equal(excluded.status,200,excluded.text);
+ const fromList=(who,selectedPeriod,orderId='o-one')=>call('/api/premium/exclusion',{cookie:cookies[who],body:{
+  id:orderId,version:db.prepare('SELECT version FROM orders WHERE id=?').get(orderId).version,exclude:true,period:selectedPeriod,reason:'Client return'
+ }});
+ assert.equal((await fromList('head',period)).status,403);
+ assert.equal((await fromList('admin','2026-11-1')).status,409);
+ assert.deepEqual(ledger().periods[period],snapshot);
+ const excluded=await fromList('admin',period);assert.equal(excluded.status,200,excluded.text);
+ assert.equal((await fromList('admin',period)).status,409);
+ assert.equal(db.prepare("SELECT count(*) n FROM finance_journal WHERE json_extract(data,'$.target')='o-one' AND json_extract(data,'$.note')='Client return'").get().n,1);
  const ep=ledger().periods[period];assert(!ep.orders.some(o=>o.id==='o-one'));assert.equal(ep.excludedOrders.length,1);
  assert.deepEqual(ep.signatures,{});
  for(const id of ['one','head','head2'])assert.equal(ep.rows.find(r=>r.employeeId===id).commission,0);
@@ -116,6 +124,31 @@ try{
  assert.equal((await act('one','sign')).status,403);
  assert.equal((await act('head','pay')).status,403);
  assert.equal((await act('head','sign','stale')).status,409);
+ // A first signature fixes the order list, but only its own department's roster.
+ const hire=who=>call('/api/crm',{cookie:cookies[who],body:{action:'saveEmployee',employee:{
+  login:'hire-'+who,name:'Hire '+who,alias:'',skLogin:'',role:'operator',salary:20000,bonus:5,sz:true,accessEnabled:true,password
+ }}});
+ const prior=ledger(),priorPeriod=prior.periods[period];
+ const signedHire=await hire('head');
+ assert.equal(signedHire.status,200,signedHire.text);
+ assert.deepEqual(ledger(),prior,'Hiring in the signed department leaves the ledger intact');
+ db.exec("CREATE TRIGGER test_hire_failure BEFORE UPDATE ON settings WHEN OLD.id='premium-ledger' BEGIN SELECT RAISE(ABORT,'Test payroll failure'); END");
+ assert.notEqual((await hire('head2')).status,200);
+ assert.equal(db.prepare("SELECT count(*) n FROM employees WHERE json_extract(data,'$.login')='hire-head2'").get().n,0);
+ db.exec('DROP TRIGGER test_hire_failure');
+ const unsignedHire=await hire('head2');
+ assert.equal(unsignedHire.status,200,unsignedHire.text);
+ const afterHire=ledger(),current=afterHire.periods[period],added=current.rows.at(-1);
+ assert.notEqual(afterHire.revision,prior.revision);
+ assert.deepEqual({...current,rows:current.rows.slice(0,-1)},priorPeriod);
+ assert.deepEqual([added.login,added.department,added.rate,added.input.sz,added.volume,added.salary,added.payout],['hire-head2','2',5,true,0,0,0]);
+ assert.equal(db.prepare("SELECT count(*) n FROM finance_journal WHERE area='premium' AND json_extract(data,'$.target') LIKE '%hire-head2%'").get().n,1);
+ assert.equal((await act('head2','sign',prior.revision)).status,409,'The head must see the updated roster before signing');
+ const hireEdit={employeeId:added.employeeId,employeeVersion:1,revision:'',adjustment:{...added.input,salary:500}};
+ const hireSaved=await call('/api/premium?period='+period,{cookie:cookies.head2,body:hireEdit});
+ assert.equal(hireSaved.status,200,hireSaved.text);
+ assert.equal(hireSaved.data.payroll.find(r=>r.employeeId===added.employeeId).payout,500);
+ assert.equal((await call('/api/premium?period='+period,{cookie:cookies.head2,body:{...hireEdit,revision:hireSaved.data.adjustments[added.employeeId].revision,adjustment:added.input}})).status,200);
  const late={...JSON.parse(db.prepare("SELECT data FROM orders WHERE id='o-one'").get().data),id:'late',legacyLv:undefined,paymentReceivedAt:'2026-10-25T12:00:00Z'};
  db.prepare('INSERT INTO orders(id,client_id,data) VALUES(?,?,?)').run(late.id,late.clientId,JSON.stringify(late));
  assert.equal((await stages()).late,undefined);
@@ -169,6 +202,10 @@ try{
 
  assert.deepEqual(db.prepare('SELECT employee,balance FROM cash_balances ORDER BY employee').all().map(r=>({...r})),[{employee:'head',balance:-20000},{employee:'head2',balance:-10000}]);
  assert.equal(ledger().activePeriod,'2026-11-1');
+ assert.equal(ledger().periods[period].rows.filter(r=>r.login==='hire-head2').length,1);
+ assert.ok(!ledger().periods[period].rows.some(r=>r.login==='hire-head'));
+ const following=await call('/api/premium?period=2026-11-1',{cookie:cookies.admin});
+ for(const login of ['hire-head','hire-head2'])assert.equal(following.data.payroll.filter(r=>r.login===login).length,1);
  const result=await stages();assert.equal(result['o-one'],'paid');assert.equal(result['o-two'],'paid');assert.equal(result.late,'accrued');
  assert.equal((await act('admin','pay')).status,400);
  assert.equal(db.prepare("SELECT count(*) AS n FROM cash_operations WHERE kind='spend'").get().n,2,'Retry never debits twice');
