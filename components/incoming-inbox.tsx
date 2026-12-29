@@ -76,7 +76,7 @@ export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,e
  </Dialog>
  <Dialog open={!!missedItem} onOpenChange={open=>{if(!open)setHistoryId('');}}>
   <DialogContent className="form-dialog incoming-action-dialog"><DialogHeader>
-   <DialogTitle>История недозвонов</DialogTitle><DialogDescription>{missedItem?.clientName||'Неизвестный клиент'}</DialogDescription>
+   <DialogTitle>НД · Попытки дозвониться</DialogTitle><DialogDescription>{missedItem?.clientName||'Неизвестный клиент'}</DialogDescription>
   </DialogHeader>
   {missedItem&&<CallHistory key={missedItem.id} requestId={missedItem.id} missedOnly readOnly/>}
   {!!missedItem?.missedHistory?.length&&<details><summary>Кто откладывал обращение на час</summary>
@@ -113,7 +113,7 @@ export function IncomingInbox({now=Date.now(),onMissed,items,clients,employees,e
     <div className="incoming-miss-row"><div>
     <p className="incoming-card-contact">{!hideClientPhone(employee.role)&&item.phone&&<><span className="incoming-caller-phone" onClick={e=>e.preventDefault()}>{item.phone}</span> · </>}{free(item)?'Свободный клиент':item.clientId?'Наш клиент':'Неизвестный клиент'}</p>
     <div className="incoming-card-order-label">{item.hasActiveOrder?'Есть действующий заказ':'Без действующего заказа'}</div>
-    </div>{(item.missedCallCount||item.missedHistory?.length)?<button type="button" className="secondary incoming-miss-count" aria-haspopup="dialog" aria-label={'История недозвонов, попыток: '+(item.missedCallCount??0)} onClick={e=>{e.preventDefault();setHistoryId(item.id);}}>НД · {item.missedCallCount??0}</button>:<span className="incoming-miss-zero">НД · 0</span>}</div>
+    </div>{(item.missedCallCount||item.missedHistory?.length)?<button type="button" className="secondary incoming-miss-count" aria-haspopup="dialog" aria-label={'НД, исходящих попыток: '+(item.missedCallCount??0)} onClick={e=>{e.preventDefault();setHistoryId(item.id);}}>НД · {item.missedCallCount??0}</button>:<span className="incoming-miss-zero">НД · 0</span>}</div>
     <div className="incoming-card-stats"><div><strong>{item.callCount||1}</strong><span>входящих</span></div>{[[item.at,'первый звонок'],[item.lastAt||item.at,'последний звонок']].map(([at,label])=><div key={label} title={stamp(at,'Europe/Moscow')+' МСК'}><strong>{new Date(at).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'})}</strong><span>{label}</span></div>)}</div>
     <div className="incoming-card-status"><span className={'badge '+(item.spam?'rose':item.closedAt?'mint':'amber')}>{item.spam?'Возможный спам':item.closedAt?'Закрыто':incomingIsMissed(item,now)?'Недозвон':'Требует действия'}</span><ChevronRight size={22}/></div>
     <div className="incoming-card-footer"><span>Ответственный</span><strong>{item.assigneeId?(item.assigneeAlias||'Псевдоним не указан'):(item.assigneeName||'Не назначен')}</strong></div>
