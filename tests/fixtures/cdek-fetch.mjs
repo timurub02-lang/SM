@@ -5,10 +5,16 @@ if(!file)throw Error('CDEK_TEST_FIXTURE required');
 const original=globalThis.fetch;
 globalThis.fetch=async(input,options={})=>{
  const url=String(input instanceof Request?input.url:input);
+ if(url.startsWith('https://suggestions.dadata.ru/')){
+  const state=JSON.parse(readFileSync(file,'utf8'));
+  state.lastSuggestion=JSON.parse(options.body);
+  writeFileSync(file,JSON.stringify(state));
+  return Response.json({suggestions:state.suggestions||[]});
+ }
  if(!url.startsWith('https://api.cdek.ru/v2/'))return original(input,options);
  const read=()=>JSON.parse(readFileSync(file,'utf8')),save=s=>writeFileSync(file,JSON.stringify(s));
  let state=read();const path=new URL(url).pathname,method=options.method||'GET';
- state.calls.push({path,method,body:options.body&&typeof options.body==='string'?JSON.parse(options.body):undefined});save(state);
+ state.calls.push({path,method,fias:new URL(url).searchParams.get('fias_guid'),body:options.body&&typeof options.body==='string'?JSON.parse(options.body):undefined});save(state);
  const response=(data,status=200)=>Response.json(data,{status});
  if(path==='/v2/location/cities')return response(state.cities||[]);
  if(path==='/v2/deliverypoints')return response(state.points||[]);

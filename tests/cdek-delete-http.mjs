@@ -214,6 +214,39 @@ try{
  assert.equal(destination.code,415);assert.equal(destination.address,door.address);
  assert.equal(readOrder(door.id).addressParts.city,door.addressParts.city);
  console.log('Courier locality: ambiguous and changed destinations blocked before booking, exact quote and first shipment verified.');
+ // Legacy orders: resolve by locality only and recheck the same ID before booking.
+ const old=fixture('SM-FIAS').order;
+ const region='Пермский край',city='г Березники',fias=crypto.randomUUID();
+ const legacyDoor={...door,id:old.id,address:'618400, Пермский край, г Березники, ул Тестовая, д 1',
+  addressParts:{...door.addressParts,postalCode:'618400',region,city}};
+ db.prepare('DELETE FROM settings WHERE id=?').run('cdek-shipment-'+old.id);
+ db.prepare('UPDATE orders SET data=? WHERE id=?').run(JSON.stringify(legacyDoor),old.id);
+ db.prepare('INSERT INTO settings VALUES(?,?)').run('dadata',JSON.stringify({token:'synthetic'}));
+ change(s=>{
+  s.suggestions=[{data:{region_with_type:region,city_with_type:city,city_fias_id:fias}}];
+  s.cities=[{city:'Березники',code:1869567,fias_guid:crypto.randomUUID()},{city:'Березники',code:564,fias_guid:fias}];
+ });
+ const fq=await call('/api/cdek/calculate','logistic',{...doorInput,orderId:old.id});
+ assert.equal(fq.status,200,fq.text);
+ assert.equal(upstream().lastSuggestion.query,region+', '+city);
+ assert.equal(upstream().calls.filter(c=>c.path==='/v2/location/cities').at(-1).fias,fias);
+ assert.equal(upstream().calls.filter(c=>c.path==='/v2/calculator/tarifflist').at(-1).body.to_location.code,564);
+ const fs=await call('/api/crm','logistic',{action:'selectCdekTariff',id:old.id,version:readOrder(old.id).version,quoteId:fq.data.quoteId,code:137});
+ assert.equal(fs.status,200,fs.text);
+ const book=()=>call(path,'logistic',{action:'create',orderId:old.id,version:readOrder(old.id).version,form:{shipmentPoint:'',deliveryPoint:'',senderAddress:'Synthetic warehouse',payment:'cod',deliveryCost:0}});
+ const beforeFias=count('/v2/orders');
+ change(s=>s.cities[1].fias_guid=crypto.randomUUID());
+ assert.equal((await book()).status,400);
+ assert.equal(count('/v2/orders'),beforeFias);
+ change(s=>s.cities[1].fias_guid=fias);
+ const booked=await book();
+ assert.equal(booked.status,200,booked.text);
+ const dest=upstream().calls.filter(c=>c.path==='/v2/orders'&&c.method==='POST').at(-1).body.to_location;
+ assert.equal(dest.code,564);
+ assert.equal(dest.address,legacyDoor.address);
+ db.prepare("DELETE FROM settings WHERE id='dadata'").run();
+ change(s=>s.cities=cityRows);
+ console.log('FIAS: exact legacy quote, mismatched booking blocked, address preserved on export.');
  // Old cached two-copy PDFs are regenerated once, then reused for repeat and batch downloads.
  const printing=fixture('SYNTHETIC-PRINT');
  const previousPrint=shipment(printing.order.id);

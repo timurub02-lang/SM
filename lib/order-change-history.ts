@@ -17,8 +17,8 @@ function equal(a:unknown,b:unknown):boolean{
  if(a===b)return true;
  if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;
  if(Array.isArray(a)!==Array.isArray(b))return false;
- const x=a as Record<string,unknown>,y=b as Record<string,unknown>,keys=Object.keys(x).filter(k=>!['context','revision'].includes(k)&&x[k]!==undefined);
- return keys.length===Object.keys(y).filter(k=>!['context','revision'].includes(k)&&y[k]!==undefined).length&&keys.every(k=>equal(x[k],y[k]));
+ const x=a as Record<string,unknown>,y=b as Record<string,unknown>,keys=Object.keys(x).filter(k=>!['context','revision','localityFiasId'].includes(k)&&x[k]!==undefined);
+ return keys.length===Object.keys(y).filter(k=>!['context','revision','localityFiasId'].includes(k)&&y[k]!==undefined).length&&keys.every(k=>equal(x[k],y[k]));
 }
 export function orderChangeHistory(before:Order,after:Order,staff:Employee[]=[]):string[]{
  const value=(v:unknown,key:string):string=>{
@@ -34,7 +34,7 @@ export function orderChangeHistory(before:Order,after:Order,staff:Employee[]=[])
    return v;
   }
   if(Array.isArray(v))return v.length?v.map(x=>key==='items'?`${x.name}: ${x.quantity} шт. × ${x.price} ₽`:value(x,key)).join('; '):'пусто';
-  if(typeof v==='object')return Object.entries(v).filter(([k,x])=>!k.startsWith('_')&&!['context','revision'].includes(k)&&x!==undefined).map(([k,x])=>`${labels[k]||k}: ${value(x,k)}`).join('; ')||'пусто';
+  if(typeof v==='object')return Object.entries(v).filter(([k,x])=>!k.startsWith('_')&&!['context','revision','localityFiasId'].includes(k)&&x!==undefined).map(([k,x])=>`${labels[k]||k}: ${value(x,k)}`).join('; ')||'пусто';
   return String(v);
  };
  // Only persisted business changes: revision counters and refresh timestamps are not user edits.

@@ -1,4 +1,4 @@
-import {quoteCityCode} from '@/lib/cdek-locality';
+import {quoteCityCode} from '@/lib/cdek-locality-store';
 import {recipientPoints,tariffPoint} from '@/lib/cdek-recipient-points';
 import {readLimitedText} from '@/lib/request-body';
 import {orderRouting} from '@/lib/cdek-routing-store';

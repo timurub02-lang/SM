@@ -1,4 +1,4 @@
-import {quoteCityCode} from '@/lib/cdek-locality';
+import {quoteCityCode} from '@/lib/cdek-locality-store';
 import {clientOrderAddress} from '@/lib/address';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {authenticated} from '@/lib/api-auth';
