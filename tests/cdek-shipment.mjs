@@ -113,3 +113,43 @@ await assert.rejects(courierCityCode({city:'город'},async()=>locations),/и
 const pickup=shipmentPayload({...order,addressParts:{postalCode:'184382',city:'нп Песчаный'}},client,products,{...form,deliveryPoint:'MUR9'});
 assert.equal(pickup.delivery_point,'MUR9');
 assert.ok(!('to_location' in pickup));
+
+// A postcode may point to a namesake or an entirely different locality.
+{
+ const {lookupLocalityId}=await import('../lib/cdek-fias.ts');
+ const {suggestionParts,changeAddressField,addressPartsSchema}=await import('../lib/address.ts');
+ const town=crypto.randomUUID(),village=crypto.randomUUID(),district=crypto.randomUUID();
+ const data={region_with_type:'Пермский край',city_with_type:'г Березники',city_fias_id:town,
+  settlement_with_type:'мкр Южный',settlement_fias_id:district,postal_code:'618400'};
+ const parts=addressPartsSchema.parse(suggestionParts(data));
+ assert.equal(parts.localityFiasId,town);
+ assert.equal(changeAddressField(parts,'house','7').localityFiasId,town);
+ for(const key of ['postalCode','region','city'])assert.equal(changeAddressField(parts,key,'новое').localityFiasId,undefined);
+ assert.equal(suggestionParts({...data,settlement_with_type:'д Березники',settlement_fias_id:village}).localityFiasId,village);
+ assert.equal(suggestionParts({...data,settlement_with_type:'д Березники',settlement_fias_id:null}).localityFiasId,undefined);
+ const wrong={code:1869567,city:'Березники',fias_guid:village};
+ const right={code:564,city:'Березники',fias_guid:town.toUpperCase()};
+ assert.equal(await courierCityCode(parts,async path=>{
+  const query=new URL(path,'https://test.invalid').searchParams;
+  assert.equal(query.get('fias_guid'),town);
+  assert(!query.has('postal_code'));
+  return [wrong,right];
+ },async()=>assert.fail('saved identity must be used')),564);
+ for(const rows of [[wrong],[right,{...right,code:777}],[{...right,city:'Пермь'}],[{city:'Березники',code:564}]]){
+  await assert.rejects(courierCityCode(parts,async()=>rows),/по ФИАС/);
+ }
+ const legacy={region:'Пензенская обл',city:'село Сухановка',postalCode:'442530',street:'Тестовая',house:'1'};
+ const suggestion={region_with_type:legacy.region,settlement_with_type:legacy.city,settlement_fias_id:village};
+ const find=(region,place)=>lookupLocalityId(region,place,'test',async(_,init)=>{
+  const body=JSON.parse(init.body);
+  assert.equal(body.query,'Пензенская обл, село Сухановка');
+  assert.equal(body.to_bound.value,'settlement');
+  return Response.json({suggestions:[{data:suggestion},{data:{...suggestion,region_with_type:'Другая обл',settlement_fias_id:town}}]});
+ });
+ assert.equal(await courierCityCode(legacy,async path=>{
+  assert(path.includes('fias_guid='+village));
+  return [{city:'Сухановка',code:74959,fias_guid:village}];
+ },find),74959);
+ await assert.rejects(lookupLocalityId(legacy.region,legacy.city,'test',async()=>Response.json({suggestions:[
+  {data:suggestion},{data:{...suggestion,settlement_fias_id:town}}]})),/несколько/);
+}

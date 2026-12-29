@@ -13,7 +13,7 @@ import {eligibleRecipientPoint} from '@/lib/cdek-points';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {db} from '@/lib/db';
 import {cdekToken} from '@/lib/cdek';
-import {courierCityCode} from '@/lib/cdek-locality';
+import {resolveCourierCode} from '@/lib/cdek-locality-store';
 import {importedCdekShipment,shipmentFormSchema,shipmentPayload,shipmentResult,cdekErrors,deletionRequestKey,type Shipment} from '@/lib/cdek-shipment';
 import {money,isLogistic,type Order,type Client,type Employee} from '@/lib/crm';
 import {isDepartmentOrder} from '@/lib/department-orders';
@@ -162,7 +162,7 @@ async function handlePOST(req:Request){
    const api=await apiFor(slot);
    // Verify old quotes too, before reserving a shipment or allocating a phone.
    const cityCode=c.order.delivery==='cdek_courier'
-    ?await courierCityCode(c.order.addressParts,async path=>json(await api(path)))
+    ?await resolveCourierCode(c.order.addressParts,async path=>json(await api(path)))
     :undefined;
    const payload=shipmentPayload(c.order,JSON.parse(clientRow.data) as Client,products.results.map(x=>JSON.parse(x.data)),form,senderAlias,routing.config.shipmentComment,cityCode);
    for(const [code,side] of [[form.shipmentPoint,'sender'],[form.deliveryPoint,'recipient']]){

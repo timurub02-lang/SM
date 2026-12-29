@@ -21,3 +21,7 @@ const privateText='Оплата принята\nПриём оплаты: не у
 assert.match(visibleOrderHistoryText(privateText,'admin'),/secret/);
 assert.doesNotMatch(visibleOrderHistoryText(privateText,'operator'),/secret|79991234567/);
 assert.match(visibleOrderHistoryText(privateText,'operator'),/\[телефон\]/);
+
+const withFias={...after,addressParts:{...after.addressParts,localityFiasId:crypto.randomUUID()}};
+assert.deepEqual(orderChangeHistory(after,withFias),[]);
+assert.doesNotMatch(withOrderChanges('Сохранено',before,withFias),/localityFiasId/);
