@@ -1221,3 +1221,6 @@ button.secondary.moscow-card-toggle[aria-pressed=true],
 .cash-panel tr.reward-paid td{background:color-mix(in srgb,#21a96a 8%,transparent)}
 .cash-panel tr.reward-paid td:first-child{box-shadow:inset 3px 0 #269460}
 .cash-panel tr.reward-fee button{white-space:nowrap}
+
+.operator-stats-dialog .shipment-numbered-table .shipment-row-number{width:44px;min-width:44px;padding:7px 6px!important;text-align:center!important;font-variant-numeric:tabular-nums;color:var(--muted-foreground)}
+.operator-stats-dialog .shipment-numbered-table :is(th,td):nth-child(2){text-align:left}
